@@ -68,7 +68,7 @@ class MainActivity : Activity() {
             })
             build()
         }
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
     }
 
     private fun LinearLayout.text(t: String, size: Float = 15f, color: Int? = null): TextView =
