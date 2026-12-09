@@ -1,0 +1,54 @@
+# Baut die Android-App "Wizard Zähler" (Ordner wizard-zaehler/) als APK.
+# Läuft nur, wenn sich diese App ändert.
+name: Android Wizard-Zaehler APK
+
+on:
+  push:
+    paths:
+      - "wizard-zaehler/**"
+      - ".github/workflows/wizard-zaehler.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wizard-zaehler
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Signierschlüssel bereitstellen
+        env:
+          KS: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/molloy.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/molloy.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret SIGNING_KEYSTORE_B64 fehlt – APK wird mit Zufallsschlüssel signiert, Updates scheitern."
+          fi
+      - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Wizard-Zaehler.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wizard-zaehler-apk
+          path: wizard-zaehler/app/build/outputs/apk/debug/app-debug.apk
+      # Öffentlicher Download-Link (auch direkt vom Handy aus)
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: wizard-zaehler-latest
+          name: Wizard Zähler (Android)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: "APK auf dem Handy herunterladen und installieren (Installation aus unbekannten Quellen erlauben)."
+          files: wizard-zaehler/Wizard-Zaehler.apk

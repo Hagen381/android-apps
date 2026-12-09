@@ -10,6 +10,7 @@ als GitHub-Release (`<app>-latest`) veröffentlicht.
 | Tubee aus – Icon, das Tubee per „Stoppen erzwingen“ beendet; dazu Icon „Tubee Schlaf“ (Schlaftimer mit sanftem Ausblenden) | `tubee-stopper/` | [Tubee-Stopper.apk](https://github.com/Hagen381/android-apps/releases/download/tubee-stopper-latest/Tubee-Stopper.apk) |
 | Regenradar Samui – Widget mit dem TMD-Radarfilm (Surat Thani), Ausschnitt Koh Samui, aktualisiert alle 15 Min. | `regenradar-samui/` | [Regenradar-Samui.apk](https://github.com/Hagen381/android-apps/releases/download/regenradar-samui-latest/Regenradar-Samui.apk) |
 | Garmin → Tabelle – liest Garmin-Daten aus Health Connect und schreibt sie in eine Google-Tabelle (für Claude-Coworker) | `garmin-export/` | [Garmin-Export.apk](https://github.com/Hagen381/android-apps/releases/download/garmin-export-latest/Garmin-Export.apk) |
+| Wizard Zähler – Punkteblock für das Kartenspiel Wizard (3–6 Spieler, Regel „Ansagen dürfen nicht aufgehen“ abschaltbar) | `wizard-zaehler/` | [Wizard-Zaehler.apk](https://github.com/Hagen381/android-apps/releases/download/wizard-zaehler-latest/Wizard-Zaehler.apk) |
 
 ## Puls-Overlay – Einrichtung
 1. Garmin-Uhr: Einstellungen › Gesundheit & Wellness › Herzfrequenz am Handgelenk ›
