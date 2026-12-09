@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -11,14 +12,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TableLayout
 import android.widget.TableRow
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * Wizard-Zählblock: Spieler anlegen, je Runde Ansagen und Stiche eintragen,
@@ -26,9 +30,20 @@ import android.widget.TextView
  */
 class MainActivity : Activity() {
 
+    // Farben
+    private val bg = Color.rgb(0x12, 0x14, 0x1C)
+    private val surface = Color.rgb(0x1E, 0x22, 0x30)
+    private val primary = Color.rgb(0x5C, 0x6B, 0xC0)
+    private val gold = Color.rgb(0xFF, 0xD5, 0x4F)
+    private val green = Color.rgb(0x66, 0xBB, 0x6A)
+    private val red = Color.rgb(0xEF, 0x53, 0x50)
+    private val orange = Color.rgb(0xFF, 0x8A, 0x65)
+    private val muted = Color.rgb(0x9A, 0xA0, 0xB4)
+
     private val prefs by lazy { getSharedPreferences("wizard", MODE_PRIVATE) }
     private var game: Game? = null
-    private var pad = 0
+    private val d by lazy { resources.displayMetrics.density }
+    private fun dp(v: Int) = (v * d).toInt()
 
     // Eingaben der laufenden Phase
     private var bids = IntArray(0)
@@ -36,8 +51,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pad = (12 * resources.displayMetrics.density).toInt()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = primary
+        window.navigationBarColor = bg
         game = prefs.getString("game", null)?.let { runCatching { Game.fromJson(it) }.getOrNull() }
         showCurrent()
     }
@@ -58,117 +74,172 @@ class MainActivity : Activity() {
 
     // ---------- Bausteine ----------
 
-    private fun page(title: String, build: LinearLayout.() -> Unit) {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            addView(TextView(context).apply {
-                text = title; textSize = 22f; setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, 0, 0, pad)
-            })
-            build()
-        }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
+    private fun rounded(color: Int, radius: Int = 16, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+        stroke?.let { setStroke(dp(2), it) }
     }
 
-    private fun LinearLayout.text(t: String, size: Float = 15f, color: Int? = null): TextView =
-        TextView(context).apply {
-            text = t; textSize = size; color?.let { setTextColor(it) }
-            setPadding(0, pad / 3, 0, pad / 3)
-        }.also { addView(it) }
+    /** Seite mit eigener Kopfleiste; Abstand zu Status- und Navigationsleiste wird selbst berechnet. */
+    private fun page(title: String, subtitle: String = "", build: LinearLayout.() -> Unit) {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(primary)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(TextView(context).apply {
+                text = title; textSize = 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            if (subtitle.isNotEmpty()) addView(TextView(context).apply {
+                text = subtitle; textSize = 15f; setTextColor(Color.argb(220, 255, 255, 255)); gravity = Gravity.CENTER
+            })
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+            build()
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            addView(header)
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        val frame = FrameLayout(this).apply { setBackgroundColor(primary); addView(root) }
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, 0)
+            content.setPadding(dp(16), dp(16), dp(16), dp(24) + bars.bottom)
+            insets
+        }
+        setContentView(frame)
+        ViewCompat.requestApplyInsets(frame)
+    }
 
-    private fun LinearLayout.button(t: String, enabled: Boolean = true, onClick: () -> Unit): Button =
+    private fun LinearLayout.label(t: String, size: Float = 14f, color: Int = muted, center: Boolean = false): TextView =
+        TextView(context).apply {
+            text = t; textSize = size; setTextColor(color)
+            if (center) gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(6))
+        }.also { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+
+    private fun LinearLayout.bigButton(t: String, enabled: Boolean = true, filled: Boolean = true, onClick: () -> Unit): Button =
         Button(context).apply {
-            text = t; isEnabled = enabled; setOnClickListener { onClick() }
+            text = t; textSize = 17f; isAllCaps = false; isEnabled = enabled
+            setTextColor(if (enabled) Color.WHITE else muted)
+            background = rounded(if (!enabled) surface else if (filled) primary else surface)
+            stateListAnimator = null
+            setOnClickListener { onClick() }
         }.also {
-            addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(10) })
         }
 
-    /** Zeile: Name links, − Wert + rechts. */
+    private fun LinearLayout.card(build: LinearLayout.() -> Unit): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(surface)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            build()
+        }.also { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }) }
+
+    /** Karte: Name links, − Wert + rechts. */
     private fun LinearLayout.stepper(
-        label: String, hint: String, value: Int, max: Int, onChange: (Int) -> Unit
+        label: String, hint: String, hintColor: Int, value: Int, max: Int, highlight: Boolean, onChange: (Int) -> Unit
     ) {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, pad / 4, 0, pad / 4)
+            background = rounded(surface, stroke = if (highlight) gold else null)
+            setPadding(dp(14), dp(10), dp(10), dp(10))
         }
         val name = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(context).apply { text = label; textSize = 18f })
-            if (hint.isNotEmpty()) addView(TextView(context).apply { text = hint; textSize = 12f; setTextColor(Color.rgb(0xFF, 0x8A, 0x65)) })
+            addView(TextView(context).apply { text = label; textSize = 20f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
+            if (hint.isNotEmpty()) addView(TextView(context).apply { text = hint; textSize = 14f; setTextColor(hintColor) })
         }
         row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val valueView = TextView(context).apply {
-            text = value.toString(); textSize = 24f; gravity = Gravity.CENTER
-            minWidth = (56 * resources.displayMetrics.density).toInt()
+            text = value.toString(); textSize = 30f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
         }
         var v = value
         fun btn(sym: String, delta: Int) = Button(context).apply {
-            text = sym; textSize = 22f
+            text = sym; textSize = 26f; setTextColor(Color.WHITE)
+            background = rounded(primary, radius = 28); stateListAnimator = null
+            setPadding(0, 0, 0, 0)
             setOnClickListener {
                 val nv = (v + delta).coerceIn(0, max)
                 if (nv != v) { v = nv; valueView.text = v.toString(); onChange(v) }
             }
         }
-        val size = (56 * resources.displayMetrics.density).toInt()
-        row.addView(btn("−", -1), LinearLayout.LayoutParams(size, size))
-        row.addView(valueView)
-        row.addView(btn("+", 1), LinearLayout.LayoutParams(size, size))
-        addView(row)
+        row.addView(btn("−", -1), LinearLayout.LayoutParams(dp(56), dp(56)))
+        row.addView(valueView, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(btn("+", 1), LinearLayout.LayoutParams(dp(56), dp(56)))
+        addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
     }
 
     // ---------- Neues Spiel ----------
 
     private fun showSetup() {
         val last = prefs.getString("lastPlayers", "")!!.split("\n").filter { it.isNotBlank() }
-        var count = last.size.coerceIn(3, 6).takeIf { last.isNotEmpty() } ?: 4
+        var count = if (last.isNotEmpty()) last.size.coerceIn(3, 6) else 4
         var dealer = 0
         var rule = prefs.getBoolean("lastRule", true)
+        val names = MutableList(6) { last.getOrNull(it) ?: "" }
 
         fun render() {
-            page("Neues Spiel") {
-                text("Anzahl Spieler")
+            page("Wizard Zähler", "Neues Spiel") {
+                label("ANZAHL SPIELER", 13f)
                 val countRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 for (c in 3..6) countRow.addView(Button(context).apply {
-                    text = c.toString()
-                    isEnabled = c != count
+                    text = c.toString(); textSize = 22f; isAllCaps = false
+                    setTextColor(Color.WHITE); stateListAnimator = null
+                    background = rounded(if (c == count) primary else surface)
                     setOnClickListener { count = c; if (dealer >= count) dealer = 0; render() }
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }, LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginEnd = if (c < 6) dp(8) else 0 })
                 addView(countRow)
 
-                text("Namen")
+                label("\nNAMEN", 13f)
                 val fields = (0 until count).map { i ->
                     EditText(context).apply {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-                        hint = "Spieler ${i + 1}"
-                        setText(last.getOrNull(i) ?: "")
-                    }.also { addView(it) }
+                        hint = "Spieler ${i + 1}"; textSize = 20f
+                        setTextColor(Color.WHITE); setHintTextColor(muted)
+                        background = rounded(surface)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        setText(names[i])
+                        addTextChangedListener(object : android.text.TextWatcher {
+                            override fun afterTextChanged(e: android.text.Editable?) { names[i] = e.toString() }
+                            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                        })
+                    }.also { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }) }
+                }
+                fun nameList() = (0 until count).map { names[it].trim().ifEmpty { "Spieler ${it + 1}" } }
+
+                card {
+                    val sw = Switch(context).apply {
+                        text = "Ansagen dürfen nicht aufgehen"; textSize = 18f; setTextColor(Color.WHITE)
+                        isChecked = rule
+                        setOnCheckedChangeListener { _, on -> rule = on }
+                    }
+                    addView(sw)
+                    label("Summe der Ansagen ≠ Kartenanzahl – der Geber muss ausweichen", 13f)
                 }
 
-                val ruleBox = CheckBox(context).apply {
-                    text = "Ansagen dürfen nicht aufgehen\n(Summe der Ansagen ≠ Kartenanzahl, der Geber muss ausweichen)"
-                    isChecked = rule
-                    setOnCheckedChangeListener { _, on -> rule = on }
-                }
-                addView(ruleBox)
-
-                text("Wer gibt in Runde 1?")
-                val dealerRow = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                fun names() = fields.mapIndexed { i, f -> f.text.toString().trim().ifEmpty { "Spieler ${i + 1}" } }
-                val dealerBtn = Button(context)
-                fun upd() { dealerBtn.text = "Geber: ${names()[dealer]} (tippen zum Wechseln)" }
+                label("\nWER GIBT IN RUNDE 1?", 13f)
+                val dealerBtn = bigButton("", filled = false) {}
+                fun upd() { dealerBtn.text = "🃏  ${nameList()[dealer]}   (tippen zum Wechseln)" }
                 dealerBtn.setOnClickListener { dealer = (dealer + 1) % count; upd() }
                 upd()
-                dealerRow.addView(dealerBtn)
-                addView(dealerRow)
 
-                text("${60 / count} Runden (60 Karten ÷ $count Spieler)", 13f)
+                label("${60 / count} Runden  ·  60 Karten ÷ $count Spieler", 14f, center = true)
 
-                button("Spiel starten") {
-                    val pl = names()
-                    prefs.edit().putString("lastPlayers", pl.joinToString("\n")).putBoolean("lastRule", ruleBox.isChecked).apply()
-                    game = Game(pl, ruleBox.isChecked, dealer)
+                bigButton("Spiel starten") {
+                    val pl = nameList()
+                    prefs.edit().putString("lastPlayers", pl.joinToString("\n")).putBoolean("lastRule", rule).apply()
+                    game = Game(pl, rule, dealer)
                     save()
                     showBidding()
                 }
@@ -185,15 +256,22 @@ class MainActivity : Activity() {
         val order = g.bidOrder()
 
         fun render() {
-            page("Runde ${g.roundNo} von ${g.totalRounds} · ${g.cards} ${if (g.cards == 1) "Karte" else "Karten"}") {
-                text("Geber: ${g.players[g.dealer]} · Ansagen ab ${g.players[order.first()]}", 14f, Color.GRAY)
-                text("ANSAGEN", 13f, Color.GRAY)
+            page(
+                "Runde ${g.roundNo} / ${g.totalRounds}",
+                "${g.cards} ${if (g.cards == 1) "Karte" else "Karten"}  ·  Geber: ${g.players[g.dealer]}"
+            ) {
+                label("ANSAGEN  ·  beginnt bei ${g.players[order.first()]}", 13f)
 
                 val others = order.dropLast(1).sumOf { bids[it] }
                 val forbidden = g.cards - others
                 for (p in order) {
-                    val hint = if (g.noEvenBids && p == g.dealer && forbidden in 0..g.cards) "darf nicht $forbidden ansagen" else ""
-                    stepper(g.players[p] + if (p == g.dealer) " (Geber)" else "", hint, bids[p], g.cards) {
+                    val isDealer = p == g.dealer
+                    val hint = when {
+                        g.noEvenBids && isDealer && forbidden in 0..g.cards -> "Geber · darf nicht $forbidden ansagen"
+                        isDealer -> "Geber"
+                        else -> ""
+                    }
+                    stepper(g.players[p], hint, if (g.noEvenBids) orange else muted, bids[p], g.cards, isDealer) {
                         bids[p] = it; render()
                     }
                 }
@@ -201,20 +279,20 @@ class MainActivity : Activity() {
                 val violates = g.noEvenBids && sum == g.cards
                 val diff = sum - g.cards
                 val info = when {
-                    diff > 0 -> "Summe $sum – $diff mehr angesagt als Stiche"
-                    diff < 0 -> "Summe $sum – ${-diff} weniger angesagt als Stiche"
-                    else -> "Summe $sum – genau aufgehend"
+                    diff > 0 -> "Summe $sum  ·  $diff mehr angesagt als Stiche"
+                    diff < 0 -> "Summe $sum  ·  ${-diff} weniger angesagt als Stiche"
+                    else -> "Summe $sum  ·  geht genau auf"
                 }
-                text(info, 15f, if (violates) Color.rgb(0xE5, 0x39, 0x35) else null)
-                if (violates) text("Regel aktiv: Die Ansagen dürfen nicht aufgehen. ${g.players[g.dealer]} muss anders ansagen.", 14f, Color.rgb(0xE5, 0x39, 0x35))
+                label(info, 17f, if (violates) red else Color.WHITE, center = true)
+                if (violates) label("Die Ansagen dürfen nicht aufgehen – ${g.players[g.dealer]} muss anders ansagen.", 15f, red, center = true)
 
-                button("Ansagen fertig → Stiche eintragen", enabled = !violates) {
+                bigButton("Ansagen fertig  →  Stiche", enabled = !violates) {
                     g.currentBids = bids.copyOf()
                     tricks = IntArray(g.n)
                     save()
                     showTricks()
                 }
-                button("Punktestand ansehen") { showScores() }
+                bigButton("Punktestand", filled = false) { showScores() }
                 menuButtons()
             }
         }
@@ -229,28 +307,29 @@ class MainActivity : Activity() {
         if (tricks.size != g.n) tricks = IntArray(g.n)
 
         fun render() {
-            page("Runde ${g.roundNo} · Stiche") {
-                text("${g.cards} ${if (g.cards == 1) "Stich" else "Stiche"} zu verteilen", 14f, Color.GRAY)
+            page("Runde ${g.roundNo} / ${g.totalRounds}", "Stiche eintragen  ·  ${g.cards} zu verteilen") {
                 for (p in g.bidOrder()) {
                     val pts = g.points(cb[p], tricks[p])
-                    stepper(g.players[p], "angesagt ${cb[p]} → ${if (pts >= 0) "+" else ""}$pts", tricks[p], g.cards) {
-                        tricks[p] = it; render()
-                    }
+                    val hit = cb[p] == tricks[p]
+                    stepper(
+                        g.players[p], "angesagt ${cb[p]}  →  ${if (pts >= 0) "+" else ""}$pts",
+                        if (hit) green else red, tricks[p], g.cards, false
+                    ) { tricks[p] = it; render() }
                 }
                 val sum = tricks.sum()
                 val ok = sum == g.cards
-                text(
-                    if (ok) "Summe $sum ✓" else "Summe $sum – es müssen genau ${g.cards} sein",
-                    15f, if (ok) Color.rgb(0x43, 0xA0, 0x47) else Color.rgb(0xE5, 0x39, 0x35)
+                label(
+                    if (ok) "Summe $sum  ✓" else "Summe $sum  ·  es müssen genau ${g.cards} sein",
+                    17f, if (ok) green else red, center = true
                 )
-                button("Runde abschließen", enabled = ok) {
+                bigButton("Runde abschließen", enabled = ok) {
                     g.rounds += Round(cb.copyOf(), tricks.copyOf())
                     g.currentBids = null
                     bids = IntArray(g.n); tricks = IntArray(g.n)
                     save()
                     showScores()
                 }
-                button("Zurück zu den Ansagen") {
+                bigButton("Zurück zu den Ansagen", filled = false) {
                     bids = cb.copyOf(); g.currentBids = null; save(); showBidding()
                 }
                 menuButtons()
@@ -264,60 +343,82 @@ class MainActivity : Activity() {
     private fun showScores() {
         val g = game ?: return showSetup()
         val totals = g.totals()
-        val title = if (g.finished) "Spiel beendet" else "Punktestand nach Runde ${g.rounds.size}"
-        page(title) {
-            // Rangliste
+        val title = if (g.finished) "Spiel beendet" else "Punktestand"
+        val sub = if (g.rounds.isEmpty()) "noch keine Runde gespielt" else "nach Runde ${g.rounds.size} von ${g.totalRounds}"
+        page(title, sub) {
             val ranking = g.players.indices.sortedByDescending { totals[it] }
-            ranking.forEachIndexed { pos, p ->
-                val medal = when (pos) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${pos + 1}." }
-                text("$medal  ${g.players[p]}: ${totals[p]}", if (pos == 0) 20f else 17f)
-            }
-            if (g.finished) text("🎉 Gewonnen hat ${g.players[ranking.first()]}!", 20f, Color.rgb(0xFF, 0xD5, 0x4F))
-
-            // Tabelle: je Runde Gesamtstand und (Ansage/Stiche)
-            if (g.rounds.isNotEmpty()) {
-                text("\nVerlauf (Stand · Ansage/Stiche)", 13f, Color.GRAY)
-                val table = TableLayout(context).apply { setPadding(0, pad / 2, 0, pad / 2) }
-                fun cell(t: String, bold: Boolean = false, color: Int? = null) = TextView(context).apply {
-                    text = t; textSize = 14f; setPadding(pad / 2, pad / 4, pad / 2, pad / 4)
-                    if (bold) setTypeface(typeface, Typeface.BOLD)
-                    color?.let { setTextColor(it) }
-                    gravity = Gravity.CENTER
-                }
-                table.addView(TableRow(context).apply {
-                    addView(cell("R", true))
-                    g.players.forEach { addView(cell(it, true)) }
-                })
-                for (r in 1..g.rounds.size) {
-                    val rd = g.rounds[r - 1]
-                    val t = g.totalsAfter(r)
-                    table.addView(TableRow(context).apply {
-                        addView(cell(r.toString(), color = Color.GRAY))
-                        for (p in 0 until g.n) {
-                            val hit = rd.bids[p] == rd.tricks[p]
-                            addView(cell("${t[p]}\n${rd.bids[p]}/${rd.tricks[p]}",
-                                color = if (hit) Color.rgb(0x66, 0xBB, 0x6A) else Color.rgb(0xEF, 0x53, 0x50)))
-                        }
+            // Platz bei Gleichstand teilen
+            var place = 0
+            ranking.forEachIndexed { i, p ->
+                if (i == 0 || totals[p] != totals[ranking[i - 1]]) place = i + 1
+                val medal = when (place) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "$place." }
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rounded(surface, stroke = if (place == 1) gold else null)
+                    setPadding(dp(16), dp(if (place == 1) 16 else 10), dp(16), dp(if (place == 1) 16 else 10))
+                    addView(TextView(context).apply { text = medal; textSize = if (place == 1) 32f else 24f })
+                    addView(TextView(context).apply {
+                        text = "  ${g.players[p]}"; textSize = if (place == 1) 24f else 20f; setTextColor(Color.WHITE)
+                        setTypeface(typeface, Typeface.BOLD)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(TextView(context).apply {
+                        text = totals[p].toString(); textSize = if (place == 1) 30f else 24f
+                        setTextColor(if (place == 1) gold else Color.WHITE); setTypeface(typeface, Typeface.BOLD)
                     })
                 }
-                addView(HorizontalScrollView(context).apply { addView(table) })
+                addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
             }
+            if (g.finished) label("🎉 Gewonnen hat ${g.players[ranking.first()]}!", 22f, gold, center = true)
 
             if (!g.finished) {
                 val next = g.roundNo
-                button(if (g.currentBids == null) "Weiter: Runde $next (Geber ${g.players[g.dealerOf(next)]})" else "Weiter: Stiche Runde $next") {
+                bigButton(if (g.currentBids == null) "Weiter: Runde $next  ·  Geber ${g.players[g.dealerOf(next)]}" else "Weiter: Stiche Runde $next") {
                     showCurrent()
                 }
             }
-            if (g.rounds.isNotEmpty()) button("Letzte Runde korrigieren") { undoLast() }
-            button("Neues Spiel") { confirmNewGame() }
+
+            // Verlauf
+            if (g.rounds.isNotEmpty()) {
+                label("\nVERLAUF  ·  Stand und Ansage/Stiche", 13f)
+                val table = TableLayout(context).apply {
+                    isStretchAllColumns = true
+                    background = rounded(surface)
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                }
+                fun cell(t: String, bold: Boolean = false, color: Int = Color.WHITE, size: Float = 16f) = TextView(context).apply {
+                    text = t; textSize = size; setPadding(dp(6), dp(6), dp(6), dp(6))
+                    if (bold) setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(color); gravity = Gravity.CENTER
+                }
+                table.addView(TableRow(context).apply {
+                    addView(cell("R", true, muted))
+                    g.players.forEach { addView(cell(it, true)) }
+                })
+                for (r in g.rounds.size downTo 1) {
+                    val rd = g.rounds[r - 1]
+                    val t = g.totalsAfter(r)
+                    table.addView(TableRow(context).apply {
+                        addView(cell(r.toString(), color = muted))
+                        for (p in 0 until g.n) {
+                            val hit = rd.bids[p] == rd.tricks[p]
+                            addView(cell("${t[p]}\n${rd.bids[p]}/${rd.tricks[p]}", color = if (hit) green else red))
+                        }
+                    })
+                }
+                val wrap = if (g.n <= 4) table else HorizontalScrollView(context).apply { addView(table) }
+                addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            }
+
+            if (g.rounds.isNotEmpty()) bigButton("Letzte Runde korrigieren", filled = false) { undoLast() }
+            bigButton("Neues Spiel", filled = false) { confirmNewGame() }
         }
     }
 
     private fun LinearLayout.menuButtons() {
-        addView(View(context), LinearLayout.LayoutParams(1, pad))
-        if (game?.rounds?.isNotEmpty() == true) button("Letzte Runde korrigieren") { undoLast() }
-        button("Neues Spiel") { confirmNewGame() }
+        addView(View(context), LinearLayout.LayoutParams(1, dp(8)))
+        if (game?.rounds?.isNotEmpty() == true) bigButton("Letzte Runde korrigieren", filled = false) { undoLast() }
+        bigButton("Neues Spiel", filled = false) { confirmNewGame() }
     }
 
     private fun undoLast() {
