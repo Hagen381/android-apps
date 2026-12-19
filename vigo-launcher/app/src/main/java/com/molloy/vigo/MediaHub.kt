@@ -111,14 +111,28 @@ object CoverFetcher {
                 var bmp: Bitmap? = null
                 if (img.exists()) bmp = BitmapFactory.decodeFile(img.path)
                 else if (!none.exists()) {
-                    val term = listOf(t.artist, t.title).filter { it.isNotBlank() }.joinToString(" ")
-                    val url = "https://itunes.apple.com/search?media=music&entity=song&limit=1&term=" +
-                        URLEncoder.encode(term, "UTF-8")
-                    val json = get(url)?.toString(Charsets.UTF_8)
-                    if (json != null) {
+                    // 1. Musik (Interpret + Titel), 2. Podcast (Album = Sendung, sonst Interpret)
+                    val song = listOf(t.artist, t.title).filter { it.isNotBlank() }.joinToString(" ")
+                    val show = t.album.ifBlank { t.artist }
+                    val urls = mutableListOf("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=" +
+                        URLEncoder.encode(song, "UTF-8"))
+                    if (show.isNotBlank()) urls += "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=1&term=" +
+                        URLEncoder.encode(show, "UTF-8")
+                    // Podcasts liefern oft Interpret = Album = Sendungsname → Podcast zuerst suchen
+                    if (t.artist.isNotBlank() && t.artist.equals(t.album, ignoreCase = true)) urls.reverse()
+                    var art = ""
+                    var answered = false
+                    for (u in urls) {
+                        val json = get(u)?.toString(Charsets.UTF_8) ?: continue
+                        answered = true
                         val res = JSONObject(json).optJSONArray("results")
-                        val art = if (res != null && res.length() > 0)
-                            res.getJSONObject(0).optString("artworkUrl100", "") else ""
+                        if (res != null && res.length() > 0) {
+                            val o = res.getJSONObject(0)
+                            art = o.optString("artworkUrl600", "").ifBlank { o.optString("artworkUrl100", "") }
+                        }
+                        if (art.isNotBlank()) break
+                    }
+                    if (answered) {
                         if (art.isNotBlank()) {
                             val big = art.replace("100x100bb", "600x600bb")
                             val bytes = get(big) ?: get(art)

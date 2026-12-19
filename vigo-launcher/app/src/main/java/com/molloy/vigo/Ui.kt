@@ -90,7 +90,7 @@ fun Context.controlButton(iconRes: Int, sizeDp: Int, iconDp: Int, bg: Int?, onCl
     ImageView(this).apply {
         setImageResource(iconRes)
         setColorFilter(Col.TEXT)
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        scaleType = ImageView.ScaleType.FIT_CENTER
         val pad = dp((sizeDp - iconDp) / 2)
         setPadding(pad, pad, pad, pad)
         background = if (bg != null) pressable(bg, sizeDp / 2) else pressable(0x00000000, sizeDp / 2)
