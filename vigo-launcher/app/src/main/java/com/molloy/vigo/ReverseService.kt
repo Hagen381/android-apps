@@ -106,7 +106,21 @@ class ReverseService : Service() {
         } catch (_: Exception) { }
     }
 
+    private var lastRebind = 0L
+
+    /** Android 8 bindet den Musikzugriff nach Update/Beenden nicht immer neu – dann selbst anstoßen. */
+    private fun keepListener() {
+        val now = SystemClock.elapsedRealtime()
+        if (MediaHub.listenerConnected || now - lastRebind < 10_000) return
+        lastRebind = now
+        try {
+            android.service.notification.NotificationListenerService.requestRebind(
+                android.content.ComponentName(this, MediaListener::class.java))
+        } catch (_: Exception) { }
+    }
+
     private fun check() {
+        keepListener()
         updateTop()
         val st = prop("runtime.backcarapp.status")
         // Kamera-Status ist zuverlässig (1 bei R, 0 sonst). Vordergrund nur, wenn es den Wert nicht gibt.

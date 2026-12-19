@@ -109,6 +109,7 @@ object CoverFetcher {
                 val img = File(dir, "$k.jpg")
                 val none = File(dir, "$k.none")
                 var bmp: Bitmap? = null
+                if (none.exists() && System.currentTimeMillis() - none.lastModified() > 24 * 3600_000L) none.delete()
                 if (img.exists()) bmp = BitmapFactory.decodeFile(img.path)
                 else if (!none.exists()) {
                     // 1. Musik (Interpret + Titel), 2. Podcast (Album = Sendung, sonst Interpret)
