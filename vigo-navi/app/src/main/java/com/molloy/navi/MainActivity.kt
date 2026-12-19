@@ -36,6 +36,8 @@ class MainActivity : Activity() {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             svc = if (b != null && b.pingBinder()) INaviService.Stub.asInterface(b) else null
             binding = false
+            // Brücke gleich starten (auch nach einem WLAN-Update, wenn die App neu geöffnet wird)
+            svc?.let { s -> try { if (s.status().startsWith("Brücke gestoppt")) s.start(applicationInfo.sourceDir) } catch (_: Exception) { } }
             refresh()
         }
         override fun onServiceDisconnected(n: ComponentName?) { svc = null; binding = false; refresh() }

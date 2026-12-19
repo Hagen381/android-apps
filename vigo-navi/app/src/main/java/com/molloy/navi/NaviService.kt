@@ -33,6 +33,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         const val PORT_CTRL = 27184
         const val PORT_FIND = 27185
         const val PORT_APPS = 27186
+        const val PORT_UPDATE = 27187
+        const val OWN_PKG = "com.molloy.navi"
 
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
         val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
@@ -46,6 +48,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private var ctrlSrv: ServerSocket? = null
     private var findSock: DatagramSocket? = null
     private var appsSrv: ServerSocket? = null
+    private var updSrv: ServerSocket? = null
     @Volatile private var appsCache: String? = null
     @Volatile private var appsTime = 0L
     private val log = ArrayDeque<String>()
@@ -75,12 +78,14 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             ctrlSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_CTRL)) }
             findSock = DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(PORT_FIND)) }
             appsSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_APPS)) }
+            updSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_UPDATE)) }
         } catch (e: Exception) { closeServers(); return "Ports belegt: ${e.message}" }
         running = true
         log("Brücke gestartet, warte auf das Radio …")
         thread(name = "find") { findLoop() }
         thread(name = "accept") { acceptLoop() }
         thread(name = "apps") { appsLoop() }
+        thread(name = "updates") { updateLoop() }
         return "gestartet"
     }
 
@@ -96,7 +101,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try { ctrlSrv?.close() } catch (_: Exception) { }
         try { findSock?.close() } catch (_: Exception) { }
         try { appsSrv?.close() } catch (_: Exception) { }
-        videoSrv = null; ctrlSrv = null; findSock = null; appsSrv = null
+        try { updSrv?.close() } catch (_: Exception) { }
+        videoSrv = null; ctrlSrv = null; findSock = null; appsSrv = null; updSrv = null
     }
 
     /** Antwortet auf die Suche des Radios, damit es die Adresse des Handys kennt. */
@@ -117,6 +123,55 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         }
     }
 
+
+
+    /**
+     * Update übers WLAN: Laptop schickt 8 Byte Länge + APK. Installiert wird nur eine APK von
+     * Vigo Navi selbst, die mit demselben Schlüssel signiert ist wie die installierte App.
+     */
+    private fun updateLoop() {
+        while (running) {
+            val s = try { updSrv?.accept() ?: break } catch (_: Exception) { break }
+            thread(name = "update") {
+                var ok = false
+                val f = File("/data/local/tmp/vigo-navi-update.apk")
+                try {
+                    s.use { sock ->
+                        sock.soTimeout = 30000
+                        val inp = java.io.DataInputStream(sock.getInputStream())
+                        val out = sock.getOutputStream()
+                        val len = inp.readLong()
+                        if (len <= 0 || len > 60L * 1024 * 1024) { out.write("FEHLER Größe\n".toByteArray()); return@thread }
+                        f.outputStream().use { o ->
+                            val buf = ByteArray(64 * 1024); var left = len
+                            while (left > 0) { val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) throw java.io.EOFException(); o.write(buf, 0, n); left -= n }
+                        }
+                        val err = checkApk(f)
+                        if (err != null) { out.write("FEHLER $err\n".toByteArray()); log("Update abgelehnt: $err") }
+                        else { out.write("OK installiere\n".toByteArray()); ok = true }
+                        out.flush()
+                    }
+                } catch (e: Exception) { log("Update: ${e.message}") }
+                if (ok) {
+                    log("Update geprüft, installiere …")
+                    sh("pm install -r ${f.path} > /data/local/tmp/vigo-navi-update.log 2>&1; rm -f ${f.path}; am start -n $OWN_PKG/.MainActivity --ez autostart true")
+                } else f.delete()
+            }
+        }
+    }
+
+    /** null = in Ordnung, sonst der Grund. */
+    private fun checkApk(f: File): String? {
+        val pm = ctx?.packageManager ?: return "kein Context"
+        val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val neu = pm.getPackageArchiveInfo(f.path, flag) ?: return "keine gültige APK"
+        if (neu.packageName != OWN_PKG) return "falsche App (${neu.packageName})"
+        val alt = pm.getPackageInfo(OWN_PKG, flag)
+        val a = alt.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet() ?: return "Signatur alt fehlt"
+        val n = neu.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet() ?: return "Signatur neu fehlt"
+        if (a != n) return "falsche Signatur"
+        return null
+    }
 
     /** Schickt dem Radio die Mirror-Apps, die auf dem Handy installiert sind: je Zeile „Name<TAB>Paket“. */
     private fun appsLoop() {
