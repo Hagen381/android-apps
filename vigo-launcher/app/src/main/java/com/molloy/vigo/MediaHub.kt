@@ -127,8 +127,9 @@ object CoverFetcher {
         pool.execute {
             try {
                 // Alter Zwischenspeicher enthielt falsche Treffer → einmal verwerfen
-                File(ctx.filesDir, "covers").let { if (it.exists()) it.deleteRecursively() }
-                val dir = File(ctx.filesDir, "covers2").apply { mkdirs() }
+                for (old in listOf("covers", "covers2"))
+                    File(ctx.filesDir, old).let { if (it.exists()) it.deleteRecursively() }
+                val dir = File(ctx.filesDir, "covers3").apply { mkdirs() }
                 val k = key(t)
                 val img = File(dir, "$k.jpg")
                 val none = File(dir, "$k.none")
@@ -159,8 +160,9 @@ object CoverFetcher {
                         val res = JSONObject(json).optJSONArray("results") ?: continue
                         for (i in 0 until res.length()) {
                             val o = res.getJSONObject(i)
-                            val ok = if (podcast) words(o.optString("collectionName")).let {
-                                covered(it, src) >= 0.8 || covered(words(show), it) >= 0.8 }
+                            // Sendungsname muss fast ganz im Titel/Interpret/Album stehen,
+                            // sonst passt „Manteca Nius Cast“ zu „NIUS“
+                            val ok = if (podcast) covered(words(o.optString("collectionName")), src) >= 0.8
                             else covered(words(clean(o.optString("trackName"))), src) >= 0.8 &&
                                 covered(words(o.optString("artistName")), src) >= 0.5
                             if (ok) {
