@@ -43,6 +43,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         const val PORT_APPS = 27186
         const val PORT_UPDATE = 27187
         const val OWN_PKG = "com.molloy.navi"
+        const val LICHT_PKG = "com.molloy.licht"
+        /** Apps, die per WLAN aktualisiert werden dürfen (nur mit gleicher Signatur wie installiert). */
+        val UPDATABLE = setOf(OWN_PKG, LICHT_PKG)
 
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
         val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
@@ -124,7 +127,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI-LOG?")) {
+                if (String(p.data, 0, p.length).startsWith("VIGOLICHT-START")) {
+                    val addr = p.address; val port = p.port
+                    thread(name = "licht") {
+                        val r = startLicht()
+                        try { val b = r.toByteArray(); findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                    }
+                } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-LOG?")) {
                     val crash = try { File(CRASH).takeIf { it.exists() }?.readText()?.takeLast(2500) } catch (_: Exception) { null }
                     val prev = try { File(LOGF).readLines().takeLast(25).joinToString("\n") } catch (_: Exception) { "" }
                     val r = (status() + "\n--- Datei-Protokoll ---\n" + prev + (if (crash != null) "\n--- Absturz ---\n" + crash else "")).toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
@@ -148,6 +157,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val s = try { updSrv?.accept() ?: break } catch (_: Exception) { break }
             thread(name = "update") {
                 var ok = false
+                var updPkg = ""
                 val f = File("/data/local/tmp/vigo-navi-update.apk")
                 try {
                     s.use { sock ->
@@ -161,6 +171,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                             while (left > 0) { val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) throw java.io.EOFException(); o.write(buf, 0, n); left -= n }
                         }
                         val err = checkApk(f)
+                        updPkg = lastPkg
                         if (err != null) { out.write("FEHLER $err\n".toByteArray()); log("Update abgelehnt: $err") }
                         else { out.write("OK installiere\n".toByteArray()); ok = true }
                         out.flush()
@@ -168,10 +179,25 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 } catch (e: Exception) { log("Update: ${e.message}") }
                 if (ok) {
                     log("Update geprüft, installiere …")
-                    sh("pm install -r ${f.path} > /data/local/tmp/vigo-navi-update.log 2>&1; rm -f ${f.path}; am start -n $OWN_PKG/.MainActivity --ez autostart true")
+                    val after = if (updPkg == OWN_PKG) "am start -n $OWN_PKG/.MainActivity" else "true"
+                    sh("pm install -r ${f.path} > /data/local/tmp/vigo-navi-update.log 2>&1; rm -f ${f.path}; $after")
+                    log("Update von $updPkg installiert")
                 } else f.delete()
             }
         }
+    }
+
+    @Volatile private var lastPkg = ""
+
+    /** Vigo Licht im Hintergrund starten: einmal von Akku-Einschränkungen ausnehmen, dann den Dienst starten. */
+    private fun startLicht(): String {
+        val out = try {
+            val p = ProcessBuilder("sh", "-c", "cmd deviceidle whitelist +$LICHT_PKG >/dev/null 2>&1; am start-foreground-service -n $LICHT_PKG/.LightService 2>&1").redirectErrorStream(true).start()
+            p.inputStream.bufferedReader().readText().also { p.waitFor() }.trim()
+        } catch (e: Exception) { "Fehler: ${e.message}" }
+        val ok = !out.contains("Error", true) && !out.contains("Exception", true)
+        log("Vigo Licht starten: " + (if (ok) "ok" else out.take(200)))
+        return if (ok) "VIGOLICHT OK" else "VIGOLICHT FEHLER " + out.take(300)
     }
 
     /** null = in Ordnung, sonst der Grund. */
@@ -179,8 +205,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val pm = ctx?.packageManager ?: return "kein Context"
         val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
         val neu = pm.getPackageArchiveInfo(f.path, flag) ?: return "keine gültige APK"
-        if (neu.packageName != OWN_PKG) return "falsche App (${neu.packageName})"
-        val alt = pm.getPackageInfo(OWN_PKG, flag)
+        lastPkg = neu.packageName
+        if (neu.packageName !in UPDATABLE) return "falsche App (${neu.packageName})"
+        val alt = try { pm.getPackageInfo(neu.packageName, flag) } catch (_: Exception) { return "${neu.packageName} ist nicht installiert" }
         val a = alt.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet() ?: return "Signatur alt fehlt"
         val n = neu.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet() ?: return "Signatur neu fehlt"
         if (a != n) return "falsche Signatur"

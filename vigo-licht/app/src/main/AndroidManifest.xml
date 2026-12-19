@@ -27,7 +27,9 @@
             </intent-filter>
         </activity>
 
-        <service android:name=".LightService" android:exported="false"
+        <!-- Von außen nur mit DUMP-Recht startbar: das hat nur die Shell, also die Brücke in Vigo Navi -->
+        <service android:name=".LightService" android:exported="true"
+            android:permission="android.permission.DUMP"
             android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>

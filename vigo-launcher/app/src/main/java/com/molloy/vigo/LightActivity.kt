@@ -38,6 +38,24 @@ object LightLink {
         return list
     }
 
+    /** Bittet die Brücke in „Vigo Navi“ (UDP 27185), Vigo Licht auf dem Handy im Hintergrund zu starten. */
+    fun wake(ctx: Context, onReply: (String?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        pool.execute {
+            var reply: String? = null
+            try {
+                DatagramSocket().use { s ->
+                    s.broadcast = true; s.soTimeout = 4000
+                    val data = "VIGOLICHT-START".toByteArray()
+                    for (a in targets(ctx)) try { s.send(DatagramPacket(data, data.size, a, 27185)) } catch (_: Exception) { }
+                    val buf = ByteArray(512); val pk = DatagramPacket(buf, buf.size)
+                    try { s.receive(pk); reply = String(pk.data, 0, pk.length) } catch (_: Exception) { }
+                }
+            } catch (_: Exception) { }
+            main.post { onReply(reply) }
+        }
+    }
+
     /** Sendet einen Befehl; Antwort (oder null) kommt im Hauptthread zurück. */
     fun send(ctx: Context, cmd: String, onReply: ((String?) -> Unit)? = null) {
         val main = Handler(Looper.getMainLooper())
@@ -151,11 +169,37 @@ class LightActivity : Activity() {
         setContentView(root)
     }
 
+    private val ui = Handler(Looper.getMainLooper())
+    private var woke = false
+    // Solange die Seite offen ist, alle 3 s den Stand abfragen
+    private val poll = object : Runnable {
+        override fun run() {
+            LightLink.send(this@LightActivity, "status") { r ->
+                if (r == null && !woke) wakePhone() else if (r != null || !woke) showReply(r)
+            }
+            ui.postDelayed(this, 3000)
+        }
+    }
+
+    /** Vigo Licht antwortet nicht: über die Brücke im Hintergrund starten lassen. */
+    private fun wakePhone() {
+        woke = true
+        status.text = "starte Vigo Licht auf dem Handy …"; status.setTextColor(Sport.PALE)
+        LightLink.wake(this) { r ->
+            if (r == null) { status.text = "Handy nicht erreichbar (Vigo Navi an?)"; status.setTextColor(0xFFFF5A4A.toInt()) }
+            else if (!r.startsWith("VIGOLICHT OK")) { status.text = "Start fehlgeschlagen"; status.setTextColor(0xFFFF5A4A.toInt()) }
+            else status.text = "Vigo Licht gestartet, verbinde LEDs …"
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         status.text = "verbinde …"
-        LightLink.send(this, "status") { showReply(it) }
+        woke = false
+        ui.post(poll)
     }
+
+    override fun onPause() { super.onPause(); ui.removeCallbacks(poll) }
 
     private fun cmd(c: String, showStatus: Boolean = true) =
         LightLink.send(this, c) { if (showStatus) showReply(it) }
