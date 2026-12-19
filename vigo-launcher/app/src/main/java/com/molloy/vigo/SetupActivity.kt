@@ -79,7 +79,7 @@ class SetupActivity : Activity() {
             text = "Speichern"; textSize = 20f; isAllCaps = false
             setOnClickListener {
                 val v = width.text.toString().toIntOrNull()
-                if (v == null || v < 120 || v > 260) toast("Bitte Breite in cm eingeben, z. B. 184")
+                if (v == null || v < 120 || v > 260) toast("Bitte Breite in cm eingeben, z. B. 167")
                 else { cfg.widthCm = v; toast("Breite gespeichert: $v cm") }
             }
         })

@@ -109,7 +109,8 @@ class ReverseService : Service() {
     private fun check() {
         updateTop()
         val st = prop("runtime.backcarapp.status")
-        val reverse = (st.isNotEmpty() && st != "0") || topPkg == PKG_BACKCAR
+        // Kamera-Status ist zuverlässig (1 bei R, 0 sonst). Vordergrund nur, wenn es den Wert nicht gibt.
+        val reverse = if (st.isNotEmpty()) st != "0" else topPkg == PKG_BACKCAR
         status = "Kamera-Status=$st · Vordergrund=$topPkg · Rückwärts=${if (reverse) "ja" else "nein"}"
         val want = when {
             reverse && cfg.calibrateNext -> Mode.CALIB

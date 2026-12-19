@@ -20,7 +20,7 @@ class GuideCfg(ctx: Context) {
         get() = sp.getBoolean("calibNext", false)
         set(v) = sp.edit().putBoolean("calibNext", v).apply()
     var widthCm: Int
-        get() = sp.getInt("widthCm", 184)
+        get() = sp.getInt("widthCm", 167)
         set(v) = sp.edit().putInt("widthCm", v).apply()
     val calibrated: Boolean get() = sp.contains("p0x")
 
