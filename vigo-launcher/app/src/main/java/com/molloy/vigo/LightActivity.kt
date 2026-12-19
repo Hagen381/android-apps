@@ -89,7 +89,7 @@ class LightActivity : Activity() {
         val pw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pw.addView(bigButton("An", Col.NAV) { cmd("on") }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
         pw.addView(bigButton("Aus", Col.TILE) { cmd("off") }, LinearLayout.LayoutParams(0, -1, 1f))
-        root.addView(pw, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(22) })
+        root.addView(pw, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(16) })
 
         // Farben
         val colors = listOf(0xFF0000, 0xFF5000, 0xFFB000, 0x00FF00, 0x00FFFF, 0x0000FF, 0x7000FF, 0xFF00C0, 0xFFFFFF)
@@ -99,9 +99,9 @@ class LightActivity : Activity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF000000.toInt() or c); setStroke(dp(2), 0x40FFFFFF) }
                 isClickable = true
                 setOnClickListener { cmd("color ${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}") }
-            }, LinearLayout.LayoutParams(dp(96), dp(96)).apply { setMargins(dp(12), 0, dp(12), 0) })
+            }, LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(dp(12), 0, dp(12), 0) })
         }
-        root.addView(cr, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(22) })
+        root.addView(cr, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(16) })
 
         // Helligkeit
         val br = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -115,8 +115,8 @@ class LightActivity : Activity() {
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) { cmd("bright ${s.progress}") }
             })
-        }, LinearLayout.LayoutParams(0, dp(70), 1f))
-        root.addView(br, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        }, LinearLayout.LayoutParams(0, dp(60), 1f))
+        root.addView(br, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         // Effekte
         val fx = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -126,7 +126,22 @@ class LightActivity : Activity() {
                 if (i < effects.size - 1) rightMargin = dp(16)
             })
         }
-        root.addView(fx, LinearLayout.LayoutParams(-1, dp(90)).apply { topMargin = dp(18) })
+        root.addView(fx, LinearLayout.LayoutParams(-1, dp(80)).apply { topMargin = dp(10) })
+
+        // Geschwindigkeit der Effekte
+        val sp = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        sp.addView(label("Tempo", 24f, Col.TEXT), LinearLayout.LayoutParams(dp(170), -2))
+        sp.addView(SeekBar(this).apply {
+            max = 100; progress = 50
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) { h.removeCallbacksAndMessages("sp"); h.postAtTime({ cmd("speed $p", false) }, "sp", android.os.SystemClock.uptimeMillis() + 150) }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { cmd("speed ${s.progress}") }
+            })
+        }, LinearLayout.LayoutParams(0, dp(60), 1f))
+        root.addView(sp, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         setContentView(root)
     }

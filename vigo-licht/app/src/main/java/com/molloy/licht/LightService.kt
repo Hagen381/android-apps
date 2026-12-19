@@ -53,6 +53,8 @@ class LightService : Service() {
         @Volatile var chr: BluetoothGattCharacteristic? = null
         @Volatile var connected = false
         @Volatile var connecting = false
+        @Volatile var tries = 0
+        @Volatile var noResponse = true
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -97,25 +99,31 @@ class LightService : Service() {
     }
 
     // ---------- Bluetooth LE ----------
+    // Android verbindet zuverlässiger, wenn nicht gleichzeitig gesucht wird und immer nur ein Gerät
+    // auf einmal verbunden wird. Deshalb: suchen → Suche stoppen → Geräte nacheinander verbinden.
 
     private var scanning = false
+    @Volatile var lastError = ""
     private val watchdog = object : Runnable {
         override fun run() {
-            val missing = devices.isEmpty() || devices.values.any { !it.connected }
-            if (missing && !scanning) scan()
-            devices.values.filter { !it.connected && !it.connecting }.forEach { connect(it) }
+            val missing = devices.size < 2 || devices.values.any { !it.connected }
+            if (missing && !scanning && devices.values.none { it.connecting }) {
+                if (devices.size < 2 || scanRound++ % 3 == 0) scan() else connectNext()
+            }
             updateStatus()
-            h.postDelayed(this, 8000)
+            h.postDelayed(this, 6000)
         }
     }
+    private var scanRound = 0
 
     private val scanCb = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val d = result.device
             val name = result.scanRecord?.deviceName ?: d.name
             if (!isLamp(name)) return
-            val lamp = devices.getOrPut(d.address) { Lamp(d.address, name ?: d.address) }
-            if (!lamp.connected && !lamp.connecting) connect(lamp)
+            devices.getOrPut(d.address) { Lamp(d.address, name ?: d.address) }
+            updateStatus()
+            if (devices.size >= 2) stopScan()
         }
     }
 
@@ -124,22 +132,37 @@ class LightService : Service() {
         try {
             s.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb)
             scanning = true
-            h.postDelayed({ try { s.stopScan(scanCb) } catch (_: Exception) { }; scanning = false }, 10_000)
-        } catch (_: Exception) { }
+            h.postDelayed({ stopScan() }, 6000)
+        } catch (e: Exception) { lastError = "Suche: ${e.message}" }
+    }
+
+    private fun stopScan() {
+        if (!scanning) return
+        try { bt?.bluetoothLeScanner?.stopScan(scanCb) } catch (_: Exception) { }
+        scanning = false
+        h.postDelayed({ connectNext() }, 400)
+    }
+
+    private fun connectNext() {
+        if (scanning || devices.values.any { it.connecting }) return
+        val l = devices.values.filter { !it.connected }.minByOrNull { it.tries } ?: return
+        connect(l)
     }
 
     private fun connect(l: Lamp) {
         val dev: BluetoothDevice = bt?.getRemoteDevice(l.address) ?: return
-        l.connecting = true
+        l.connecting = true; l.tries++
         try { l.gatt?.close() } catch (_: Exception) { }
-        l.gatt = dev.connectGatt(this, false, object : BluetoothGattCallback() {
+        val auto = l.tries % 3 == 0
+        // Zeitlimit: hängt der Verbindungsaufbau, nach 12 s abbrechen und den nächsten versuchen
+        h.postDelayed({ if (l.connecting) { lastError = "${l.name}: keine Antwort"; drop(l) } }, 12_000)
+        l.gatt = dev.connectGatt(this, auto, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    g.discoverServices()
+                    h.postDelayed({ try { g.discoverServices() } catch (_: Exception) { } }, 600)
                 } else {
-                    l.connected = false; l.connecting = false; l.chr = null
-                    try { g.close() } catch (_: Exception) { }
-                    if (l.gatt == g) l.gatt = null
+                    if (st != 0) lastError = "${l.name}: Fehler $st"
+                    drop(l, g)
                 }
                 updateStatus()
             }
@@ -151,11 +174,22 @@ class LightService : Service() {
                 }
                 l.chr = c
                 l.connected = c != null; l.connecting = false
+                if (c == null) lastError = "${l.name}: kein Schreibkanal"
+                else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 }
                 updateStatus()
+                h.postDelayed({ connectNext() }, 500)
             }
         }, BluetoothDevice.TRANSPORT_LE)
     }
 
+    private fun drop(l: Lamp, g: BluetoothGatt? = l.gatt) {
+        l.connected = false; l.connecting = false; l.chr = null
+        try { g?.disconnect() } catch (_: Exception) { }
+        try { g?.close() } catch (_: Exception) { }
+        if (l.gatt == g) l.gatt = null
+        updateStatus()
+        h.postDelayed({ connectNext() }, 1500)
+    }
     private fun updateStatus() {
         val on = devices.values.count { it.connected }
         status = when {
@@ -173,14 +207,14 @@ class LightService : Service() {
                 if (!l.connected || g == null || c == null) continue
                 try {
                     if (Build.VERSION.SDK_INT >= 33) {
-                        g.writeCharacteristic(c, data, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                        g.writeCharacteristic(c, data, if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
                     } else {
-                        c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        c.writeType = if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                         c.value = data
                         g.writeCharacteristic(c)
                     }
                 } catch (_: Exception) { }
-                Thread.sleep(40)
+                Thread.sleep(60)
             }
             Thread.sleep(30)
         }
@@ -194,6 +228,8 @@ class LightService : Service() {
     }
 
     /** Text-Befehl: on | off | color r g b | bright 0-100 | mode n | speed 0-100 */
+    fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); h.postDelayed({ scan() }, 800) }
+
     fun command(line: String): String {
         val p = line.trim().split(Regex("\\s+"))
         fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
@@ -206,7 +242,12 @@ class LightService : Service() {
             "speed" -> pkt(0x02, n(1).coerceIn(0, 100), 0, 0, 0, 0)
             else -> null
         }
-        if (data != null) { queue.offer(data); lastCmd = line.trim() }
+        if (data != null) {
+            queue.offer(data)
+            // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
+            if (p[0].lowercase() == "on" || p[0].lowercase() == "off") queue.offer(data.copyOf().also { it[1] = 0x04 })
+            lastCmd = line.trim()
+        }
         return "OK $status"
     }
 

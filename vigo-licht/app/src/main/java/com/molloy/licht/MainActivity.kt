@@ -25,7 +25,8 @@ class MainActivity : Activity() {
                 "• ${it.name}  ${if (it.connected) "verbunden" else if (it.connecting) "verbinde …" else "getrennt"}"
             }
             st.text = "Dienst: ${if (LightService.instance != null) "läuft" else "aus"}\n${LightService.status}\n$list" +
-                (if (LightService.lastCmd.isNotEmpty()) "\nLetzter Befehl: ${LightService.lastCmd}" else "")
+                (if (LightService.lastCmd.isNotEmpty()) "\nLetzter Befehl: ${LightService.lastCmd}" else "") +
+                (LightService.instance?.lastError?.takeIf { it.isNotEmpty() }?.let { "\nLetzter Fehler: $it" } ?: "")
             h.postDelayed(this, 700)
         }
     }
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
 
         fun btn(s: String, f: () -> Unit) = Button(this).apply { text = s; isAllCaps = false; setOnClickListener { f() } }
         col.addView(btn("Dienst starten") { start() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        col.addView(btn("Leuchten neu suchen") { LightService.instance?.rescan() ?: start() })
         col.addView(btn("Dienst beenden") { stopService(Intent(this, LightService::class.java)) })
 
         col.addView(text("Test", 20f, Color.WHITE).apply { setPadding(0, dp(20), 0, dp(8)) })
