@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         val tiles = listOf(
             sportTile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
             sportTile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
-            sportTile(R.drawable.ic_phone, "Telefon") { launchPackage(PKG_PHONE) },
+            sportTile(R.drawable.ic_smartphone, "Handy-Navi") { startActivity(Intent(this, NaviActivity::class.java)) },
             sportTile(R.drawable.ic_light, "Underglow") { startActivity(Intent(this, LightActivity::class.java)) })
         tiles.forEachIndexed { i, t ->
             bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(20) })

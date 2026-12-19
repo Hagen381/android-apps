@@ -1,0 +1,60 @@
+# Baut die Handy-App "Vigo Navi" (Ordner vigo-navi/) als APK.
+# Der scrcpy-Server (Apache-2.0) wird dabei aus dem offiziellen Quellcode gebaut und in die App gelegt.
+name: Android Vigo-Navi APK
+
+on:
+  push:
+    paths:
+      - "vigo-navi/**"
+      - ".github/workflows/vigo-navi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SCRCPY_TAG: v5.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: scrcpy-Server aus dem Quellcode bauen
+        run: |
+          git clone --depth 1 --branch "$SCRCPY_TAG" https://github.com/Genymobile/scrcpy "$RUNNER_TEMP/scrcpy"
+          cd "$RUNNER_TEMP/scrcpy"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          ./gradlew --no-daemon :server:assembleRelease
+          mkdir -p "$GITHUB_WORKSPACE/vigo-navi/app/src/main/assets"
+          cp server/build/outputs/apk/release/server-release-unsigned.apk "$GITHUB_WORKSPACE/vigo-navi/app/src/main/assets/scrcpy-server.jar"
+          ls -la "$GITHUB_WORKSPACE/vigo-navi/app/src/main/assets"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Signierschlüssel bereitstellen
+        env:
+          KS: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/molloy.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/molloy.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret SIGNING_KEYSTORE_B64 fehlt – APK wird mit Zufallsschlüssel signiert, Updates scheitern."
+          fi
+      - run: gradle assembleDebug --no-daemon
+        working-directory: vigo-navi
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Vigo-Navi.apk
+        working-directory: vigo-navi
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vigo-navi-latest
+          name: Vigo Navi (Android)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: "Handy-App: Maps vom Handy auf dem Radio (über Shizuku). APK auf dem Handy installieren."
+          files: vigo-navi/Vigo-Navi.apk

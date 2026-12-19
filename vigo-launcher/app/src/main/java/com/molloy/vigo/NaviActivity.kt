@@ -1,0 +1,237 @@
+package com.molloy.vigo
+
+import android.app.Activity
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.ByteBuffer
+import kotlin.concurrent.thread
+
+/**
+ * Handy-Navi (Test 1): zeigt den unsichtbaren Maps-Bildschirm des Handys (App „Vigo Navi“)
+ * im Vollbild. Tippen und Wischen gehen zurück ans Handy, Ton bleibt bei Bluetooth.
+ */
+class NaviActivity : Activity(), SurfaceHolder.Callback {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var surface: SurfaceView
+    private lateinit var info: TextView
+    @Volatile private var alive = false
+    @Volatile private var video: Socket? = null
+    @Volatile private var ctrl: DataOutputStream? = null
+    @Volatile private var ctrlSock: Socket? = null
+    @Volatile private var vw = 1280
+    @Volatile private var vh = 720
+    private var codec: MediaCodec? = null
+    private var holderReady = false
+    private var worker: Thread? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        surface = SurfaceView(this)
+        surface.holder.addCallback(this)
+        root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        surface.setOnTouchListener { v, e -> touch(v, e); true }
+
+        info = sportLabel("Suche Handy …", 22f, Sport.PALE, exo(true)).apply {
+            gravity = Gravity.CENTER; setSingleLine(false); maxLines = 6
+        }
+        root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(60); rightMargin = dp(60) })
+
+        // Kleine Leiste rechts: Zurück, Handy-Display aus, Start
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun b(t: String, f: () -> Unit) = bar.addView(sportButton(t, 13f) { f() }, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
+        b("ZURÜCK") { sendBack() }
+        b("DISPLAY AUS") { sendDisplayPower(false) }
+        b("MAPS") { sendStartApp(PKG_MAPS) }
+        b("START") { finish() }
+        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(10) })
+        setContentView(root)
+    }
+
+    override fun onResume() { super.onResume(); alive = true; if (holderReady) startWorker() }
+    override fun onPause() { super.onPause(); alive = false; closeAll() }
+
+    override fun surfaceCreated(h: SurfaceHolder) { holderReady = true; if (alive) startWorker() }
+    override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
+    override fun surfaceDestroyed(h: SurfaceHolder) { holderReady = false; closeAll() }
+
+    private fun say(s: String?) = main.post {
+        if (s == null) info.visibility = View.GONE else { info.visibility = View.VISIBLE; info.text = s }
+    }
+
+    private fun startWorker() {
+        if (worker?.isAlive == true) return
+        worker = thread(name = "navi") {
+            while (alive) {
+                try { runSession() } catch (e: Exception) { say("Verbindung getrennt: ${e.message}\nNeuer Versuch …") }
+                closeAll()
+                if (alive) Thread.sleep(2000)
+            }
+        }
+    }
+
+    /** Sucht das Handy per Rundruf im WLAN (Antwort von der Brücke in „Vigo Navi“). */
+    private fun findPhone(): InetAddress? {
+        DatagramSocket().use { s ->
+            s.broadcast = true; s.soTimeout = 1500
+            val q = "VIGONAVI?".toByteArray()
+            val targets = mutableListOf(InetAddress.getByName("255.255.255.255"))
+            try {
+                val d = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo
+                if (d != null && d.ipAddress != 0) {
+                    val bc = (d.ipAddress and d.netmask) or d.netmask.inv()
+                    targets += InetAddress.getByAddress(ByteArray(4) { (bc shr (it * 8) and 0xFF).toByte() })
+                    if (d.gateway != 0) targets += InetAddress.getByAddress(ByteArray(4) { (d.gateway shr (it * 8) and 0xFF).toByte() })
+                }
+            } catch (_: Exception) { }
+            repeat(3) {
+                for (t in targets) try { s.send(DatagramPacket(q, q.size, t, 27185)) } catch (_: Exception) { }
+                try {
+                    val buf = ByteArray(64); val p = DatagramPacket(buf, buf.size)
+                    s.receive(p)
+                    if (String(p.data, 0, p.length).startsWith("VIGONAVI ")) return p.address
+                } catch (_: Exception) { }
+            }
+        }
+        return null
+    }
+
+    private fun runSession() {
+        say("Suche Handy …\n(Vigo Navi auf dem Handy: Brücke starten)")
+        val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
+        say("Handy gefunden (${phone.hostAddress}), starte Maps …")
+        val vs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27183), 4000) }
+        video = vs
+        val cs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27184), 4000) }
+        ctrlSock = cs
+        ctrl = DataOutputStream(cs.getOutputStream().buffered())
+        val inp = DataInputStream(vs.getInputStream().buffered(256 * 1024))
+
+        val codecId = inp.readInt()
+        if (codecId == 0 || codecId == 1) throw IllegalStateException("Handy verweigert das Bild (Code $codecId)")
+        main.postDelayed({ sendStartApp(PKG_MAPS) }, 600)
+
+        var buf = ByteArray(512 * 1024)
+        while (alive) {
+            val ptsFlags = inp.readLong()
+            if (ptsFlags < 0) {   // Sitzungsdaten: oberstes Bit gesetzt → Breite, Höhe
+                val w = (ptsFlags and 0xFFFFFFFFL).toInt()
+                val h = inp.readInt()
+                vw = w; vh = h
+                configure(w, h)
+                continue
+            }
+            val size = inp.readInt()
+            if (size > buf.size) buf = ByteArray(size)
+            inp.readFully(buf, 0, size)
+            val config = ptsFlags and (1L shl 62) != 0L
+            val pts = ptsFlags and ((1L shl 61) - 1)
+            feed(buf, size, if (config) 0 else pts, config)
+        }
+    }
+
+    private fun configure(w: Int, h: Int) {
+        codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
+        val c = MediaCodec.createDecoderByType("video/avc")
+        val f = MediaFormat.createVideoFormat("video/avc", w, h)
+        c.configure(f, surface.holder.surface, null, 0)
+        c.start()
+        codec = c
+        say(null)
+        main.post { fitSurface(w, h) }
+    }
+
+    /** Bild im richtigen Seitenverhältnis einpassen. */
+    private fun fitSurface(w: Int, h: Int) {
+        val pw = (surface.parent as View).width; val ph = (surface.parent as View).height
+        if (pw == 0 || ph == 0) return
+        val s = minOf(pw.toFloat() / w, ph.toFloat() / h)
+        surface.layoutParams = FrameLayout.LayoutParams((w * s).toInt(), (h * s).toInt(), Gravity.CENTER)
+    }
+
+    private fun feed(data: ByteArray, size: Int, pts: Long, config: Boolean) {
+        val c = codec ?: return
+        val idx = c.dequeueInputBuffer(200_000)
+        if (idx >= 0) {
+            val ib: ByteBuffer = c.getInputBuffer(idx) ?: return
+            ib.clear(); ib.put(data, 0, size)
+            c.queueInputBuffer(idx, 0, size, pts, if (config) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0)
+        }
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            val o = c.dequeueOutputBuffer(info, 0)
+            if (o >= 0) c.releaseOutputBuffer(o, true) else break
+        }
+    }
+
+    // ---- Steuerung (scrcpy-Steuerprotokoll) ----
+    private fun send(f: (DataOutputStream) -> Unit) {
+        val o = ctrl ?: return
+        thread { try { synchronized(o) { f(o); o.flush() } } catch (_: Exception) { } }
+    }
+
+    private fun touch(v: View, e: MotionEvent) {
+        val action = when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
+            MotionEvent.ACTION_MOVE -> 2
+            else -> 1
+        }
+        val w = vw; val h = vh
+        val sx = w.toFloat() / v.width; val sy = h.toFloat() / v.height
+        val idx = if (e.actionMasked == MotionEvent.ACTION_MOVE) -1 else e.actionIndex
+        val list = if (idx < 0) (0 until e.pointerCount).toList() else listOf(idx)
+        val pts = list.map { Triple(e.getPointerId(it).toLong(), (e.getX(it) * sx).toInt(), (e.getY(it) * sy).toInt()) }
+        send { o ->
+            for ((id, x, y) in pts) {
+                o.writeByte(2)                 // INJECT_TOUCH_EVENT
+                o.writeByte(action)
+                o.writeLong(id)
+                o.writeInt(x.coerceIn(0, w - 1)); o.writeInt(y.coerceIn(0, h - 1))
+                o.writeShort(w); o.writeShort(h)
+                o.writeShort(if (action == 1) 0 else 0xFFFF)   // Druck
+                o.writeInt(0); o.writeInt(0)   // Tasten
+            }
+        }
+    }
+
+    private fun sendBack() = send { o ->
+        // INJECT_KEYCODE: Zurück (4), gedrückt und losgelassen
+        for (a in 0..1) { o.writeByte(0); o.writeByte(a); o.writeInt(4); o.writeInt(0); o.writeInt(0) }
+    }
+
+    private fun sendDisplayPower(on: Boolean) = send { o -> o.writeByte(10); o.writeBoolean(on) }
+
+    private fun sendStartApp(pkg: String) = send { o ->
+        val b = pkg.toByteArray()
+        o.writeByte(16); o.writeByte(b.size); o.write(b)
+    }
+
+    private fun closeAll() {
+        try { video?.close() } catch (_: Exception) { }
+        try { ctrlSock?.close() } catch (_: Exception) { }
+        video = null; ctrl = null; ctrlSock = null
+        codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
+        codec = null
+    }
+}

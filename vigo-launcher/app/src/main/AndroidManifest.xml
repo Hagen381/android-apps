@@ -51,6 +51,7 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
         <activity android:name=".LightActivity" android:screenOrientation="landscape" />
         <activity android:name=".AppsActivity" android:exported="false" />
+        <activity android:name=".NaviActivity" android:exported="false" android:screenOrientation="landscape" />
 
         <service
             android:name=".MediaListener"
