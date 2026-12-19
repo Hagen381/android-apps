@@ -35,7 +35,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private var mirror = false
     private lateinit var picker: FrameLayout
     private lateinit var pickerGrid: LinearLayout
-    @Volatile private var apps: List<Pair<String, String>> = emptyList()
+    @Volatile private var apps: List<Triple<String, String, android.graphics.Bitmap?>> = emptyList()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var surface: SurfaceView
     private lateinit var info: TextView
@@ -177,7 +177,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             Socket().use { s ->
                 s.connect(InetSocketAddress(phone, 27186), 4000); s.soTimeout = 20000
                 s.getInputStream().bufferedReader().readLines().mapNotNull { l ->
-                    val p = l.split('\t'); if (p.size == 2) p[0] to p[1] else null
+                    val p = l.split('\t')
+                    if (p.size < 2) null else Triple(p[0], p[1], p.getOrNull(2)?.takeIf { it.isNotEmpty() }?.let {
+                        try { val b = android.util.Base64.decode(it, 0); android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size) } catch (_: Exception) { null }
+                    })
                 }
             }
         } catch (_: Exception) { emptyList() }
@@ -193,12 +196,26 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
         apps.chunked(4).forEach { row ->
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            row.forEach { (name, pkg) ->
-                r.addView(sportButton(name.uppercase(), 18f) { sendStartApp(pkg); showPicker(false) },
-                    LinearLayout.LayoutParams(dp(220), dp(84)).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
+            row.forEach { (name, pkg, bmp) ->
+                r.addView(appTile(name, bmp) { sendStartApp(pkg); showPicker(false) },
+                    LinearLayout.LayoutParams(dp(200), dp(150)).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
             }
             pickerGrid.addView(r)
         }
+    }
+
+    /** Kachel mit echtem App-Symbol und Namen, im Sport-Design. */
+    private fun appTile(name: String, bmp: android.graphics.Bitmap?, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        background = withRipple(ChamferBg(this@NaviActivity, 16f, false))
+        isClickable = true; setOnClickListener { onClick() }
+        addView(android.widget.ImageView(this@NaviActivity).apply {
+            if (bmp != null) setImageBitmap(bmp) else { setImageResource(R.drawable.ic_cast); setColorFilter(Sport.RED) }
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(68), dp(68)))
+        addView(sportLabel(name.uppercase(), 15f, Col.WHITE, orbitron(true)).apply {
+            letterSpacing = 0.04f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0)
+        })
     }
 
     private fun showPicker(on: Boolean) { picker.visibility = if (on) View.VISIBLE else View.GONE }

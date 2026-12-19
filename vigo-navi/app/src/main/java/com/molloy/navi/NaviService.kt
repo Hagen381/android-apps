@@ -24,7 +24,9 @@ import kotlin.system.exitProcess
  * Meldet sich das Radio, startet es den scrcpy-Server mit einem eigenen unsichtbaren
  * Bildschirm (1280 × 720) und reicht Video und Steuerung zwischen Radio und scrcpy durch.
  */
-class NaviService : INaviService.Stub() {
+class NaviService(private val ctx: android.content.Context?) : INaviService.Stub() {
+    constructor() : this(null)
+
     companion object {
         const val SCRCPY_VERSION = "5.1"
         const val PORT_VIDEO = 27183
@@ -152,7 +154,7 @@ class NaviService : INaviService.Stub() {
         for (key in MIRROR_APPS) {
             val hit = all.firstOrNull { norm(it.first) == key }
                 ?: if (key == "youtube") null else all.firstOrNull { norm(it.first).startsWith(key) }
-            if (hit != null) res.append(hit.first).append('\t').append(hit.second).append('\n')
+            if (hit != null) res.append(hit.first).append('\t').append(hit.second).append('\t').append(icon(hit.second)).append('\n')
         }
         log("Mirror-Apps: " + res.lines().filter { it.isNotBlank() }.joinToString(", ") { it.substringBefore('\t') })
         appsCache = res.toString(); appsTime = System.currentTimeMillis()
@@ -190,6 +192,9 @@ class NaviService : INaviService.Stub() {
         open += lv; open += lc
         log("scrcpy läuft, sende Bild")
 
+        // Trennt das Radio, alles schließen (sonst hängt die Brücke, solange sich das Bild nicht ändert)
+        val cut = { listOf<java.io.Closeable>(lv, lc, radioVideo).forEach { try { it.close() } catch (_: Exception) { } } }
+        thread(name = "watch") { try { radioVideo.getInputStream().read() } catch (_: Exception) { }; cut() }
         // Steuerverbindung des Radios (darf auch fehlen)
         thread(name = "ctrl") {
             try {
@@ -199,11 +204,25 @@ class NaviService : INaviService.Stub() {
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
                 pipe(c.getInputStream(), lc.outputStream)
+                cut()
             } catch (e: Exception) { log("Steuerung: ${e.message}") }
         }
         // Video: scrcpy → Radio (blockiert, bis eine Seite trennt)
         pipe(lv.inputStream, radioVideo.getOutputStream())
     }
+
+
+    /** App-Symbol als PNG (128 px), Base64 – leer, wenn es nicht geht. */
+    private fun icon(pkg: String): String = try {
+        val pm = ctx?.packageManager ?: throw IllegalStateException("kein Context")
+        val d = pm.getApplicationIcon(pkg)
+        val bmp = android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        d.setBounds(0, 0, 128, 128); d.draw(cv)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (e: Exception) { log("Symbol $pkg: ${e.message}"); "" }
 
     private fun connectLocal(): LocalSocket? {
         repeat(60) {
