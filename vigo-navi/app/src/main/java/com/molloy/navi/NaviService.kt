@@ -121,7 +121,7 @@ class NaviService : INaviService.Stub() {
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1280x720/160 vd_system_decorations=false keep_active=true" +
             " send_device_meta=false send_dummy_byte=false" +
-            " video_bit_rate=4000000 max_fps=30 cleanup=false"
+            " video_bit_rate=3000000 max_fps=20 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         proc = p
         thread(name = "scrcpy-log") {
