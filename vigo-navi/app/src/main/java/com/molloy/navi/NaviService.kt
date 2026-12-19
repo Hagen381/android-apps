@@ -177,6 +177,21 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     private fun session(radioVideo: Socket) {
         open += radioVideo
+        // Handy wecken (Entsperren nicht nötig) und während der Sitzung wach halten, sonst zeichnet es nichts
+        sh("input keyevent KEYCODE_WAKEUP")
+        val awake = java.util.concurrent.atomic.AtomicBoolean(true)
+        thread(name = "wach") { while (awake.get()) { Thread.sleep(4000); if (awake.get()) sh("input keyevent KEYCODE_WAKEUP") } }
+        try { sessionInner(radioVideo) } finally {
+            awake.set(false)
+            // Handy wieder schlafen legen (Display war per Radio aus)
+            sh("input keyevent KEYCODE_SLEEP")
+            log("Handy wieder gesperrt")
+        }
+    }
+
+    private fun sh(c: String) { try { Runtime.getRuntime().exec(arrayOf("sh", "-c", c)).waitFor() } catch (_: Exception) { } }
+
+    private fun sessionInner(radioVideo: Socket) {
         // Alten Server beenden, dann neu starten
         try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f com.genymobile.scrcpy.Server")).waitFor() } catch (_: Exception) { }
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +

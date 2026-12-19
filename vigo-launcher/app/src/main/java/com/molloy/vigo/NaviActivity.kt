@@ -228,6 +228,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         c.start()
         codec = c
         say(null)
+        // Handy-Display automatisch aus: Handy bleibt wach, Bildschirm schwarz (spart Akku)
+        main.postDelayed({ sendDisplayPower(false) }, 1500)
         main.post { fitSurface(w, h) }
     }
 
