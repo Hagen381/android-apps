@@ -21,17 +21,17 @@ import android.widget.Toast
 /** Farben aus den Entwürfen (dunkel, Grün für Navigation, Mint als Akzent). */
 object Col {
     const val BG = 0xFF111111.toInt()
-    const val TILE = 0xFF232323.toInt()
-    const val CARD = 0xFF1C1C1C.toInt()
-    const val NAV = 0xFF0F6E56.toInt()
-    const val ACCENT = 0xFF5DCAA5.toInt()
+    const val TILE = 0xB81E1E1E.toInt()
+    const val CARD = 0xA8161616.toInt()
+    const val NAV = 0xE08C6A34.toInt()
+    const val ACCENT = 0xFFD9B77A.toInt()
     const val TEXT = 0xFFEEEEEE.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
     const val DIM = 0xFF999999.toInt()
     const val DIM2 = 0xFF777777.toInt()
     const val TRACK = 0xFF333333.toInt()
-    const val COVER = 0xFF3C3489.toInt()
-    const val COVER_ICON = 0xFFAFA9EC.toInt()
+    const val COVER = 0xFF3A3020.toInt()
+    const val COVER_ICON = 0xFFD9B77A.toInt()
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -140,3 +140,38 @@ const val PKG_MAPS = "com.google.android.apps.maps"
 const val PKG_PHONE = "com.jancar.bluetooth"
 const val PKG_SETTINGS = "com.jancar.settings"
 const val PKG_BACKCAR = "com.autochips.backcarapp"
+
+
+/** Hintergrund „Champagner“ (Entwurf A): warmer Verlauf, zwei goldene Linien, großer VIGO-Schriftzug. */
+class ChampagneBg(private val ctx: android.content.Context) : android.graphics.drawable.Drawable() {
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    override fun draw(c: android.graphics.Canvas) {
+        val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
+        c.drawColor(0xFF0C0B09.toInt())
+        p.shader = android.graphics.RadialGradient(w * 0.7f, 0f, maxOf(w, h) * 0.75f,
+            intArrayOf(0xFF5A4A33.toInt(), 0xFF231D15.toInt(), 0xFF0C0B09.toInt()), floatArrayOf(0f, 0.45f, 1f),
+            android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p); p.shader = null
+        // Schriftzug
+        p.color = 0x12F3DCAE; p.textSize = h * 0.42f; p.isFakeBoldText = true; p.textSkewX = -0.2f
+        p.textAlign = android.graphics.Paint.Align.RIGHT
+        c.drawText("VIGO", w + h * 0.02f, h * 0.62f, p)
+        p.textSkewX = 0f; p.isFakeBoldText = false
+        // goldene Schwünge
+        p.style = android.graphics.Paint.Style.STROKE
+        for ((dy, sw) in listOf(0f to 3f, h * 0.055f to 1.5f)) {
+            p.shader = android.graphics.LinearGradient(0f, 0f, w, 0f,
+                intArrayOf(0x00F3DCAE, 0x44F3DCAE, 0x00F3DCAE), null, android.graphics.Shader.TileMode.CLAMP)
+            p.strokeWidth = sw * ctx.resources.displayMetrics.density
+            val path = android.graphics.Path().apply {
+                moveTo(-w * 0.04f, h * 0.72f + dy)
+                cubicTo(w * 0.23f, h * 0.58f + dy, w * 0.55f, h * 0.89f + dy, w * 1.04f, h * 0.65f + dy)
+            }
+            c.drawPath(path, p)
+        }
+        p.shader = null; p.style = android.graphics.Paint.Style.FILL
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}

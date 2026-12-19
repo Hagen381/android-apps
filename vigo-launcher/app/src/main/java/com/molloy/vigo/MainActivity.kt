@@ -31,12 +31,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.setBackgroundColor(Col.BG)
+        window.decorView.background = ChampagneBg(this)
         ReverseService.start(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Col.BG)
+            background = ChampagneBg(this@MainActivity)
             setPadding(dp(26), dp(18), dp(26), dp(26))
         }
 
