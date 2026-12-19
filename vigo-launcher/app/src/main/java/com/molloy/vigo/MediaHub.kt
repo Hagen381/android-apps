@@ -1,0 +1,148 @@
+package com.molloy.vigo
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+data class Track(
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val duration: Long = 0L
+)
+
+/** Gemeinsamer Stand der laufenden Musik für Startbildschirm und Player. */
+object MediaHub {
+    @Volatile var track = Track()
+    @Volatile var playing = false
+    @Volatile var position = 0L
+    @Volatile var positionTime = 0L
+    @Volatile var speed = 1f
+    @Volatile var art: Bitmap? = null
+    @Volatile var source = ""
+    @Volatile var controller: MediaController? = null
+    @Volatile var listenerConnected = false
+
+    private val main = Handler(Looper.getMainLooper())
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    fun listen(l: () -> Unit) { listeners += l }
+    fun unlisten(l: () -> Unit) { listeners -= l }
+    fun changed() { main.post { listeners.toList().forEach { it() } } }
+
+    fun currentPosition(): Long =
+        if (playing && positionTime > 0)
+            position + ((SystemClock.elapsedRealtime() - positionTime) * speed).toLong()
+        else position
+
+    fun updateTrack(ctx: Context, t: Track, embeddedArt: Bitmap?) {
+        val newTrack = t != track
+        track = t
+        if (embeddedArt != null) art = embeddedArt
+        else if (newTrack) {
+            art = null
+            if (t.title.isNotBlank()) CoverFetcher.fetch(ctx.applicationContext, t)
+        }
+        changed()
+    }
+
+    fun updateState(isPlaying: Boolean, pos: Long, posTime: Long, spd: Float) {
+        playing = isPlaying
+        position = pos
+        positionTime = if (posTime > 0) posTime else SystemClock.elapsedRealtime()
+        speed = if (spd == 0f) 1f else spd
+        changed()
+    }
+
+    fun playPause(ctx: Context) {
+        val c = controller
+        if (c != null) {
+            if (playing) c.transportControls.pause() else c.transportControls.play()
+        } else key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    }
+
+    fun next(ctx: Context) {
+        val c = controller
+        if (c != null) c.transportControls.skipToNext() else key(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
+    }
+
+    fun prev(ctx: Context) {
+        val c = controller
+        if (c != null) c.transportControls.skipToPrevious() else key(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    }
+
+    private fun key(ctx: Context, code: Int) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+}
+
+/** Holt Cover über die kostenlose iTunes-Suche (Titel + Interpret) und speichert sie zwischen. */
+object CoverFetcher {
+    private val pool = Executors.newSingleThreadExecutor()
+
+    private fun key(t: Track): String {
+        val md = MessageDigest.getInstance("MD5")
+        val b = md.digest("${t.artist.lowercase()}|${t.title.lowercase()}".toByteArray())
+        return b.joinToString("") { "%02x".format(it) }
+    }
+
+    fun fetch(ctx: Context, t: Track) {
+        pool.execute {
+            try {
+                val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+                val k = key(t)
+                val img = File(dir, "$k.jpg")
+                val none = File(dir, "$k.none")
+                var bmp: Bitmap? = null
+                if (img.exists()) bmp = BitmapFactory.decodeFile(img.path)
+                else if (!none.exists()) {
+                    val term = listOf(t.artist, t.title).filter { it.isNotBlank() }.joinToString(" ")
+                    val url = "https://itunes.apple.com/search?media=music&entity=song&limit=1&term=" +
+                        URLEncoder.encode(term, "UTF-8")
+                    val json = get(url)?.toString(Charsets.UTF_8)
+                    if (json != null) {
+                        val res = JSONObject(json).optJSONArray("results")
+                        val art = if (res != null && res.length() > 0)
+                            res.getJSONObject(0).optString("artworkUrl100", "") else ""
+                        if (art.isNotBlank()) {
+                            val big = art.replace("100x100bb", "600x600bb")
+                            val bytes = get(big) ?: get(art)
+                            if (bytes != null) {
+                                img.writeBytes(bytes)
+                                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }
+                        } else none.writeText("")
+                    }
+                }
+                if (bmp != null && MediaHub.track == t && MediaHub.art == null) {
+                    MediaHub.art = bmp
+                    MediaHub.changed()
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun get(url: String): ByteArray? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        return try {
+            c.connectTimeout = 6000; c.readTimeout = 8000
+            c.setRequestProperty("User-Agent", "VigoStart/1.0")
+            if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else null
+        } catch (_: Exception) { null } finally { c.disconnect() }
+    }
+}

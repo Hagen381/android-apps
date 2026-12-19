@@ -1,0 +1,54 @@
+﻿# Baut die Android-App "Vigo Launcher" (Ordner vigo-launcher/) als APK.
+# Läuft nur, wenn sich diese App ändert.
+name: Android Vigo-Launcher APK
+
+on:
+  push:
+    paths:
+      - "vigo-launcher/**"
+      - ".github/workflows/vigo-launcher.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vigo-launcher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Signierschlüssel bereitstellen
+        env:
+          KS: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/molloy.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/molloy.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret SIGNING_KEYSTORE_B64 fehlt – APK wird mit Zufallsschlüssel signiert, Updates scheitern."
+          fi
+      - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Vigo-Launcher.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vigo-launcher-apk
+          path: vigo-launcher/app/build/outputs/apk/debug/app-debug.apk
+      # Öffentlicher Download-Link (auch direkt vom Handy aus)
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vigo-launcher-latest
+          name: Vigo Launcher (Android)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: "APK auf dem Handy herunterladen und installieren (Installation aus unbekannten Quellen erlauben)."
+          files: vigo-launcher/Vigo-Launcher.apk

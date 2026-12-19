@@ -1,0 +1,142 @@
+package com.molloy.vigo
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/** Farben aus den Entwürfen (dunkel, Grün für Navigation, Mint als Akzent). */
+object Col {
+    const val BG = 0xFF111111.toInt()
+    const val TILE = 0xFF232323.toInt()
+    const val CARD = 0xFF1C1C1C.toInt()
+    const val NAV = 0xFF0F6E56.toInt()
+    const val ACCENT = 0xFF5DCAA5.toInt()
+    const val TEXT = 0xFFEEEEEE.toInt()
+    const val WHITE = 0xFFFFFFFF.toInt()
+    const val DIM = 0xFF999999.toInt()
+    const val DIM2 = 0xFF777777.toInt()
+    const val TRACK = 0xFF333333.toInt()
+    const val COVER = 0xFF3C3489.toInt()
+    const val COVER_ICON = 0xFFAFA9EC.toInt()
+}
+
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
+
+fun Context.rounded(color: Int, radiusDp: Int): GradientDrawable =
+    GradientDrawable().apply { setColor(color); cornerRadius = dpf(radiusDp.toFloat()) }
+
+/** Hintergrund mit Druck-Effekt. */
+fun Context.pressable(color: Int, radiusDp: Int): RippleDrawable =
+    RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), rounded(color, radiusDp), null)
+
+fun Context.label(s: String, sizeSp: Float, color: Int, light: Boolean = false): TextView =
+    TextView(this).apply {
+        text = s
+        textSize = sizeSp
+        setTextColor(color)
+        if (light) typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setSingleLine(true)
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        includeFontPadding = false
+    }
+
+fun Context.icon(res: Int, tint: Int, sizeDp: Int): ImageView =
+    ImageView(this).apply {
+        setImageResource(res)
+        setColorFilter(tint)
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
+fun View.roundClip(radiusPx: Float) {
+    outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+        }
+    }
+    clipToOutline = true
+}
+
+/** Kachel mit Symbol und Text nebeneinander. */
+fun Context.tile(iconRes: Int, text: String, bg: Int, iconTint: Int, onClick: () -> Unit): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        background = pressable(bg, 22)
+        isClickable = true
+        setOnClickListener { onClick() }
+        addView(icon(iconRes, iconTint, 56))
+        addView(label(text, 32f, if (bg == Col.NAV) Col.WHITE else Col.TEXT).apply {
+            setPadding(dp(18), 0, 0, 0)
+        })
+    }
+
+/** Rundes Steuer-Symbol (vor, zurück, Pause). */
+fun Context.controlButton(iconRes: Int, sizeDp: Int, iconDp: Int, bg: Int?, onClick: () -> Unit): ImageView =
+    ImageView(this).apply {
+        setImageResource(iconRes)
+        setColorFilter(Col.TEXT)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        val pad = dp((sizeDp - iconDp) / 2)
+        setPadding(pad, pad, pad, pad)
+        background = if (bg != null) pressable(bg, sizeDp / 2) else pressable(0x00000000, sizeDp / 2)
+        isClickable = true
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
+/** Schmaler Fortschrittsbalken. */
+class ProgressLine(ctx: Context, private val heightDp: Int) : View(ctx) {
+    var fraction = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    override fun onMeasure(w: Int, h: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(w), context.dp(heightDp))
+    }
+    override fun onDraw(c: Canvas) {
+        val rad = height / 2f
+        p.color = Col.TRACK
+        r.set(0f, 0f, width.toFloat(), height.toFloat()); c.drawRoundRect(r, rad, rad, p)
+        if (fraction > 0f) {
+            p.color = Col.ACCENT
+            r.set(0f, 0f, width * fraction, height.toFloat()); c.drawRoundRect(r, rad, rad, p)
+        }
+    }
+}
+
+fun Context.launchPackage(pkg: String) {
+    val i = packageManager.getLaunchIntentForPackage(pkg)
+    if (i == null) {
+        Toast.makeText(this, "App $pkg nicht gefunden", Toast.LENGTH_LONG).show(); return
+    }
+    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try { startActivity(i) } catch (e: Exception) {
+        Toast.makeText(this, "Start nicht möglich: ${e.message}", Toast.LENGTH_LONG).show()
+    }
+}
+
+fun fmtTime(ms: Long): String {
+    if (ms <= 0) return "0:00"
+    val s = ms / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+const val PKG_MAPS = "com.google.android.apps.maps"
+const val PKG_PHONE = "com.jancar.bluetooth"
+const val PKG_SETTINGS = "com.jancar.settings"
+const val PKG_BACKCAR = "com.autochips.backcarapp"

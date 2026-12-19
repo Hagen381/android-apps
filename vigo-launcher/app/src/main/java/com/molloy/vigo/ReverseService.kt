@@ -1,0 +1,144 @@
+package com.molloy.vigo
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
+import android.view.WindowManager
+
+/**
+ * Läuft dauerhaft im Hintergrund und erkennt den Rückwärtsgang:
+ *  - Systemwert runtime.backcarapp.status (Kamera-App des Radios) ungleich 0, oder
+ *  - die Kamera-App liegt im Vordergrund (Nutzungszugriff).
+ * Dann legt er die Hilfslinien (oder die Einmess-Ansicht) über das Kamerabild.
+ */
+class ReverseService : Service() {
+    companion object {
+        const val ACTION_TEST = "com.molloy.vigo.TEST"
+        @Volatile var status = "noch nicht gestartet"
+        fun start(ctx: Context) {
+            val i = Intent(ctx, ReverseService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+            } catch (_: Exception) { }
+        }
+        fun test(ctx: Context) {
+            val i = Intent(ctx, ReverseService::class.java).setAction(ACTION_TEST)
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        }
+        fun prop(key: String): String = try {
+            val c = Class.forName("android.os.SystemProperties")
+            c.getMethod("get", String::class.java).invoke(null, key) as String
+        } catch (_: Exception) { "" }
+    }
+
+    private enum class Mode { NONE, GUIDE, CALIB }
+
+    private val h = Handler(Looper.getMainLooper())
+    private lateinit var wm: WindowManager
+    private lateinit var cfg: GuideCfg
+    private var overlay: View? = null
+    private var mode = Mode.NONE
+    private var testUntil = 0L
+    private var lastQuery = 0L
+    private var topPkg = ""
+
+    private val loop = object : Runnable {
+        override fun run() { check(); h.postDelayed(this, 300) }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        cfg = GuideCfg(this)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel("rev", "Rückfahr-Hilfslinien", NotificationManager.IMPORTANCE_MIN))
+        }
+        val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "rev") else Notification.Builder(this))
+            .setSmallIcon(R.drawable.ic_nav)
+            .setContentTitle("Vigo Start")
+            .setContentText("Hilfslinien bereit")
+            .setOngoing(true)
+            .build()
+        startForeground(1, n)
+        lastQuery = System.currentTimeMillis() - 10_000
+        h.post(loop)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_TEST) testUntil = SystemClock.elapsedRealtime() + 10_000
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        h.removeCallbacks(loop)
+        apply(Mode.NONE)
+        super.onDestroy()
+    }
+
+    private fun updateTop() {
+        try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val ev = usm.queryEvents(lastQuery, now)
+            val e = UsageEvents.Event()
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e)
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) topPkg = e.packageName
+            }
+            lastQuery = now - 500
+        } catch (_: Exception) { }
+    }
+
+    private fun check() {
+        updateTop()
+        val st = prop("runtime.backcarapp.status")
+        val reverse = (st.isNotEmpty() && st != "0") || topPkg == PKG_BACKCAR
+        status = "Kamera-Status=$st · Vordergrund=$topPkg · Rückwärts=${if (reverse) "ja" else "nein"}"
+        val want = when {
+            reverse && cfg.calibrateNext -> Mode.CALIB
+            reverse && cfg.enabled -> Mode.GUIDE
+            SystemClock.elapsedRealtime() < testUntil -> Mode.GUIDE
+            else -> Mode.NONE
+        }
+        if (want != mode) apply(want)
+    }
+
+    private fun apply(m: Mode) {
+        overlay?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        overlay = null
+        mode = m
+        if (m == Mode.NONE) return
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            status += " · Overlay-Recht fehlt"; return
+        }
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                   else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        if (m == Mode.GUIDE) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            type, flags, PixelFormat.TRANSLUCENT)
+        val v: View = if (m == Mode.GUIDE) GuideView(this, cfg)
+                      else CalibView(this, cfg) { h.post { apply(Mode.NONE); check() } }
+        try { wm.addView(v, lp); overlay = v } catch (e: Exception) { status += " · Overlay-Fehler: ${e.message}" }
+    }
+}
