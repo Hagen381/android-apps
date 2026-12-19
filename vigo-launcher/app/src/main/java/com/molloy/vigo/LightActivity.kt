@@ -61,6 +61,18 @@ object LightLink {
 }
 
 class LightActivity : Activity() {
+    private var lastColor = 0xFF0000
+
+    /** Nächste der 7 Grundfarben der Steuergeräte: 0 Rot, 1 Grün, 2 Blau, 3 Gelb, 4 Cyan, 5 Magenta, 6 Weiß */
+    private fun basic(c: Int): Int {
+        val base = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
+        fun d(a: Int, b: Int): Int {
+            val dr = (a shr 16 and 255) - (b shr 16 and 255); val dg = (a shr 8 and 255) - (b shr 8 and 255); val db = (a and 255) - (b and 255)
+            return dr * dr + dg * dg + db * db
+        }
+        return base.indices.minByOrNull { d(c, base[it]) } ?: 0
+    }
+
     private lateinit var status: TextView
     private val h = Handler(Looper.getMainLooper())
 
@@ -98,7 +110,7 @@ class LightActivity : Activity() {
             cr.addView(View(this).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF000000.toInt() or c); setStroke(dp(2), 0x40FFFFFF) }
                 isClickable = true
-                setOnClickListener { cmd("color ${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}") }
+                setOnClickListener { lastColor = c; cmd("color ${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}") }
             }, LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(dp(12), 0, dp(12), 0) })
         }
         root.addView(cr, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(16) })
@@ -120,9 +132,13 @@ class LightActivity : Activity() {
 
         // Effekte
         val fx = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val effects = listOf("Farbwechsel" to 7, "Pulsieren" to 8, "Blitzen" to 20, "Regenbogen" to 0)
+        // Effektnummern der BLEDDM-Steuergeräte (0x80 + n): 0x88 Sprung 7 Farben, 0x8A fließend 7 Farben,
+        // 0x8B–0x91 Pulsieren in Rot/Grün/Blau/Gelb/Cyan/Magenta/Weiß, 0x95 Blitzen bunt, 0x96–0x9C Blitzen einfarbig
+        val effects: List<Pair<String, () -> Int>> = listOf(
+            "Farbwechsel" to { 8 }, "Fließend" to { 10 },
+            "Pulsieren" to { 11 + basic(lastColor) }, "Blitzen" to { 22 + basic(lastColor) }, "Blitzen bunt" to { 21 })
         effects.forEachIndexed { i, (name, m) ->
-            fx.addView(bigButton(name, Col.TILE, 24f) { cmd("mode $m") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
+            fx.addView(bigButton(name, Col.TILE, 22f) { cmd("mode ${m()}") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
                 if (i < effects.size - 1) rightMargin = dp(16)
             })
         }
