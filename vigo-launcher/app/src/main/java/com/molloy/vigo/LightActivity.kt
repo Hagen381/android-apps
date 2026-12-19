@@ -78,29 +78,18 @@ class LightActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = GrillBg(this)
+        window.decorView.background = GrillBg(this, 0.5f, true)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(30), dp(22), dp(30), dp(26))
-            background = GrillBg(this@LightActivity)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(18), dp(30), dp(26))
+            background = GrillBg(this@LightActivity, 0.5f, true)
         }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(6), dp(16), dp(6)); background = pressable(0x00000000, 12); isClickable = true
-            setOnClickListener { finish() }
-            addView(icon(R.drawable.ic_home, Col.DIM, 30))
-            addView(label("Start", 24f, Col.DIM).apply { setPadding(dp(10), 0, 0, 0) })
-        })
-        top.addView(label("Underglow", 34f, Col.WHITE).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        status = label("…", 20f, Col.DIM).apply { gravity = Gravity.END }
-        top.addView(status, LinearLayout.LayoutParams(dp(330), -2))
-        root.addView(top)
+        status = sportLabel("…", 20f, Sport.PALE, exo(true)).apply { gravity = Gravity.END }
+        root.addView(sportHeader("UNDERGLOW", status), LinearLayout.LayoutParams(-1, dp(48)))
 
         // An / Aus
         val pw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        pw.addView(bigButton("An", Col.NAV) { cmd("on") }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
-        pw.addView(bigButton("Aus", Col.TILE) { cmd("off") }, LinearLayout.LayoutParams(0, -1, 1f))
+        pw.addView(sportButton("AN", 30f) { cmd("on") }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
+        pw.addView(sportButton("AUS", 30f) { cmd("off") }, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(pw, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(16) })
 
         // Farben
@@ -117,9 +106,9 @@ class LightActivity : Activity() {
 
         // Helligkeit
         val br = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        br.addView(label("Helligkeit", 24f, Col.TEXT), LinearLayout.LayoutParams(dp(170), -2))
+        br.addView(sportLabel("Helligkeit", 22f, Sport.PALE, exo(true)), LinearLayout.LayoutParams(dp(170), -2))
         br.addView(SeekBar(this).apply {
-            max = 100; progress = 100
+            max = 100; progress = 100; sporty()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) { h.removeCallbacksAndMessages("br"); h.postAtTime({ cmd("bright $p", false) }, "br", android.os.SystemClock.uptimeMillis() + 150) }
@@ -138,7 +127,7 @@ class LightActivity : Activity() {
             "Farbwechsel" to { 8 }, "Fließend" to { 10 },
             "Pulsieren" to { 11 + basic(lastColor) }, "Blitzen" to { 22 + basic(lastColor) }, "Blitzen bunt" to { 21 })
         effects.forEachIndexed { i, (name, m) ->
-            fx.addView(bigButton(name, Col.TILE, 22f) { cmd("mode ${m()}") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
+            fx.addView(sportButton(name.uppercase(), 16f) { cmd("mode ${m()}") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
                 if (i < effects.size - 1) rightMargin = dp(16)
             })
         }
@@ -146,9 +135,9 @@ class LightActivity : Activity() {
 
         // Geschwindigkeit der Effekte
         val sp = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        sp.addView(label("Tempo", 24f, Col.TEXT), LinearLayout.LayoutParams(dp(170), -2))
+        sp.addView(sportLabel("Tempo", 22f, Sport.PALE, exo(true)), LinearLayout.LayoutParams(dp(170), -2))
         sp.addView(SeekBar(this).apply {
-            max = 100; progress = 50
+            max = 100; progress = 50; sporty()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) { h.removeCallbacksAndMessages("sp"); h.postAtTime({ cmd("speed $p", false) }, "sp", android.os.SystemClock.uptimeMillis() + 150) }
@@ -173,7 +162,7 @@ class LightActivity : Activity() {
 
     private fun showReply(r: String?) {
         status.text = r ?: "Handy nicht erreichbar"
-        status.setTextColor(if (r == null) 0xFFE57373.toInt() else Col.ACCENT)
+        status.setTextColor(if (r == null) 0xFFFF5A4A.toInt() else Sport.GREEN)
     }
 
     private fun bigButton(t: String, bg: Int, size: Float = 32f, f: () -> Unit) = TextView(this).apply {

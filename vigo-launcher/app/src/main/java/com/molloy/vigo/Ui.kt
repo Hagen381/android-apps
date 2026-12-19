@@ -111,6 +111,8 @@ fun Context.controlButton(iconRes: Int, sizeDp: Int, iconDp: Int, bg: Int?, onCl
 
 /** Schmaler Fortschrittsbalken. */
 class ProgressLine(ctx: Context, private val heightDp: Int) : View(ctx) {
+    var trackColor = Col.TRACK
+    var fillColor = Col.ACCENT
     var fraction = 0f
         set(v) { field = v.coerceIn(0f, 1f); invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -120,10 +122,10 @@ class ProgressLine(ctx: Context, private val heightDp: Int) : View(ctx) {
     }
     override fun onDraw(c: Canvas) {
         val rad = height / 2f
-        p.color = Col.TRACK
+        p.color = trackColor
         r.set(0f, 0f, width.toFloat(), height.toFloat()); c.drawRoundRect(r, rad, rad, p)
         if (fraction > 0f) {
-            p.color = Col.ACCENT
+            p.color = fillColor
             r.set(0f, 0f, width * fraction, height.toFloat()); c.drawRoundRect(r, rad, rad, p)
         }
     }
@@ -149,6 +151,7 @@ fun fmtTime(ms: Long): String {
 const val PKG_MAPS = "com.google.android.apps.maps"
 const val PKG_PHONE = "com.jancar.bluetooth"
 const val PKG_SETTINGS = "com.jancar.settings"
+const val PKG_AUDIO = "com.jancar.audiosettings"
 const val PKG_BACKCAR = "com.autochips.backcarapp"
 
 
@@ -186,8 +189,13 @@ class ChampagneBg(private val ctx: android.content.Context) : android.graphics.d
     @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
 }
 
-/** Hintergrund „Rotglut“ (Entwurf H2): Kühlergrill-Foto scharf, abgedunkelt, Ränder dunkler. */
-class GrillBg(private val ctx: android.content.Context) : android.graphics.drawable.Drawable() {
+/**
+ * Hintergrund „Rotglut“: Kühlergrill-Foto, abgedunkelt, Ränder dunkler.
+ * [emblemX] = wo das Toyota-Zeichen sitzen soll (Anteil der Breite); bei [sport] kräftiger rot
+ * und links ein dunkler Verlauf für Uhr und Musik (Aufteilung 3).
+ */
+class GrillBg(private val ctx: android.content.Context, private val emblemX: Float = 0.5f,
+              private val sport: Boolean = false) : android.graphics.drawable.Drawable() {
     companion object { private var bmp: android.graphics.Bitmap? = null }
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     private fun bitmap(): android.graphics.Bitmap? {
@@ -199,20 +207,32 @@ class GrillBg(private val ctx: android.content.Context) : android.graphics.drawa
     }
     override fun draw(c: android.graphics.Canvas) {
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
-        c.drawColor(0xFF070202.toInt())
+        c.drawColor(0xFF000000.toInt())
         val b = bitmap()
         if (b != null) {
-            // Höhe füllen, Toyota-Zeichen (bei 49 % der Bildbreite) mittig
-            val s = maxOf(h / b.height, w / b.width)
+            // Höhe füllen, Toyota-Zeichen (bei 49 % der Bildbreite) an emblemX
+            val zoom = if (sport) 1.06f else 1f
+            val s = maxOf(h / b.height, w / b.width) * zoom
             val dw = b.width * s; val dh = b.height * s
-            val left = (w / 2f - dw * 0.49f).coerceIn(w - dw, 0f)
-            p.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(0.5f, 0.5f, 0.5f, 1f) })
+            val left = if (sport) w * emblemX - dw * 0.49f else (w * emblemX - dw * 0.49f).coerceIn(w - dw, 0f)
+            val m = android.graphics.ColorMatrix()
+            if (sport) {
+                m.setSaturation(1.4f)
+                m.postConcat(android.graphics.ColorMatrix().apply { setScale(0.45f, 0.45f, 0.45f, 1f) })
+            } else m.setScale(0.5f, 0.5f, 0.5f, 1f)
+            p.colorFilter = android.graphics.ColorMatrixColorFilter(m)
             c.drawBitmap(b, null, android.graphics.RectF(left, (h - dh) / 2f, left + dw, (h + dh) / 2f), p)
             p.colorFilter = null
         }
-        p.shader = android.graphics.RadialGradient(w / 2f, h * 0.4f, maxOf(w, h) * 0.75f,
+        p.shader = android.graphics.RadialGradient(w * emblemX, h * 0.38f, maxOf(w, h) * 0.75f,
             intArrayOf(0x00000000, 0xB3000000.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p); p.shader = null
+        if (sport && emblemX > 0.6f) {
+            p.shader = android.graphics.LinearGradient(0f, 0f, w, 0f,
+                intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x8C000000.toInt(), 0x00000000),
+                floatArrayOf(0f, 0.12f, 0.23f, 0.41f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p); p.shader = null
+        }
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(cf: android.graphics.ColorFilter?) {}

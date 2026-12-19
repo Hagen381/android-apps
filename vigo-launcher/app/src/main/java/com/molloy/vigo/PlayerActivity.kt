@@ -6,18 +6,18 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Eigener BT-Player im Vollbild: großes Cover links, Titel und Tasten rechts. */
+/** Eigener BT-Player im Stil „Sport Digital“: großes Cover links, Titel und Tasten rechts. */
 class PlayerActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     private lateinit var cover: ImageView
     private lateinit var tvTitle: TextView
     private lateinit var artist: TextView
     private lateinit var album: TextView
-    private lateinit var src: TextView
     private lateinit var bar: ProgressLine
     private lateinit var tPos: TextView
     private lateinit var tDur: TextView
@@ -29,63 +29,59 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = GrillBg(this)
+        window.decorView.background = GrillBg(this, 0.5f, true)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GrillBg(this@PlayerActivity)
-            setPadding(dp(56), dp(30), dp(56), dp(30))
+            orientation = LinearLayout.VERTICAL
+            background = GrillBg(this@PlayerActivity, 0.5f, true)
+            setPadding(dp(26), dp(18), dp(40), dp(26))
         }
-        cover = ImageView(this).apply {
-            background = rounded(Col.COVER, 26)
-            roundClip(dpf(26f))
+        val src = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(icon(R.drawable.ic_bt, Sport.RED, 22))
+            addView(sportLabel("Bluetooth", 20f, Sport.PALE, exo(true)).apply { setPadding(dp(6), 0, 0, 0) })
         }
-        root.addView(cover, LinearLayout.LayoutParams(dp(520), dp(520)))
+        root.addView(sportHeader("MUSIK", src), LinearLayout.LayoutParams(-1, dp(48)))
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+
+        // Cover mit Neon-Rahmen
+        val frame = FrameLayout(this).apply {
+            background = ChamferBg(this@PlayerActivity, 26f, false)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        cover = ImageView(this).apply { setBackgroundColor(Col.COVER) }
+        frame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        body.addView(frame, LinearLayout.LayoutParams(dp(500), dp(500)))
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        }
-        top.addView(icon(R.drawable.ic_bt, Col.DIM2, 24))
-        src = label("Bluetooth", 24f, Col.DIM2).apply { setPadding(dp(6), 0, 0, 0) }
-        top.addView(src)
-        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        val home = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = pressable(0x00000000, 12); isClickable = true
-            setOnClickListener { finish() }
-            addView(icon(R.drawable.ic_home, Col.DIM, 26))
-            addView(label("Start", 24f, Col.DIM).apply { setPadding(dp(8), 0, 0, 0) })
-        }
-        top.addView(home)
-        col.addView(top)
+        tvTitle = sportLabel("", 44f, Col.WHITE, exo(true)).apply { maxLines = 2; setSingleLine(false) }
+        artist = sportLabel("", 30f, Sport.RED_TEXT, exo())
+        album = sportLabel("", 24f, Sport.OFF, exo())
+        col.addView(tvTitle)
+        col.addView(artist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        col.addView(album, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        tvTitle = label("", 54f, Col.WHITE).apply { maxLines = 2; setSingleLine(false) }
-        artist = label("", 34f, 0xFFBBBBBB.toInt())
-        album = label("", 28f, 0xFF888888.toInt())
-        col.addView(tvTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(36) })
-        col.addView(artist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-        col.addView(album, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-
-        bar = ProgressLine(this, 10)
+        bar = ProgressLine(this, 8).apply { trackColor = 0x33FF3A24; fillColor = Sport.RED }
         col.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(40) })
         val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tPos = label("0:00", 22f, 0xFF888888.toInt())
-        tDur = label("", 22f, 0xFF888888.toInt())
+        tPos = sportLabel("0:00", 20f, Sport.PALE, orbitron())
+        tDur = sportLabel("", 20f, Sport.PALE, orbitron())
         times.addView(tPos); times.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); times.addView(tDur)
         col.addView(times, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        ctl.addView(controlButton(R.drawable.ic_prev, 120, 58, Col.TILE) { MediaHub.prev(this) })
-        play = controlButton(R.drawable.ic_pause, 140, 70, Col.NAV) { MediaHub.playPause(this) }.apply {
+        fun ctlBtn(res: Int, size: Int, iconSize: Int, f: () -> Unit) = controlButton(res, size, iconSize, null) { f() }.apply {
+            background = withRipple(ChamferBg(this@PlayerActivity, 18f, false))
             setColorFilter(Col.WHITE)
         }
-        ctl.addView(play, LinearLayout.LayoutParams(dp(140), dp(140)).apply { leftMargin = dp(40); rightMargin = dp(40) })
-        ctl.addView(controlButton(R.drawable.ic_next, 120, 58, Col.TILE) { MediaHub.next(this) })
-        col.addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(26) })
+        ctl.addView(ctlBtn(R.drawable.ic_prev, 116, 54) { MediaHub.prev(this) })
+        play = ctlBtn(R.drawable.ic_pause, 136, 66) { MediaHub.playPause(this) }
+        ctl.addView(play, LinearLayout.LayoutParams(dp(136), dp(136)).apply { leftMargin = dp(36); rightMargin = dp(36) })
+        ctl.addView(ctlBtn(R.drawable.ic_next, 116, 54) { MediaHub.next(this) })
+        col.addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(30) })
 
-        root.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(56) })
+        body.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(50) })
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) })
         setContentView(root)
     }
 
@@ -112,8 +108,8 @@ class PlayerActivity : Activity() {
             cover.setImageBitmap(art); cover.clearColorFilter(); cover.setPadding(0, 0, 0, 0)
             cover.scaleType = ImageView.ScaleType.CENTER_CROP
         } else {
-            cover.setImageResource(R.drawable.ic_disc); cover.setColorFilter(Col.COVER_ICON)
-            val p = dp(150); cover.setPadding(p, p, p, p)
+            cover.setImageResource(R.drawable.ic_disc); cover.setColorFilter(Sport.RED)
+            val p = dp(140); cover.setPadding(p, p, p, p)
             cover.scaleType = ImageView.ScaleType.FIT_CENTER
         }
         play.setImageResource(if (MediaHub.playing) R.drawable.ic_pause else R.drawable.ic_play)

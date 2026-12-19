@@ -2,11 +2,18 @@ package com.molloy.vigo
 
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -17,97 +24,111 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Startbildschirm „Uhr und Musik“ (Entwurf C2). */
+/** Startbildschirm „Sport Digital“, Aufteilung 3: Toyota-Zeichen rechts frei, links Uhr und Musik. */
 class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     private lateinit var clock: TextView
     private lateinit var date: TextView
-    private lateinit var btText: TextView
     private lateinit var card: MusicCard
+    private lateinit var pWifi: Pill
+    private lateinit var pBt: Pill
+    private lateinit var pNight: Pill
+    private lateinit var phoneName: TextView
+    private lateinit var phoneIcon: ImageView
+    private lateinit var batText: TextView
+    private var ticks = 0
     private val tick = object : Runnable {
-        override fun run() { refreshClock(); card.refreshProgress(); h.postDelayed(this, 1000) }
+        override fun run() {
+            refreshClock(); card.refreshProgress()
+            if (++ticks % 5 == 0) refreshStatus()
+            h.postDelayed(this, 1000)
+        }
     }
-    private val onMedia: () -> Unit = { card.refresh() }
+    private val onMedia: () -> Unit = { card.refresh(); refreshStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = GrillBg(this)
+        window.decorView.background = GrillBg(this, 0.735f, true)
         ReverseService.start(this)
+        PhoneInfo.init(this)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GrillBg(this@MainActivity)
-            setPadding(dp(26), dp(18), dp(26), dp(26))
+        val root = FrameLayout(this).apply {
+            background = GrillBg(this@MainActivity, 0.735f, true)
+            setPadding(dp(26), dp(18), dp(26), dp(24))
         }
 
-        // Kopfzeile: links Apps, rechts Bluetooth
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val apps = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(6), dp(14), dp(6))
-            background = pressable(0x00000000, 12)
-            isClickable = true
-            setOnClickListener { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
-            addView(icon(R.drawable.ic_apps, Col.DIM, 26))
-            addView(label("Apps", 22f, Col.DIM).apply { setPadding(dp(10), 0, 0, 0) })
-        }
-        top.addView(apps)
+        // Obere Leiste: WLAN, Bluetooth, Apps, Klang, Tag/Nacht – rechts Handy und Akku
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun pill(p: Pill) = top.addView(p, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(10) })
+        pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { openSetting(Settings.ACTION_WIFI_SETTINGS) }
+        pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        pill(pWifi); pill(pBt)
+        pill(Pill(this, R.drawable.ic_apps, "Apps") { startActivity(Intent(this, AppsActivity::class.java)) })
+        pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
+        pNight = Pill(this, R.drawable.ic_sun, "Tag") { toggleNight() }
+        pill(pNight)
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(icon(R.drawable.ic_bt, Col.DIM, 24))
-        btText = label("", 22f, Col.DIM).apply { setPadding(dp(6), 0, 0, 0) }
-        top.addView(btText)
-        root.addView(top, LinearLayout.LayoutParams(-1, dp(44)))
+        phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 24)
+        top.addView(phoneIcon)
+        phoneName = sportLabel("", 20f, Sport.PALE, exo(true)).apply { setPadding(dp(8), 0, 0, 0) }
+        top.addView(phoneName)
+        batText = sportLabel("", 20f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
+        top.addView(batText)
+        root.addView(top, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
 
-        // Mitte: Uhr, Datum, Musikkarte
-        val center = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        clock = label("", 150f, Col.WHITE, light = true).apply {
-            gravity = Gravity.CENTER
+        // Links oben: Uhr und Datum
+        val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        clock = sportLabel("", 120f, Col.WHITE, orbitron()).apply {
+            setShadowLayer(dpf(22f), 0f, 0f, 0xFFFF2A14.toInt())
             isLongClickable = true
             setOnLongClickListener { launchPackage(PKG_SETTINGS); true }
         }
-        date = label("", 28f, Col.DIM).apply {
-            gravity = Gravity.CENTER
+        date = sportLabel("", 21f, Sport.RED_SOFT, exo()).apply {
+            letterSpacing = 0.19f
             isLongClickable = true
-            setOnLongClickListener {
-                startActivity(Intent(this@MainActivity, SetupActivity::class.java)); true
-            }
+            setOnLongClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)); true }
         }
-        center.addView(clock)
-        center.addView(date, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        cbox.addView(clock)
+        cbox.addView(date, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); leftMargin = dp(6) })
+        root.addView(cbox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(88); leftMargin = dp(6)
+        })
+
+        // Musik links in der Mitte
         card = MusicCard(this)
-        center.addView(card, LinearLayout.LayoutParams(dp(980), dp(186)).apply { topMargin = dp(28) })
-        root.addView(center, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(card, FrameLayout.LayoutParams(dp(700), dp(150), Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(282)
+        })
 
-        // Unten: drei Kacheln
+        // Unten: vier Kacheln
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun addTile(v: View, last: Boolean) =
-            bottom.addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (!last) rightMargin = dp(20) })
-        addTile(tile(R.drawable.ic_nav, "Navigation", Col.TILE, Col.ACCENT) { launchPackage(PKG_MAPS) }, false)
-        addTile(tile(R.drawable.ic_music, "Musik", Col.TILE, Col.ACCENT) {
-            startActivity(Intent(this, PlayerActivity::class.java))
-        }, false)
-        addTile(tile(R.drawable.ic_phone, "Telefon", Col.TILE, Col.ACCENT) { launchPackage(PKG_PHONE) }, false)
-        addTile(tile(R.drawable.ic_light, "Underglow", Col.TILE, Col.ACCENT) {
-            startActivity(Intent(this, LightActivity::class.java))
-        }, true)
-        root.addView(bottom, LinearLayout.LayoutParams(-1, dp(120)))
+        val tiles = listOf(
+            sportTile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
+            sportTile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
+            sportTile(R.drawable.ic_phone, "Telefon") { launchPackage(PKG_PHONE) },
+            sportTile(R.drawable.ic_light, "Underglow") { startActivity(Intent(this, LightActivity::class.java)) })
+        tiles.forEachIndexed { i, t ->
+            bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(20) })
+        }
+        root.addView(bottom, FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM))
 
-        setContentView(FrameLayout(this).apply { addView(root, -1, -1) })
+        setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
         MediaHub.listen(onMedia)
-        card.refresh(); refreshBt()
+        PhoneInfo.listener = { refreshStatus() }
+        card.refresh(); refreshStatus()
         h.post(tick)
         preloadMaps()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        MediaHub.unlisten(onMedia)
+        PhoneInfo.listener = null
+        h.removeCallbacks(tick)
     }
 
     /**
@@ -132,67 +153,181 @@ class MainActivity : Activity() {
 
     companion object { @Volatile var preloadDone = false }
 
-    override fun onPause() {
-        super.onPause()
-        MediaHub.unlisten(onMedia)
-        h.removeCallbacks(tick)
-    }
-
     @Deprecated("Startbildschirm: Zurück bleibt hier")
     override fun onBackPressed() { /* Startbildschirm – nichts tun */ }
 
     private fun refreshClock() {
         val now = Date()
         clock.text = SimpleDateFormat("HH:mm", Locale.GERMANY).format(now)
-        date.text = SimpleDateFormat("EEEE, d. MMMM", Locale.GERMANY).format(now)
+        date.text = SimpleDateFormat("EEEE, d. MMMM", Locale.GERMANY).format(now).uppercase(Locale.GERMANY)
     }
 
-    private fun refreshBt() {
-        btText.text = try {
-            val a = BluetoothAdapter.getDefaultAdapter()
-            when {
-                a == null || !a.isEnabled -> "Bluetooth aus"
-                // 16 = HFP-Client, 11 = A2DP-Sink (Autoradio-Seite)
-                a.getProfileConnectionState(16) == BluetoothProfile.STATE_CONNECTED ||
-                    a.getProfileConnectionState(11) == BluetoothProfile.STATE_CONNECTED ||
-                    MediaHub.track.title.isNotBlank() -> "Handy verbunden"
-                else -> "Bluetooth"
+    private fun openSetting(action: String) {
+        try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { launchPackage(PKG_SETTINGS) }
+    }
+
+    // ---- Tag / Nacht: Bildschirmhelligkeit umschalten ----
+    private fun isNight() = getSharedPreferences("start", MODE_PRIVATE).getBoolean("night", false)
+
+    private fun toggleNight() {
+        if (!Settings.System.canWrite(this)) {
+            android.widget.Toast.makeText(this, "Bitte „Systemeinstellungen ändern“ für Vigo Start erlauben",
+                android.widget.Toast.LENGTH_LONG).show()
+            try { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { }
+            return
+        }
+        val sp = getSharedPreferences("start", MODE_PRIVATE)
+        val cr = contentResolver
+        val night = !isNight()
+        try {
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            if (night) {
+                sp.edit().putInt("dayBright", Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 255)).apply()
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sp.getInt("nightBright", 35))
+            } else {
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sp.getInt("dayBright", 255).coerceAtLeast(120))
             }
-        } catch (_: Exception) { "Bluetooth" }
+            sp.edit().putBoolean("night", night).apply()
+        } catch (_: Exception) { }
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val wifiOn = try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wm.isWifiEnabled && (wm.connectionInfo?.networkId ?: -1) != -1
+        } catch (_: Exception) { false }
+        pWifi.set(R.drawable.ic_wifi, "WLAN", wifiOn)
+        val btOn = try { BluetoothAdapter.getDefaultAdapter()?.isEnabled == true } catch (_: Exception) { false }
+        pBt.set(R.drawable.ic_bt, "Bluetooth", btOn)
+        if (isNight()) pNight.set(R.drawable.ic_moon, "Nacht", true) else pNight.set(R.drawable.ic_sun, "Tag", true)
+
+        val name = PhoneInfo.name() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
+        phoneName.text = name ?: "Kein Handy"
+        phoneName.setTextColor(if (name != null) Sport.PALE else Sport.OFF)
+        phoneIcon.setColorFilter(if (name != null) Sport.PALE else Sport.OFF)
+        val bat = if (name != null) PhoneInfo.battery() else -1
+        if (bat >= 0) {
+            batText.visibility = View.VISIBLE
+            batText.text = "▮ $bat %"
+            batText.setTextColor(when { bat >= 50 -> Sport.GREEN; bat >= 20 -> Sport.YELLOW; else -> 0xFFFF5A4A.toInt() })
+        } else batText.visibility = View.GONE
     }
 }
 
-/** Musikkarte: Cover, Titel, Interpret, Fortschritt, Tasten. Tippen öffnet den Player. */
+/**
+ * Verbundenes Handy: Name über die Bluetooth-Profile des Radios (HFP-Client 16, A2DP-Sink 11),
+ * Akkustand über die HFP-Meldungen des Handys (0–5 Stufen) oder die Geräte-Akkuanzeige.
+ */
+object PhoneInfo {
+    private var hfp: BluetoothProfile? = null
+    private var a2dp: BluetoothProfile? = null
+    @Volatile private var lastBattery = -1
+    @Volatile private var lastAddr: String? = null
+    var listener: (() -> Unit)? = null
+    private var started = false
+
+    fun init(ctx: Context) {
+        if (started) return
+        started = true
+        val app = ctx.applicationContext
+        try {
+            val a = BluetoothAdapter.getDefaultAdapter()
+            if (a != null) {
+                val l = object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
+                        if (p == 16) hfp = proxy else a2dp = proxy
+                        listener?.invoke()
+                    }
+                    override fun onServiceDisconnected(p: Int) { if (p == 16) hfp = null else a2dp = null }
+                }
+                a.getProfileProxy(app, l, 16)
+                a.getProfileProxy(app, l, 11)
+            }
+        } catch (_: Exception) { }
+        val f = IntentFilter().apply {
+            addAction("android.bluetooth.headsetclient.profile.action.AG_EVENT")
+            addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        try {
+            app.registerReceiver(object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    when (i.action) {
+                        BluetoothDevice.ACTION_ACL_DISCONNECTED -> lastBattery = -1
+                        "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
+                            val v = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
+                            if (v in 0..100) lastBattery = v
+                        }
+                        else -> {
+                            val v = i.getIntExtra("android.bluetooth.headsetclient.extra.BATTERY_LEVEL", -1)
+                            if (v in 0..5) lastBattery = v * 20
+                        }
+                    }
+                    listener?.invoke()
+                }
+            }, f)
+        } catch (_: Exception) { }
+    }
+
+    private fun device(): BluetoothDevice? =
+        try { hfp?.connectedDevices?.firstOrNull() ?: a2dp?.connectedDevices?.firstOrNull() } catch (_: Exception) { null }
+
+    fun name(): String? {
+        val d = device() ?: return null
+        if (d.address != lastAddr) { lastAddr = d.address; lastBattery = -1 }
+        return try { d.name?.takeIf { it.isNotBlank() } ?: d.address } catch (_: Exception) { "Handy" }
+    }
+
+    fun battery(): Int {
+        val d = device() ?: return -1
+        try {
+            val v = d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int
+            if (v in 0..100) return v
+        } catch (_: Throwable) { }
+        if (lastBattery >= 0) return lastBattery
+        try {
+            val p = hfp ?: return -1
+            val b = p.javaClass.getMethod("getCurrentAgEvents", BluetoothDevice::class.java).invoke(p, d) as? Bundle
+            val v = b?.getInt("android.bluetooth.headsetclient.extra.BATTERY_LEVEL", -1) ?: -1
+            if (v in 0..5) { lastBattery = v * 20; return lastBattery }
+        } catch (_: Throwable) { }
+        return -1
+    }
+}
+
+/** Musikkarte im Stil C: Cover, Titel, Interpret, Fortschritt, Tasten. Tippen öffnet den Player. */
 class MusicCard(private val a: Activity) : LinearLayout(a) {
     private val cover = ImageView(a)
-    private val title = a.label("", 34f, Col.WHITE)
-    private val sub = a.label("", 26f, Col.DIM)
-    private val bar = ProgressLine(a, 8)
+    private val title = a.sportLabel("", 26f, Col.WHITE, a.exo(true))
+    private val sub = a.sportLabel("", 19f, Sport.RED_TEXT, a.exo())
+    private val bar = ProgressLine(a, 6).apply { trackColor = 0x33FF3A24; fillColor = Sport.RED }
     private val playBtn: ImageView
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = a.pressable(Col.CARD, 22)
-        setPadding(a.dp(18), a.dp(18), a.dp(26), a.dp(18))
+        background = a.withRipple(ChamferBg(a, 22f, true))
+        setPadding(a.dp(16), a.dp(14), a.dp(14), a.dp(14))
         isClickable = true
         setOnClickListener { a.startActivity(Intent(a, PlayerActivity::class.java)) }
 
         cover.scaleType = ImageView.ScaleType.CENTER_CROP
-        cover.background = a.rounded(Col.COVER, 14)
-        cover.roundClip(a.dpf(14f))
-        addView(cover, LayoutParams(a.dp(150), a.dp(150)))
+        cover.setBackgroundColor(Col.COVER)
+        addView(cover, LayoutParams(a.dp(120), a.dp(120)))
 
         val col = LinearLayout(a).apply { orientation = VERTICAL }
         col.addView(title)
-        col.addView(sub, LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
-        col.addView(bar, LayoutParams(-1, -2).apply { topMargin = a.dp(18) })
-        addView(col, LayoutParams(0, -2, 1f).apply { leftMargin = a.dp(28); rightMargin = a.dp(20) })
+        col.addView(sub, LayoutParams(-1, -2).apply { topMargin = a.dp(4) })
+        col.addView(bar, LayoutParams(-1, -2).apply { topMargin = a.dp(14) })
+        addView(col, LayoutParams(0, -2, 1f).apply { leftMargin = a.dp(22); rightMargin = a.dp(10) })
 
-        addView(a.controlButton(R.drawable.ic_prev, 84, 54, null) { MediaHub.prev(a) })
-        playBtn = a.controlButton(R.drawable.ic_pause, 84, 54, null) { MediaHub.playPause(a) }
+        addView(a.controlButton(R.drawable.ic_prev, 64, 40, null) { MediaHub.prev(a) }.apply { setColorFilter(Sport.PALE) })
+        playBtn = a.controlButton(R.drawable.ic_pause, 72, 50, null) { MediaHub.playPause(a) }.apply { setColorFilter(Col.WHITE) }
         addView(playBtn)
-        addView(a.controlButton(R.drawable.ic_next, 84, 54, null) { MediaHub.next(a) })
+        addView(a.controlButton(R.drawable.ic_next, 64, 40, null) { MediaHub.next(a) }.apply { setColorFilter(Sport.PALE) })
     }
 
     fun refresh() {
@@ -210,8 +345,8 @@ class MusicCard(private val a: Activity) : LinearLayout(a) {
             cover.setImageBitmap(art); cover.clearColorFilter(); cover.setPadding(0, 0, 0, 0)
             cover.scaleType = ImageView.ScaleType.CENTER_CROP
         } else {
-            cover.setImageResource(R.drawable.ic_disc); cover.setColorFilter(Col.COVER_ICON)
-            val p = a.dp(40); cover.setPadding(p, p, p, p)
+            cover.setImageResource(R.drawable.ic_disc); cover.setColorFilter(Sport.RED)
+            val p = a.dp(30); cover.setPadding(p, p, p, p)
             cover.scaleType = ImageView.ScaleType.FIT_CENTER
         }
         playBtn.setImageResource(if (MediaHub.playing) R.drawable.ic_pause else R.drawable.ic_play)
