@@ -106,7 +106,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-LOG?")) {
+                    val r = status().toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
+                    findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
+                } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
                     val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL".toByteArray()
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 }
@@ -193,7 +196,12 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("scrcpy läuft, sende Bild")
 
         // Trennt das Radio, alles schließen (sonst hängt die Brücke, solange sich das Bild nicht ändert)
-        val cut = { listOf<java.io.Closeable>(lv, lc, radioVideo).forEach { try { it.close() } catch (_: Exception) { } } }
+        val cut = {
+            log("Radio getrennt, räume auf")
+            for (l in listOf(lv, lc)) { try { l.shutdownInput() } catch (_: Exception) { }; try { l.shutdownOutput() } catch (_: Exception) { } }
+            listOf<java.io.Closeable>(lv, lc, radioVideo).forEach { try { it.close() } catch (_: Exception) { } }
+            proc?.let { try { it.destroy() } catch (_: Exception) { } }
+        }
         thread(name = "watch") { try { radioVideo.getInputStream().read() } catch (_: Exception) { }; cut() }
         // Steuerverbindung des Radios (darf auch fehlen)
         thread(name = "ctrl") {
@@ -246,7 +254,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     private fun endSession() {
         synchronized(open) {
-            open.forEach { try { it.close() } catch (_: Exception) { } }
+            open.forEach {
+                if (it is LocalSocket) { try { it.shutdownInput() } catch (_: Exception) { }; try { it.shutdownOutput() } catch (_: Exception) { } }
+                try { it.close() } catch (_: Exception) { }
+            }
             open.clear()
         }
         proc?.let { try { it.destroy() } catch (_: Exception) { } }

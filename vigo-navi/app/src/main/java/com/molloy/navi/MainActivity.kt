@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             svc = if (b != null && b.pingBinder()) INaviService.Stub.asInterface(b) else null
+            binding = false
             refresh()
         }
         override fun onServiceDisconnected(n: ComponentName?) { svc = null; binding = false; refresh() }
@@ -111,7 +112,7 @@ class MainActivity : Activity() {
             else -> "Shizuku bereit."
         }
         state.text = "$head\nHandy-Adressen: ${ips()}"
-        logView.text = try { svc?.status() ?: "" } catch (_: Exception) { svc = null; "" }
+        logView.text = try { svc?.status() ?: "(Protokoll erscheint, sobald die App mit der Brücke verbunden ist)" } catch (_: Exception) { svc = null; binding = false; "" }
         if (ping && shizukuOk() && svc == null) bind()
     }
 }
