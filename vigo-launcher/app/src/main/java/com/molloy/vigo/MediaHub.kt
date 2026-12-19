@@ -69,9 +69,31 @@ object MediaHub {
 
     fun playPause(ctx: Context) {
         val c = controller
+        val wasPlaying = playing
         if (c != null) {
-            if (playing) c.transportControls.pause() else c.transportControls.play()
+            if (wasPlaying) c.transportControls.pause() else c.transportControls.play()
         } else key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        if (!wasPlaying) main.postDelayed({ if (!playing) claimBtAudio(ctx) }, 1500)
+    }
+
+    /**
+     * Das Radio gibt Bluetooth-Musik nach einem Verbindungswechsel (z. B. Handy kurz auf Kopfhörer)
+     * keinen Lautsprecher mehr und pausiert selbst. Erst die eigene BT-Musik-App des Radios holt
+     * den Lautsprecher zurück (und startet die Wiedergabe). Kurz öffnen, dann zurück zu uns.
+     */
+    fun claimBtAudio(ctx: Context) {
+        try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .setClassName(PKG_PHONE, "com.jancar.bluetooth.activity.BluetoothMusicActivity")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        } catch (_: Exception) { return }
+        val back = (ctx as? android.app.Activity)?.javaClass ?: MainActivity::class.java
+        main.postDelayed({
+            try {
+                ctx.startActivity(android.content.Intent(ctx, back)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            } catch (_: Exception) { }
+        }, 1200)
     }
 
     fun next(ctx: Context) {
