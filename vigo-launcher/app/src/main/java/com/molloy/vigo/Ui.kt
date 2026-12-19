@@ -21,24 +21,33 @@ import android.widget.Toast
 /** Farben aus den Entwürfen (dunkel, Grün für Navigation, Mint als Akzent). */
 object Col {
     const val BG = 0xFF111111.toInt()
-    const val TILE = 0xB81E1E1E.toInt()
-    const val CARD = 0xA8161616.toInt()
-    const val NAV = 0xE08C6A34.toInt()
-    const val ACCENT = 0xFFD9B77A.toInt()
+    const val TILE = 0x8C140505.toInt()
+    const val CARD = 0x8C140505.toInt()
+    const val NAV = 0x52FF3C28.toInt()
+    const val GLOW = 0x99501010.toInt()
+    const val ACCENT = 0xFFFF6B5A.toInt()
     const val TEXT = 0xFFEEEEEE.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
     const val DIM = 0xFF999999.toInt()
     const val DIM2 = 0xFF777777.toInt()
     const val TRACK = 0xFF333333.toInt()
-    const val COVER = 0xFF3A3020.toInt()
-    const val COVER_ICON = 0xFFD9B77A.toInt()
+    const val COVER = 0xFF3A1512.toInt()
+    const val COVER_ICON = 0xFFFF6B5A.toInt()
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
 
+/** Abgerundete Glasfläche; Kacheln bekommen den roten Leuchtrand aus Entwurf H. */
 fun Context.rounded(color: Int, radiusDp: Int): GradientDrawable =
-    GradientDrawable().apply { setColor(color); cornerRadius = dpf(radiusDp.toFloat()) }
+    GradientDrawable().apply {
+        setColor(color); cornerRadius = dpf(radiusDp.toFloat())
+        when (color) {
+            Col.NAV -> setStroke(dp(2), 0xB3FF7864.toInt())
+            Col.GLOW -> setStroke(dp(3), 0xE6FF4A30.toInt())
+            Col.TILE, Col.CARD -> setStroke(dp(1).coerceAtLeast(2), 0x66FF5A46)
+        }
+    }
 
 /** Hintergrund mit Druck-Effekt. */
 fun Context.pressable(color: Int, radiusDp: Int): RippleDrawable =
@@ -80,6 +89,7 @@ fun Context.tile(iconRes: Int, text: String, bg: Int, iconTint: Int, onClick: ()
         isClickable = true
         setOnClickListener { onClick() }
         addView(icon(iconRes, iconTint, 56))
+        if (bg == Col.GLOW) elevation = dpf(10f)
         addView(label(text, 32f, if (bg == Col.NAV) Col.WHITE else Col.TEXT).apply {
             setPadding(dp(18), 0, 0, 0)
         })
@@ -170,6 +180,39 @@ class ChampagneBg(private val ctx: android.content.Context) : android.graphics.d
             c.drawPath(path, p)
         }
         p.shader = null; p.style = android.graphics.Paint.Style.FILL
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
+
+/** Hintergrund „Rotglut“ (Entwurf H2): Kühlergrill-Foto scharf, abgedunkelt, Ränder dunkler. */
+class GrillBg(private val ctx: android.content.Context) : android.graphics.drawable.Drawable() {
+    companion object { private var bmp: android.graphics.Bitmap? = null }
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private fun bitmap(): android.graphics.Bitmap? {
+        if (bmp == null) bmp = try {
+            android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.grill,
+                android.graphics.BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })
+        } catch (_: Throwable) { null }
+        return bmp
+    }
+    override fun draw(c: android.graphics.Canvas) {
+        val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
+        c.drawColor(0xFF070202.toInt())
+        val b = bitmap()
+        if (b != null) {
+            // Höhe füllen, Toyota-Zeichen (bei 49 % der Bildbreite) mittig
+            val s = maxOf(h / b.height, w / b.width)
+            val dw = b.width * s; val dh = b.height * s
+            val left = (w / 2f - dw * 0.49f).coerceIn(w - dw, 0f)
+            p.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(0.5f, 0.5f, 0.5f, 1f) })
+            c.drawBitmap(b, null, android.graphics.RectF(left, (h - dh) / 2f, left + dw, (h + dh) / 2f), p)
+            p.colorFilter = null
+        }
+        p.shader = android.graphics.RadialGradient(w / 2f, h * 0.4f, maxOf(w, h) * 0.75f,
+            intArrayOf(0x00000000, 0xB3000000.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p); p.shader = null
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(cf: android.graphics.ColorFilter?) {}

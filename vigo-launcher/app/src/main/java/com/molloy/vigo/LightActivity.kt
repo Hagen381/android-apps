@@ -78,10 +78,10 @@ class LightActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = ChampagneBg(this)
+        window.decorView.background = GrillBg(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(30), dp(22), dp(30), dp(26))
-            background = ChampagneBg(this@LightActivity)
+            background = GrillBg(this@LightActivity)
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(LinearLayout(this).apply {

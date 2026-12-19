@@ -31,12 +31,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = ChampagneBg(this)
+        window.decorView.background = GrillBg(this)
         ReverseService.start(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = ChampagneBg(this@MainActivity)
+            background = GrillBg(this@MainActivity)
             setPadding(dp(26), dp(18), dp(26), dp(26))
         }
 
@@ -94,7 +94,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, PlayerActivity::class.java))
         }, false)
         addTile(tile(R.drawable.ic_phone, "Telefon", Col.TILE, Col.ACCENT) { launchPackage(PKG_PHONE) }, false)
-        addTile(tile(R.drawable.ic_light, "Licht", Col.TILE, Col.ACCENT) {
+        addTile(tile(R.drawable.ic_light, "Licht", Col.GLOW, Col.ACCENT) {
             startActivity(Intent(this, LightActivity::class.java))
         }, true)
         root.addView(bottom, LinearLayout.LayoutParams(-1, dp(120)))

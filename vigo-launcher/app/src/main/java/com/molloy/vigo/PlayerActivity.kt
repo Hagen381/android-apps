@@ -29,11 +29,11 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = ChampagneBg(this)
+        window.decorView.background = GrillBg(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = ChampagneBg(this@PlayerActivity)
+            background = GrillBg(this@PlayerActivity)
             setPadding(dp(56), dp(30), dp(56), dp(30))
         }
         cover = ImageView(this).apply {
