@@ -91,7 +91,7 @@ class LightActivity : Activity() {
             addView(icon(R.drawable.ic_home, Col.DIM, 30))
             addView(label("Start", 24f, Col.DIM).apply { setPadding(dp(10), 0, 0, 0) })
         })
-        top.addView(label("Unterbodenlicht", 34f, Col.WHITE).apply { gravity = Gravity.CENTER },
+        top.addView(label("Underglow", 34f, Col.WHITE).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(0, -2, 1f))
         status = label("…", 20f, Col.DIM).apply { gravity = Gravity.END }
         top.addView(status, LinearLayout.LayoutParams(dp(330), -2))

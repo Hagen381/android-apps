@@ -89,12 +89,12 @@ class MainActivity : Activity() {
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun addTile(v: View, last: Boolean) =
             bottom.addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (!last) rightMargin = dp(20) })
-        addTile(tile(R.drawable.ic_nav, "Navigation", Col.NAV, Col.WHITE) { launchPackage(PKG_MAPS) }, false)
+        addTile(tile(R.drawable.ic_nav, "Navigation", Col.TILE, Col.ACCENT) { launchPackage(PKG_MAPS) }, false)
         addTile(tile(R.drawable.ic_music, "Musik", Col.TILE, Col.ACCENT) {
             startActivity(Intent(this, PlayerActivity::class.java))
         }, false)
         addTile(tile(R.drawable.ic_phone, "Telefon", Col.TILE, Col.ACCENT) { launchPackage(PKG_PHONE) }, false)
-        addTile(tile(R.drawable.ic_light, "Licht", Col.GLOW, Col.ACCENT) {
+        addTile(tile(R.drawable.ic_light, "Underglow", Col.TILE, Col.ACCENT) {
             startActivity(Intent(this, LightActivity::class.java))
         }, true)
         root.addView(bottom, LinearLayout.LayoutParams(-1, dp(120)))
