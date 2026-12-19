@@ -131,11 +131,11 @@ fun Context.sportTile(iconRes: Int, text: String, onClick: () -> Unit): LinearLa
         })
     }
 
-/** Kopf für Unterseiten: schräger „Start“-Knopf links, Titel in Orbitron. */
+/** Kopf für Unterseiten: Home-Knopf links, Titel in Orbitron. */
 fun android.app.Activity.sportHeader(title: String, right: android.view.View?): LinearLayout =
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(Pill(this@sportHeader, R.drawable.ic_home, "Start") { finish() }, LinearLayout.LayoutParams(-2, dp(46)))
+        addView(homeButton { finish() }, LinearLayout.LayoutParams(dp(72), dp(52)))
         addView(sportLabel(title, 28f, Col.WHITE, orbitron(true)).apply {
             letterSpacing = 0.08f
             setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt())
@@ -160,3 +160,15 @@ fun android.widget.SeekBar.sporty() {
     progressBackgroundTintList = ColorStateList.valueOf(0x66FF3A24)
     thumbTintList = ColorStateList.valueOf(Col.WHITE)
 }
+
+/** Home-Knopf im Sport-Design: abgeschrägt, Neon-Rand, rotes Haus. Führt zum Startbildschirm. */
+fun Context.homeButton(onClick: () -> Unit): ImageView =
+    ImageView(this).apply {
+        setImageResource(R.drawable.ic_home)
+        setColorFilter(Sport.RED)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val p = dp(12); setPadding(p, p, p, p)
+        background = withRipple(ChamferBg(this@homeButton, 12f, false))
+        contentDescription = "Startbildschirm"
+        isClickable = true; setOnClickListener { onClick() }
+    }

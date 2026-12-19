@@ -57,13 +57,13 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(60); rightMargin = dp(60) })
 
-        // Kleine Leiste rechts: Zurück, Handy-Display aus, Start
+        // Kleine Leiste rechts: Startbildschirm, Zurück, Handy-Display aus, Maps
         val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun b(t: String, f: () -> Unit) = bar.addView(sportButton(t, 13f) { f() }, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         b("ZURÜCK") { sendBack() }
         b("DISPLAY AUS") { sendDisplayPower(false) }
         b("MAPS") { sendStartApp(PKG_MAPS) }
-        b("START") { finish() }
+        bar.addView(homeButton { finish() }, 0, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(10) })
         setContentView(root)
     }
