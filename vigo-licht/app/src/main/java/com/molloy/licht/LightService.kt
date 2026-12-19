@@ -1,0 +1,230 @@
+package com.molloy.licht
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+
+/**
+ * Hält die Verbindung zu den Unterboden-Steuergeräten (BLEDDM / ELK-BLEDOM) und nimmt
+ * Befehle vom Autoradio über WLAN (UDP-Port 47777) entgegen.
+ */
+@SuppressLint("MissingPermission")
+class LightService : Service() {
+    companion object {
+        const val PORT = 47777
+        @Volatile var status = "aus"
+        @Volatile var lastCmd = ""
+        val devices = ConcurrentHashMap<String, Lamp>()
+        private val NAMES = listOf("BLEDDM", "ELK-", "BLEDOM", "MELK", "LEDBLE", "ELK_")
+        fun isLamp(name: String?) = name != null && NAMES.any { name.uppercase().startsWith(it) }
+        val SVC: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
+        val CHR: UUID = UUID.fromString("0000fff3-0000-1000-8000-00805f9b34fb")
+        var instance: LightService? = null
+    }
+
+    class Lamp(val address: String, var name: String) {
+        @Volatile var gatt: BluetoothGatt? = null
+        @Volatile var chr: BluetoothGattCharacteristic? = null
+        @Volatile var connected = false
+        @Volatile var connecting = false
+    }
+
+    private val h = Handler(Looper.getMainLooper())
+    private val queue = LinkedBlockingQueue<ByteArray>()
+    private var udp: DatagramSocket? = null
+    private var lock: WifiManager.MulticastLock? = null
+    @Volatile private var running = false
+    private val bt by lazy { (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("licht", "Vigo Licht", NotificationManager.IMPORTANCE_LOW))
+        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, "licht").setSmallIcon(R.drawable.ic_light)
+            .setContentTitle("Vigo Licht").setContentText("Unterbodenlicht bereit fürs Autoradio")
+            .setContentIntent(pi).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        else startForeground(1, n)
+        running = true
+        lock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createMulticastLock("vigo-licht").apply { setReferenceCounted(false); acquire() }
+        Thread(::udpLoop, "udp").start()
+        Thread(::writeLoop, "ble-write").start()
+        h.post(watchdog)
+    }
+
+    override fun onDestroy() {
+        running = false
+        h.removeCallbacksAndMessages(null)
+        try { bt?.bluetoothLeScanner?.stopScan(scanCb) } catch (_: Exception) { }
+        devices.values.forEach { try { it.gatt?.close() } catch (_: Exception) { } }
+        devices.clear()
+        try { udp?.close() } catch (_: Exception) { }
+        lock?.release()
+        instance = null
+        status = "aus"
+        super.onDestroy()
+    }
+
+    // ---------- Bluetooth LE ----------
+
+    private var scanning = false
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val missing = devices.isEmpty() || devices.values.any { !it.connected }
+            if (missing && !scanning) scan()
+            devices.values.filter { !it.connected && !it.connecting }.forEach { connect(it) }
+            updateStatus()
+            h.postDelayed(this, 8000)
+        }
+    }
+
+    private val scanCb = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val d = result.device
+            val name = result.scanRecord?.deviceName ?: d.name
+            if (!isLamp(name)) return
+            val lamp = devices.getOrPut(d.address) { Lamp(d.address, name ?: d.address) }
+            if (!lamp.connected && !lamp.connecting) connect(lamp)
+        }
+    }
+
+    private fun scan() {
+        val s = bt?.bluetoothLeScanner ?: return
+        try {
+            s.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb)
+            scanning = true
+            h.postDelayed({ try { s.stopScan(scanCb) } catch (_: Exception) { }; scanning = false }, 10_000)
+        } catch (_: Exception) { }
+    }
+
+    private fun connect(l: Lamp) {
+        val dev: BluetoothDevice = bt?.getRemoteDevice(l.address) ?: return
+        l.connecting = true
+        try { l.gatt?.close() } catch (_: Exception) { }
+        l.gatt = dev.connectGatt(this, false, object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    g.discoverServices()
+                } else {
+                    l.connected = false; l.connecting = false; l.chr = null
+                    try { g.close() } catch (_: Exception) { }
+                    if (l.gatt == g) l.gatt = null
+                }
+                updateStatus()
+            }
+            override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
+                var c = g.getService(SVC)?.getCharacteristic(CHR)
+                if (c == null) c = g.services.flatMap { it.characteristics }.firstOrNull {
+                    it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE or
+                        BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+                }
+                l.chr = c
+                l.connected = c != null; l.connecting = false
+                updateStatus()
+            }
+        }, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    private fun updateStatus() {
+        val on = devices.values.count { it.connected }
+        status = when {
+            devices.isEmpty() -> "suche Leuchten …"
+            else -> "$on von ${devices.size} Leuchten verbunden"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeLoop() {
+        while (running) {
+            val data = try { queue.take() } catch (_: InterruptedException) { break }
+            for (l in devices.values) {
+                val g = l.gatt; val c = l.chr
+                if (!l.connected || g == null || c == null) continue
+                try {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeCharacteristic(c, data, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                    } else {
+                        c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        c.value = data
+                        g.writeCharacteristic(c)
+                    }
+                } catch (_: Exception) { }
+                Thread.sleep(40)
+            }
+            Thread.sleep(30)
+        }
+    }
+
+    // ---------- Befehle ----------
+
+    private fun pkt(vararg b: Int) = ByteArray(9).also { a ->
+        val v = intArrayOf(0x7E, 0x00) + b + IntArray(maxOf(0, 6 - b.size)) + intArrayOf(0xEF)
+        for (i in 0 until 9) a[i] = v[i].toByte()
+    }
+
+    /** Text-Befehl: on | off | color r g b | bright 0-100 | mode n | speed 0-100 */
+    fun command(line: String): String {
+        val p = line.trim().split(Regex("\\s+"))
+        fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
+        val data: ByteArray? = when (p.firstOrNull()?.lowercase()) {
+            "on" -> pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)
+            "off" -> pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
+            "color" -> pkt(0x05, 0x03, n(1), n(2), n(3), 0x00)
+            "bright" -> pkt(0x01, n(1).coerceIn(0, 100), 0, 0, 0, 0)
+            "mode" -> pkt(0x03, 0x80 + n(1).coerceIn(0, 28), 0x03, 0, 0, 0)
+            "speed" -> pkt(0x02, n(1).coerceIn(0, 100), 0, 0, 0, 0)
+            else -> null
+        }
+        if (data != null) { queue.offer(data); lastCmd = line.trim() }
+        return "OK $status"
+    }
+
+    private fun udpLoop() {
+        try {
+            val s = DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(PORT)) }
+            udp = s
+            val buf = ByteArray(256)
+            while (running) {
+                val pk = DatagramPacket(buf, buf.size)
+                s.receive(pk)
+                val msg = String(pk.data, 0, pk.length, Charsets.UTF_8)
+                if (!msg.startsWith("VIGOLICHT ")) continue
+                val body = msg.removePrefix("VIGOLICHT ")
+                val reply = if (body.trim() == "status") "OK $status" else command(body)
+                val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
+                try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
+            }
+        } catch (_: Exception) { }
+    }
+}

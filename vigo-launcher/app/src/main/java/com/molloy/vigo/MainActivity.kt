@@ -93,7 +93,10 @@ class MainActivity : Activity() {
         addTile(tile(R.drawable.ic_music, "Musik", Col.TILE, Col.ACCENT) {
             startActivity(Intent(this, PlayerActivity::class.java))
         }, false)
-        addTile(tile(R.drawable.ic_phone, "Telefon", Col.TILE, Col.ACCENT) { launchPackage(PKG_PHONE) }, true)
+        addTile(tile(R.drawable.ic_phone, "Telefon", Col.TILE, Col.ACCENT) { launchPackage(PKG_PHONE) }, false)
+        addTile(tile(R.drawable.ic_light, "Licht", Col.TILE, Col.ACCENT) {
+            startActivity(Intent(this, LightActivity::class.java))
+        }, true)
         root.addView(bottom, LinearLayout.LayoutParams(-1, dp(120)))
 
         setContentView(FrameLayout(this).apply { addView(root, -1, -1) })

@@ -12,6 +12,7 @@ als GitHub-Release (`<app>-latest`) veröffentlicht.
 | Garmin → Tabelle – liest Garmin-Daten aus Health Connect und schreibt sie in eine Google-Tabelle (für Claude-Coworker) | `garmin-export/` | [Garmin-Export.apk](https://github.com/Hagen381/android-apps/releases/download/garmin-export-latest/Garmin-Export.apk) |
 | Wizard Zähler – Punkteblock für das Kartenspiel Wizard (3–6 Spieler, Regel „Ansagen dürfen nicht aufgehen“ abschaltbar) | `wizard-zaehler/` | [Wizard-Zaehler.apk](https://github.com/Hagen381/android-apps/releases/download/wizard-zaehler-latest/Wizard-Zaehler.apk) |
 | Vigo Start – schlanker Startbildschirm fürs Autoradio (Uhr + Musik mit Cover, Navigation, Telefon), eigener BT-Player, Rückfahr-Hilfslinien zum Einmessen | `vigo-launcher/` | [Vigo-Launcher.apk](https://github.com/Hagen381/android-apps/releases/download/vigo-launcher-latest/Vigo-Launcher.apk) |
+| Vigo Licht – Handy-Brücke: steuert die Unterboden-LEDs (BLEDDM/ELK-BLEDOM) per Bluetooth LE auf Befehl des Autoradios (WLAN) | `vigo-licht/` | [Vigo-Licht.apk](https://github.com/Hagen381/android-apps/releases/download/vigo-licht-latest/Vigo-Licht.apk) |
 
 ## Puls-Overlay – Einrichtung
 1. Garmin-Uhr: Einstellungen › Gesundheit & Wellness › Herzfrequenz am Handgelenk ›

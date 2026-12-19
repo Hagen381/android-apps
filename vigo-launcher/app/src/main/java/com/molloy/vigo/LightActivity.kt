@@ -1,0 +1,152 @@
+package com.molloy.vigo
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.Executors
+
+/**
+ * Unterbodenlicht: schickt Befehle per WLAN an die Handy-App „Vigo Licht“,
+ * die sie per Bluetooth LE an beide Steuergeräte weitergibt.
+ */
+object LightLink {
+    private const val PORT = 47777
+    private val pool = Executors.newSingleThreadExecutor()
+
+    private fun targets(ctx: Context): List<InetAddress> {
+        val list = mutableListOf(InetAddress.getByName("255.255.255.255"))
+        try {
+            val d = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo
+            if (d != null && d.ipAddress != 0) {
+                val bc = (d.ipAddress and d.netmask) or d.netmask.inv()
+                list += InetAddress.getByAddress(ByteArray(4) { (bc shr (it * 8) and 0xFF).toByte() })
+                if (d.gateway != 0) list += InetAddress.getByAddress(ByteArray(4) { (d.gateway shr (it * 8) and 0xFF).toByte() })
+            }
+        } catch (_: Exception) { }
+        return list
+    }
+
+    /** Sendet einen Befehl; Antwort (oder null) kommt im Hauptthread zurück. */
+    fun send(ctx: Context, cmd: String, onReply: ((String?) -> Unit)? = null) {
+        val main = Handler(Looper.getMainLooper())
+        pool.execute {
+            var reply: String? = null
+            try {
+                DatagramSocket().use { s ->
+                    s.broadcast = true; s.soTimeout = 1200
+                    val data = "VIGOLICHT $cmd".toByteArray()
+                    for (a in targets(ctx)) try { s.send(DatagramPacket(data, data.size, a, PORT)) } catch (_: Exception) { }
+                    val buf = ByteArray(256); val pk = DatagramPacket(buf, buf.size)
+                    try {
+                        s.receive(pk)
+                        reply = String(pk.data, 0, pk.length).removePrefix("VIGOLICHT-ANTWORT ").removePrefix("OK ")
+                    } catch (_: Exception) { }
+                }
+            } catch (_: Exception) { }
+            if (onReply != null) main.post { onReply(reply) }
+        }
+    }
+}
+
+class LightActivity : Activity() {
+    private lateinit var status: TextView
+    private val h = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.background = ChampagneBg(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(30), dp(22), dp(30), dp(26))
+            background = ChampagneBg(this@LightActivity)
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(16), dp(6)); background = pressable(0x00000000, 12); isClickable = true
+            setOnClickListener { finish() }
+            addView(icon(R.drawable.ic_home, Col.DIM, 30))
+            addView(label("Start", 24f, Col.DIM).apply { setPadding(dp(10), 0, 0, 0) })
+        })
+        top.addView(label("Unterbodenlicht", 34f, Col.WHITE).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        status = label("…", 20f, Col.DIM).apply { gravity = Gravity.END }
+        top.addView(status, LinearLayout.LayoutParams(dp(330), -2))
+        root.addView(top)
+
+        // An / Aus
+        val pw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pw.addView(bigButton("An", Col.NAV) { cmd("on") }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
+        pw.addView(bigButton("Aus", Col.TILE) { cmd("off") }, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(pw, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(22) })
+
+        // Farben
+        val colors = listOf(0xFF0000, 0xFF5000, 0xFFB000, 0x00FF00, 0x00FFFF, 0x0000FF, 0x7000FF, 0xFF00C0, 0xFFFFFF)
+        val cr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        for (c in colors) {
+            cr.addView(View(this).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF000000.toInt() or c); setStroke(dp(2), 0x40FFFFFF) }
+                isClickable = true
+                setOnClickListener { cmd("color ${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}") }
+            }, LinearLayout.LayoutParams(dp(96), dp(96)).apply { setMargins(dp(12), 0, dp(12), 0) })
+        }
+        root.addView(cr, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(22) })
+
+        // Helligkeit
+        val br = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        br.addView(label("Helligkeit", 24f, Col.TEXT), LinearLayout.LayoutParams(dp(170), -2))
+        br.addView(SeekBar(this).apply {
+            max = 100; progress = 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) { h.removeCallbacksAndMessages("br"); h.postAtTime({ cmd("bright $p", false) }, "br", android.os.SystemClock.uptimeMillis() + 150) }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { cmd("bright ${s.progress}") }
+            })
+        }, LinearLayout.LayoutParams(0, dp(70), 1f))
+        root.addView(br, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+
+        // Effekte
+        val fx = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val effects = listOf("Farbwechsel" to 7, "Pulsieren" to 8, "Blitzen" to 20, "Regenbogen" to 0)
+        effects.forEachIndexed { i, (name, m) ->
+            fx.addView(bigButton(name, Col.TILE, 24f) { cmd("mode $m") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                if (i < effects.size - 1) rightMargin = dp(16)
+            })
+        }
+        root.addView(fx, LinearLayout.LayoutParams(-1, dp(90)).apply { topMargin = dp(18) })
+
+        setContentView(root)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        status.text = "verbinde …"
+        LightLink.send(this, "status") { showReply(it) }
+    }
+
+    private fun cmd(c: String, showStatus: Boolean = true) =
+        LightLink.send(this, c) { if (showStatus) showReply(it) }
+
+    private fun showReply(r: String?) {
+        status.text = r ?: "Handy nicht erreichbar"
+        status.setTextColor(if (r == null) 0xFFE57373.toInt() else Col.ACCENT)
+    }
+
+    private fun bigButton(t: String, bg: Int, size: Float = 32f, f: () -> Unit) = TextView(this).apply {
+        text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Col.WHITE)
+        background = pressable(bg, 22); isClickable = true; setOnClickListener { f() }
+    }
+}
