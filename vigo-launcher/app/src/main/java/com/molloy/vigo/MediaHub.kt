@@ -172,15 +172,21 @@ object CoverFetcher {
                         }
                         if (art.isNotBlank()) break
                     }
-                    if (answered) {
-                        if (art.isNotBlank()) {
-                            val big = art.replace("100x100bb", "600x600bb")
-                            val bytes = get(big) ?: get(art)
-                            if (bytes != null) {
-                                img.writeBytes(bytes)
-                                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            }
-                        } else none.writeText("")
+                    if (art.isNotBlank()) {
+                        val big = art.replace("100x100bb", "600x600bb")
+                        val bytes = get(big) ?: get(art)
+                        if (bytes != null) {
+                            img.writeBytes(bytes)
+                            bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
+                    } else {
+                        // 3. YouTube: Tubee/Green Tuber schicken den Videotitel → Vorschaubild
+                        val yt = youtube(t)
+                        if (yt != null) {
+                            val (bytes, b) = yt
+                            img.writeBytes(bytes)
+                            bmp = b
+                        } else if (answered) none.writeText("")
                     }
                 }
                 if (bmp != null && MediaHub.track == t && MediaHub.art == null) {
@@ -189,6 +195,41 @@ object CoverFetcher {
                 }
             } catch (_: Exception) { }
         }
+    }
+
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    private val ytItem = Regex("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+    private val ytTitle = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+    /** Sucht den Titel auf YouTube, nimmt das erste Video mit passendem Titel und liefert dessen Vorschaubild. */
+    private fun youtube(t: Track): Pair<ByteArray, Bitmap>? {
+        val want = words(t.title)
+        if (want.size < 2) return null
+        val q = if (t.artist.isNotBlank() && !t.title.contains(t.artist, true)) "${t.title} ${t.artist}" else t.title
+        val html = get("https://www.youtube.com/results?hl=de&search_query=" + URLEncoder.encode(q, "UTF-8"), browser = true)
+            ?.toString(Charsets.UTF_8) ?: return null
+        var id: String? = null
+        for ((n, m) in ytItem.findAll(html).withIndex()) {
+            if (n >= 6) break
+            val tm = ytTitle.find(html.substring(m.range.last, minOf(html.length, m.range.last + 3000))) ?: continue
+            val title = try { JSONObject("{\"t\":\"${tm.groupValues[1]}\"}").getString("t") } catch (_: Exception) { tm.groupValues[1] }
+            if (covered(want, words(title)) >= 0.7) { id = m.groupValues[1]; break }
+        }
+        if (id == null) return null
+        for (name in listOf("maxresdefault", "hqdefault")) {
+            val bytes = get("https://i.ytimg.com/vi/$id/$name.jpg") ?: continue
+            var b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+            // hqdefault ist 4:3 mit schwarzen Balken oben und unten → auf 16:9 zuschneiden
+            if (b.height * 4 >= b.width * 3 - 4) {
+                val h = b.width * 9 / 16
+                b = Bitmap.createBitmap(b, 0, (b.height - h) / 2, b.width, h)
+                val out = java.io.ByteArrayOutputStream()
+                b.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                return out.toByteArray() to b
+            }
+            return bytes to b
+        }
+        return null
     }
 
     /** Klammerzusätze wie „(Official Video)“, „[HD]“, „feat. …“ entfernen. */
@@ -208,11 +249,15 @@ object CoverFetcher {
     private fun covered(need: Set<String>, have: Set<String>): Double =
         if (need.isEmpty()) 0.0 else need.count { it in have }.toDouble() / need.size
 
-    private fun get(url: String): ByteArray? {
+    private fun get(url: String, browser: Boolean = false): ByteArray? {
         val c = URL(url).openConnection() as HttpURLConnection
         return try {
-            c.connectTimeout = 6000; c.readTimeout = 8000
-            c.setRequestProperty("User-Agent", "VigoStart/1.0")
+            c.connectTimeout = 6000; c.readTimeout = 10000
+            if (browser) {
+                c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Accept-Language", "de-DE,de;q=0.9")
+                c.setRequestProperty("Cookie", "SOCS=CAI; CONSENT=YES+1")
+            } else c.setRequestProperty("User-Agent", "VigoStart/1.0")
             if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else null
         } catch (_: Exception) { null } finally { c.disconnect() }
     }
