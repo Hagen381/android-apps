@@ -47,13 +47,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(24), px(20), px(20))
         }
-        col.addView(TextView(this).apply { text = "Vigo Navi · Test 1"; textSize = 26f; setTextColor(Color.WHITE) })
+        col.addView(TextView(this).apply { text = "Vigo Navi"; textSize = 26f; setTextColor(Color.WHITE) })
         state = TextView(this).apply { textSize = 17f; setTextColor(0xFFFFD7D0.toInt()); setPadding(0, px(12), 0, px(12)) }
         col.addView(state)
         fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { f() } },
@@ -77,7 +78,11 @@ class MainActivity : Activity() {
             setPadding(0, px(14), 0, 0)
         }
         col.addView(logView)
-        setContentView(ScrollView(this).apply { setBackgroundColor(0xFF140505.toInt()); addView(col) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(0xFF140505.toInt()); addView(col)
+            // Android 15+ zeichnet bis unter die Statusleiste: Abstand dafür lassen
+            setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
+        })
         Shizuku.addRequestPermissionResultListener(permListener)
         bind()
     }
