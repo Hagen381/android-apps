@@ -126,7 +126,9 @@ object CoverFetcher {
     fun fetch(ctx: Context, t: Track) {
         pool.execute {
             try {
-                val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+                // Alter Zwischenspeicher enthielt falsche Treffer → einmal verwerfen
+                File(ctx.filesDir, "covers").let { if (it.exists()) it.deleteRecursively() }
+                val dir = File(ctx.filesDir, "covers2").apply { mkdirs() }
                 val k = key(t)
                 val img = File(dir, "$k.jpg")
                 val none = File(dir, "$k.none")
@@ -135,23 +137,36 @@ object CoverFetcher {
                 if (img.exists()) bmp = BitmapFactory.decodeFile(img.path)
                 else if (!none.exists()) {
                     // 1. Musik (Interpret + Titel), 2. Podcast (Album = Sendung, sonst Interpret)
-                    val song = listOf(t.artist, t.title).filter { it.isNotBlank() }.joinToString(" ")
+                    val src = words("${t.title} ${t.artist} ${t.album}")
+                    val song = listOf(t.artist, clean(t.title)).filter { it.isNotBlank() }.joinToString(" ")
                     val show = t.album.ifBlank { t.artist }
-                    val urls = mutableListOf("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=" +
-                        URLEncoder.encode(song, "UTF-8"))
-                    if (show.isNotBlank()) urls += "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=1&term=" +
-                        URLEncoder.encode(show, "UTF-8")
+                    val searches = mutableListOf(
+                        "https://itunes.apple.com/search?media=music&entity=song&limit=8&term=" +
+                            URLEncoder.encode(song, "UTF-8") to false)
+                    // YouTube-Apps: Titel oft „Interpret - Lied (Official Video)“, Interpret = Kanal
+                    val ct = clean(t.title)
+                    if (ct.contains(" - ")) searches += "https://itunes.apple.com/search?media=music&entity=song&limit=8&term=" +
+                        URLEncoder.encode(ct.replace(" - ", " "), "UTF-8") to false
+                    if (show.isNotBlank()) searches += "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=5&term=" +
+                        URLEncoder.encode(show, "UTF-8") to true
                     // Podcasts liefern oft Interpret = Album = Sendungsname → Podcast zuerst suchen
-                    if (t.artist.isNotBlank() && t.artist.equals(t.album, ignoreCase = true)) urls.reverse()
+                    if (t.artist.isNotBlank() && t.artist.equals(t.album, ignoreCase = true)) searches.reverse()
                     var art = ""
                     var answered = false
-                    for (u in urls) {
+                    for ((u, podcast) in searches) {
                         val json = get(u)?.toString(Charsets.UTF_8) ?: continue
                         answered = true
-                        val res = JSONObject(json).optJSONArray("results")
-                        if (res != null && res.length() > 0) {
-                            val o = res.getJSONObject(0)
-                            art = o.optString("artworkUrl600", "").ifBlank { o.optString("artworkUrl100", "") }
+                        val res = JSONObject(json).optJSONArray("results") ?: continue
+                        for (i in 0 until res.length()) {
+                            val o = res.getJSONObject(i)
+                            val ok = if (podcast) words(o.optString("collectionName")).let {
+                                covered(it, src) >= 0.8 || covered(words(show), it) >= 0.8 }
+                            else covered(words(clean(o.optString("trackName"))), src) >= 0.8 &&
+                                covered(words(o.optString("artistName")), src) >= 0.5
+                            if (ok) {
+                                art = o.optString("artworkUrl600", "").ifBlank { o.optString("artworkUrl100", "") }
+                                if (art.isNotBlank()) break
+                            }
                         }
                         if (art.isNotBlank()) break
                     }
@@ -173,6 +188,23 @@ object CoverFetcher {
             } catch (_: Exception) { }
         }
     }
+
+    /** Klammerzusätze wie „(Official Video)“, „[HD]“, „feat. …“ entfernen. */
+    private fun clean(s: String): String =
+        s.replace(Regex("[(\\[{][^)\\]}]*[)\\]}]"), " ")
+            .replace(Regex("(?i)\\b(feat|ft|featuring)\\b.*"), " ")
+            .replace(Regex("(?i)\\b(official|video|audio|lyrics?|music|hd|4k|remaster(ed)?)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+
+    private val stop = setOf("the", "a", "an", "and", "der", "die", "das", "und", "of", "von", "to", "in", "-")
+
+    private fun words(s: String): Set<String> =
+        s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").split(" ")
+            .filter { it.isNotBlank() && it !in stop }.toSet()
+
+    /** Anteil der Wörter aus [need], die in [have] vorkommen (0 wenn [need] leer). */
+    private fun covered(need: Set<String>, have: Set<String>): Double =
+        if (need.isEmpty()) 0.0 else need.count { it in have }.toDouble() / need.size
 
     private fun get(url: String): ByteArray? {
         val c = URL(url).openConnection() as HttpURLConnection
