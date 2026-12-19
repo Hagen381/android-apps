@@ -30,6 +30,10 @@ class NaviService : INaviService.Stub() {
         const val PORT_VIDEO = 27183
         const val PORT_CTRL = 27184
         const val PORT_FIND = 27185
+        const val PORT_APPS = 27186
+
+        /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
+        val MIRROR_APPS = listOf("claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
         const val JAR = "/data/local/tmp/vigo-scrcpy.jar"
     }
 
@@ -39,6 +43,9 @@ class NaviService : INaviService.Stub() {
     private var videoSrv: ServerSocket? = null
     private var ctrlSrv: ServerSocket? = null
     private var findSock: DatagramSocket? = null
+    private var appsSrv: ServerSocket? = null
+    @Volatile private var appsCache: String? = null
+    @Volatile private var appsTime = 0L
     private val log = ArrayDeque<String>()
 
     private fun log(s: String) = synchronized(log) {
@@ -65,11 +72,13 @@ class NaviService : INaviService.Stub() {
             videoSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_VIDEO)) }
             ctrlSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_CTRL)) }
             findSock = DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(PORT_FIND)) }
+            appsSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_APPS)) }
         } catch (e: Exception) { closeServers(); return "Ports belegt: ${e.message}" }
         running = true
         log("Brücke gestartet, warte auf das Radio …")
         thread(name = "find") { findLoop() }
         thread(name = "accept") { acceptLoop() }
+        thread(name = "apps") { appsLoop() }
         return "gestartet"
     }
 
@@ -84,7 +93,8 @@ class NaviService : INaviService.Stub() {
         try { videoSrv?.close() } catch (_: Exception) { }
         try { ctrlSrv?.close() } catch (_: Exception) { }
         try { findSock?.close() } catch (_: Exception) { }
-        videoSrv = null; ctrlSrv = null; findSock = null
+        try { appsSrv?.close() } catch (_: Exception) { }
+        videoSrv = null; ctrlSrv = null; findSock = null; appsSrv = null
     }
 
     /** Antwortet auf die Suche des Radios, damit es die Adresse des Handys kennt. */
@@ -100,6 +110,53 @@ class NaviService : INaviService.Stub() {
                 }
             } catch (_: Exception) { if (!running) break }
         }
+    }
+
+
+    /** Schickt dem Radio die Mirror-Apps, die auf dem Handy installiert sind: je Zeile „Name<TAB>Paket“. */
+    private fun appsLoop() {
+        while (running) {
+            val s = try { appsSrv?.accept() ?: break } catch (_: Exception) { break }
+            thread {
+                try {
+                    s.use { it.getOutputStream().write(mirrorApps().toByteArray()) }
+                } catch (e: Exception) { log("App-Liste: ${e.message}") }
+            }
+        }
+    }
+
+    @Synchronized private fun mirrorApps(): String {
+        val c = appsCache
+        if (c != null && System.currentTimeMillis() - appsTime < 10 * 60_000) return c
+        val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
+            " log_level=info list_apps=true cleanup=false video=false audio=false control=false"
+        val out = try {
+            val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+            p.inputStream.bufferedReader().readText().also { p.waitFor() }
+        } catch (e: Exception) { log("App-Liste fehlgeschlagen: ${e.message}"); return "" }
+        // Format: " - Name      paket" (lange Namen: Paket in der nächsten Zeile)
+        val all = mutableListOf<Pair<String, String>>()
+        var pending: String? = null
+        val pair = Regex("""^(.*\S)\s{2,}(\S+)$""")
+        for (line in out.lines()) {
+            if (line.startsWith(" - ") || line.startsWith(" * ")) {
+                val rest = line.substring(3)
+                val m = pair.find(rest)
+                if (m != null) { all += m.groupValues[1].trim() to m.groupValues[2]; pending = null } else pending = rest.trim()
+            } else if (pending != null && line.isNotBlank()) {
+                all += pending to line.trim(); pending = null
+            }
+        }
+        fun norm(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        val res = StringBuilder()
+        for (key in MIRROR_APPS) {
+            val hit = all.firstOrNull { norm(it.first) == key }
+                ?: if (key == "youtube") null else all.firstOrNull { norm(it.first).startsWith(key) }
+            if (hit != null) res.append(hit.first).append('\t').append(hit.second).append('\n')
+        }
+        log("Mirror-Apps: " + res.lines().filter { it.isNotBlank() }.joinToString(", ") { it.substringBefore('\t') })
+        appsCache = res.toString(); appsTime = System.currentTimeMillis()
+        return res.toString()
     }
 
     private fun acceptLoop() {

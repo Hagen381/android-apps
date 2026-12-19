@@ -117,17 +117,17 @@ class Pill(ctx: Context, iconRes: Int, text: String, onClick: () -> Unit) : Line
 }
 
 /** Kachel im Stil C: abgeschrägt, Symbol rot, Text in Orbitron. */
-fun Context.sportTile(iconRes: Int, text: String, onClick: () -> Unit): LinearLayout =
+fun Context.sportTile(iconRes: Int, text: String, textSp: Float = 21f, iconDp: Int = 40, onClick: () -> Unit): LinearLayout =
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         background = withRipple(ChamferBg(this@sportTile, 18f, false))
         isClickable = true
         setOnClickListener { onClick() }
-        addView(icon(iconRes, Sport.RED, 40))
-        addView(sportLabel(text, 21f, Col.WHITE, orbitron(true)).apply {
-            letterSpacing = 0.05f
-            setPadding(dp(14), 0, 0, 0)
+        addView(icon(iconRes, Sport.RED, iconDp))
+        addView(sportLabel(text, textSp, Col.WHITE, orbitron(true)).apply {
+            letterSpacing = 0.04f
+            setPadding(dp(if (textSp < 20f) 10 else 14), 0, 0, 0)
         })
     }
 

@@ -31,6 +31,11 @@ import kotlin.concurrent.thread
  * im Vollbild. Tippen und Wischen gehen zurück ans Handy, Ton bleibt bei Bluetooth.
  */
 class NaviActivity : Activity(), SurfaceHolder.Callback {
+    companion object { const val EXTRA_MIRROR = "mirror" }
+    private var mirror = false
+    private lateinit var picker: FrameLayout
+    private lateinit var pickerGrid: LinearLayout
+    @Volatile private var apps: List<Pair<String, String>> = emptyList()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var surface: SurfaceView
     private lateinit var info: TextView
@@ -46,6 +51,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mirror = intent.getBooleanExtra(EXTRA_MIRROR, false)
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         surface = SurfaceView(this)
         surface.holder.addCallback(this)
@@ -62,8 +68,22 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         fun b(t: String, f: () -> Unit) = bar.addView(sportButton(t, 13f) { f() }, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         b("ZURÜCK") { sendBack() }
         b("DISPLAY AUS") { sendDisplayPower(false) }
-        b("MAPS") { sendStartApp(PKG_MAPS) }
+        if (mirror) b("APPS") { showPicker(true) } else b("MAPS") { sendStartApp(PKG_MAPS) }
         bar.addView(homeButton { finish() }, 0, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
+        // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
+        pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        picker = FrameLayout(this).apply {
+            setBackgroundColor(0xE6100404.toInt()); isClickable = true; visibility = View.GONE
+            addView(LinearLayout(this@NaviActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                addView(sportLabel("MIRROR", 30f, Col.WHITE, orbitron(true)).apply {
+                    letterSpacing = 0.1f; setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt())
+                })
+                addView(sportLabel("App vom Handy aufs Display holen", 18f, Sport.RED_TEXT, exo(false)).apply { setPadding(0, dp(6), 0, dp(26)) })
+                addView(pickerGrid)
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        root.addView(picker, FrameLayout.LayoutParams(-1, -1))
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(10) })
         setContentView(root)
     }
@@ -119,7 +139,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private fun runSession() {
         say("Suche Handy …\n(Vigo Navi auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
-        say("Handy gefunden (${phone.hostAddress}), starte Maps …")
+        say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
+        if (mirror) thread { loadApps(phone) }
         val vs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27183), 4000) }
         video = vs
         val cs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27184), 4000) }
@@ -129,7 +150,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
         val codecId = inp.readInt()
         if (codecId == 0 || codecId == 1) throw IllegalStateException("Handy verweigert das Bild (Code $codecId)")
-        main.postDelayed({ sendStartApp(PKG_MAPS) }, 600)
+        if (!mirror) main.postDelayed({ sendStartApp(PKG_MAPS) }, 600)
 
         var buf = ByteArray(512 * 1024)
         while (alive) {
@@ -149,6 +170,38 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             feed(buf, size, if (config) 0 else pts, config)
         }
     }
+
+    /** Holt die Mirror-Apps von der Brücke (TCP 27186): je Zeile „Name<TAB>Paket“. */
+    private fun loadApps(phone: InetAddress) {
+        val list = try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(phone, 27186), 4000); s.soTimeout = 20000
+                s.getInputStream().bufferedReader().readLines().mapNotNull { l ->
+                    val p = l.split('\t'); if (p.size == 2) p[0] to p[1] else null
+                }
+            }
+        } catch (_: Exception) { emptyList() }
+        apps = list
+        main.post { buildPicker(); showPicker(true) }
+    }
+
+    private fun buildPicker() {
+        pickerGrid.removeAllViews()
+        if (apps.isEmpty()) {
+            pickerGrid.addView(sportLabel("Keine Apps gefunden.\nVigo Navi auf dem Handy aktualisieren?", 20f, Sport.PALE, exo(true)).apply { gravity = Gravity.CENTER })
+            return
+        }
+        apps.chunked(4).forEach { row ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            row.forEach { (name, pkg) ->
+                r.addView(sportButton(name.uppercase(), 18f) { sendStartApp(pkg); showPicker(false) },
+                    LinearLayout.LayoutParams(dp(220), dp(84)).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
+            }
+            pickerGrid.addView(r)
+        }
+    }
+
+    private fun showPicker(on: Boolean) { picker.visibility = if (on) View.VISIBLE else View.GONE }
 
     private fun configure(w: Int, h: Int) {
         codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
