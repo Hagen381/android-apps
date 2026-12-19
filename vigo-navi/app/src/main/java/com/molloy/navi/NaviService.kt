@@ -27,6 +27,14 @@ import kotlin.system.exitProcess
 class NaviService(private val ctx: android.content.Context?) : INaviService.Stub() {
     constructor() : this(null)
 
+    init {
+        // Absturz festhalten, damit man nach einem Neustart sieht, woran es lag
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { File(CRASH).appendText("\n" + Date() + " [" + t.name + "] " + e.stackTraceToString().take(3000)) } catch (_: Exception) { }
+            exitProcess(1)
+        }
+    }
+
     companion object {
         const val SCRCPY_VERSION = "5.1"
         const val PORT_VIDEO = 27183
@@ -39,6 +47,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
         val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
         const val JAR = "/data/local/tmp/vigo-scrcpy.jar"
+        const val LOGF = "/data/local/tmp/vigo-navi.log"
+        const val CRASH = "/data/local/tmp/vigo-navi-crash.log"
     }
 
     @Volatile private var running = false
@@ -54,7 +64,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private val log = ArrayDeque<String>()
 
     private fun log(s: String) = synchronized(log) {
-        log.addLast(SimpleDateFormat("HH:mm:ss", Locale.GERMANY).format(Date()) + "  " + s)
+        val line = SimpleDateFormat("HH:mm:ss", Locale.GERMANY).format(Date()) + "  " + s
+        log.addLast(line)
+        try { val f = File(LOGF); if (f.length() > 300_000) f.delete(); f.appendText(line + "\n") } catch (_: Exception) { }
         while (log.size > 40) log.removeFirst()
     }
 
@@ -113,7 +125,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-LOG?")) {
-                    val r = status().toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
+                    val crash = try { File(CRASH).takeIf { it.exists() }?.readText()?.takeLast(2500) } catch (_: Exception) { null }
+                    val prev = try { File(LOGF).readLines().takeLast(25).joinToString("\n") } catch (_: Exception) { "" }
+                    val r = (status() + "\n--- Datei-Protokoll ---\n" + prev + (if (crash != null) "\n--- Absturz ---\n" + crash else "")).toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
                     val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL".toByteArray()

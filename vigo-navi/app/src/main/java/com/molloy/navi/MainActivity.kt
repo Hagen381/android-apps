@@ -1,15 +1,12 @@
 package com.molloy.navi
 
 import android.app.Activity
-import android.content.ComponentName
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
-import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,31 +15,16 @@ import rikka.shizuku.Shizuku
 import java.net.NetworkInterface
 
 /**
- * Vigo Navi (Test 1): startet über Shizuku die Brücke, die Maps auf einem unsichtbaren
- * Bildschirm des Handys laufen lässt und das Bild per WLAN an das Radio schickt.
+ * Vigo Navi: hält über Shizuku die Brücke bereit, die Apps auf einem unsichtbaren Bildschirm
+ * des Handys laufen lässt und das Bild per WLAN an das Autoradio schickt (Mirror).
+ * Ein Wächter-Dienst startet die Brücke von selbst neu, falls sie wegfällt.
  */
 class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     private lateinit var state: TextView
     private lateinit var logView: TextView
-    private var svc: INaviService? = null
-    private var binding = false
 
-    private val args by lazy {
-        Shizuku.UserServiceArgs(ComponentName(packageName, NaviService::class.java.name))
-            .daemon(true).processNameSuffix("bruecke").debuggable(true).version(BuildConfig.VERSION_CODE)
-    }
-    private val conn = object : ServiceConnection {
-        override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
-            svc = if (b != null && b.pingBinder()) INaviService.Stub.asInterface(b) else null
-            binding = false
-            // Brücke gleich starten (auch nach einem WLAN-Update, wenn die App neu geöffnet wird)
-            svc?.let { s -> try { if (s.status().startsWith("Brücke gestoppt")) s.start(applicationInfo.sourceDir) } catch (_: Exception) { } }
-            refresh()
-        }
-        override fun onServiceDisconnected(n: ComponentName?) { svc = null; binding = false; refresh() }
-    }
-    private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> bind(); refresh() }
+    private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> Bridge.ensure(this); refresh() }
     private val tick = object : Runnable { override fun run() { refresh(); h.postDelayed(this, 1500) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,14 +46,14 @@ class MainActivity : Activity() {
             refresh()
         }
         btn("2 · Brücke starten") {
-            val s = svc
-            if (s == null) { bind(); state.text = "Verbinde mit Shizuku …" }
-            else state.text = try { s.start(applicationInfo.sourceDir) } catch (e: Exception) { "Fehler: ${e.message}" }
+            WatchService.start(this)
+            Bridge.ensure(this)
+            state.text = Bridge.start()
         }
-        btn("Brücke stoppen") { try { svc?.stop() } catch (_: Exception) { } }
         btn("Brücke ganz beenden") {
-            try { Shizuku.unbindUserService(args, conn, true) } catch (_: Exception) { }
-            svc = null; binding = false
+            stopService(Intent(this, WatchService::class.java))
+            Bridge.destroy()
+            refresh()
         }
         logView = TextView(this).apply {
             textSize = 12f; setTextColor(0xFFBBBBBB.toInt()); typeface = android.graphics.Typeface.MONOSPACE
@@ -84,7 +66,11 @@ class MainActivity : Activity() {
             setOnApplyWindowInsetsListener { v, ins -> v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
         })
         Shizuku.addRequestPermissionResultListener(permListener)
-        bind()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
+        // Wächter läuft immer mit, sobald die App einmal geöffnet wurde
+        WatchService.start(this)
+        Bridge.ensure(this)
     }
 
     override fun onResume() { super.onResume(); h.post(tick) }
@@ -94,16 +80,6 @@ class MainActivity : Activity() {
         Shizuku.removeRequestPermissionResultListener(permListener)
     }
 
-    private fun shizukuOk(): Boolean = try {
-        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    } catch (_: Exception) { false }
-
-    private fun bind() {
-        if (!shizukuOk() || svc != null || binding) return
-        binding = true
-        try { Shizuku.bindUserService(args, conn) } catch (e: Exception) { state.text = "Shizuku-Fehler: ${e.message}" }
-    }
-
     private fun ips(): String = try {
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { i -> i.inetAddresses.toList().filter { it is java.net.Inet4Address }.map { "${i.name} ${it.hostAddress}" } }
@@ -111,15 +87,14 @@ class MainActivity : Activity() {
     } catch (_: Exception) { "?" }
 
     private fun refresh() {
-        val ping = try { Shizuku.pingBinder() } catch (_: Exception) { false }
         val head = when {
-            !ping -> "Shizuku läuft nicht. Erst die App Shizuku öffnen und starten (kabelloses Debugging)."
-            !shizukuOk() -> "Shizuku läuft – bitte Schritt 1: Berechtigung erteilen."
-            svc == null -> "Shizuku bereit, Brücke wird verbunden …"
-            else -> "Shizuku bereit."
+            !Bridge.shizukuRunning() -> "Shizuku läuft nicht. Erst die App Shizuku öffnen und starten (kabelloses Debugging)."
+            !Bridge.shizukuOk() -> "Shizuku läuft – bitte Schritt 1: Berechtigung erteilen."
+            Bridge.svc == null -> "Shizuku bereit, Brücke wird verbunden …"
+            else -> "Shizuku bereit, Wächter aktiv."
         }
         state.text = "$head\nHandy-Adressen: ${ips()}"
-        logView.text = try { svc?.status() ?: "(Protokoll erscheint, sobald die App mit der Brücke verbunden ist)" } catch (_: Exception) { svc = null; binding = false; "" }
-        if (ping && shizukuOk() && svc == null) bind()
+        logView.text = Bridge.status() ?: "(Protokoll erscheint, sobald die App mit der Brücke verbunden ist)"
+        Bridge.ensure(this)
     }
 }
