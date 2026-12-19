@@ -35,7 +35,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         const val PORT_APPS = 27186
 
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
-        val MIRROR_APPS = listOf("claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
+        val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
         const val JAR = "/data/local/tmp/vigo-scrcpy.jar"
     }
 

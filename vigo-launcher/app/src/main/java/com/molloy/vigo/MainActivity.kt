@@ -100,16 +100,15 @@ class MainActivity : Activity() {
             topMargin = dp(282)
         })
 
-        // Unten: fünf Kacheln
+        // Unten: vier Kacheln
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val tiles = listOf(
-            sportTile(R.drawable.ic_nav, "Navigation", 17f, 32) { launchPackage(PKG_MAPS) },
-            sportTile(R.drawable.ic_music, "Musik", 17f, 32) { startActivity(Intent(this, PlayerActivity::class.java)) },
-            sportTile(R.drawable.ic_smartphone, "Handy-Navi", 17f, 32) { startActivity(Intent(this, NaviActivity::class.java)) },
-            sportTile(R.drawable.ic_cast, "Mirror", 17f, 32) { startActivity(Intent(this, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true)) },
-            sportTile(R.drawable.ic_light, "Underglow", 17f, 32) { startActivity(Intent(this, LightActivity::class.java)) })
+            sportTile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
+            sportTile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
+            sportTile(R.drawable.ic_cast, "Mirror") { startActivity(Intent(this, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true)) },
+            sportTile(R.drawable.ic_light, "Underglow") { startActivity(Intent(this, LightActivity::class.java)) })
         tiles.forEachIndexed { i, t ->
-            bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(12) })
+            bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(20) })
         }
         root.addView(bottom, FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM))
 
