@@ -107,7 +107,30 @@ class MainActivity : Activity() {
         MediaHub.listen(onMedia)
         card.refresh(); refreshBt()
         h.post(tick)
+        preloadMaps()
     }
+
+    /**
+     * Maps vorladen: einmal kurz nach dem Hochfahren Maps öffnen (lädt Karte, holt GPS-Fix)
+     * und nach 8 s wieder zum Startbildschirm. Beim späteren Antippen ist Maps dann sofort da.
+     */
+    private fun preloadMaps() {
+        if (preloadDone) return
+        preloadDone = true
+        val sp = getSharedPreferences("start", MODE_PRIVATE)
+        if (!sp.getBoolean("preloadMaps", true)) return
+        if (android.os.SystemClock.elapsedRealtime() > 5 * 60_000L) return   // nur direkt nach dem Hochfahren
+        h.postDelayed({
+            if (ReverseService.reverseActive) return@postDelayed
+            launchPackage(PKG_MAPS)
+            h.postDelayed({
+                if (!ReverseService.reverseActive) startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }, 8000)
+        }, 3000)
+    }
+
+    companion object { @Volatile var preloadDone = false }
 
     override fun onPause() {
         super.onPause()

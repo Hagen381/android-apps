@@ -28,6 +28,7 @@ class ReverseService : Service() {
     companion object {
         const val ACTION_TEST = "com.molloy.vigo.TEST"
         @Volatile var status = "noch nicht gestartet"
+        @Volatile var reverseActive = false
         fun start(ctx: Context) {
             val i = Intent(ctx, ReverseService::class.java)
             try {
@@ -125,6 +126,7 @@ class ReverseService : Service() {
         val st = prop("runtime.backcarapp.status")
         // Kamera-Status ist zuverlässig (1 bei R, 0 sonst). Vordergrund nur, wenn es den Wert nicht gibt.
         val reverse = if (st.isNotEmpty()) st != "0" else topPkg == PKG_BACKCAR
+        reverseActive = reverse
         status = "Kamera-Status=$st · Vordergrund=$topPkg · Rückwärts=${if (reverse) "ja" else "nein"}"
         val want = when {
             reverse && cfg.calibrateNext -> Mode.CALIB

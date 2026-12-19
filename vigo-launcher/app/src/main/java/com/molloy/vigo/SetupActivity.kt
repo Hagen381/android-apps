@@ -62,6 +62,12 @@ class SetupActivity : Activity() {
         }
         btn("Als Startbildschirm wählen") { open(Intent(Settings.ACTION_HOME_SETTINGS)) }
 
+        col.addView(CheckBox(this).apply {
+            val sp = getSharedPreferences("start", MODE_PRIVATE)
+            text = "Maps nach dem Hochfahren vorladen (kurz sichtbar, dann zurück zum Start)"; textSize = 22f; setTextColor(Col.TEXT)
+            isChecked = sp.getBoolean("preloadMaps", true)
+            setOnCheckedChangeListener { _, b -> sp.edit().putBoolean("preloadMaps", b).apply() }
+        })
         head("2 · Rückfahr-Hilfslinien")
         col.addView(CheckBox(this).apply {
             text = "Hilfslinien bei Rückwärtsgang anzeigen"; textSize = 22f; setTextColor(Col.TEXT)
