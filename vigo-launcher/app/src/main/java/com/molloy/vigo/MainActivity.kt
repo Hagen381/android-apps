@@ -27,6 +27,10 @@ import java.util.Locale
 /** Startbildschirm „Sport Digital“, Aufteilung 3: Toyota-Zeichen rechts frei, links Uhr und Musik. */
 class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
+    // Lebenszeichen an Vigo Licht, solange das Radio an ist (sonst beendet sich die App nach 3 Min.)
+    private val heartbeat = object : Runnable {
+        override fun run() { LightLink.send(this@MainActivity, "ping"); h.postDelayed(this, 30_000) }
+    }
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var card: MusicCard
@@ -48,6 +52,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        h.post(heartbeat)
         window.decorView.background = GrillBg(this, 0.735f, true)
         ReverseService.start(this)
         PhoneInfo.init(this)

@@ -38,6 +38,8 @@ import java.util.concurrent.LinkedBlockingQueue
 class LightService : Service() {
     companion object {
         const val PORT = 47777
+        /** Ohne Lebenszeichen vom Radio so lange, dann beendet sich der Dienst (LEDs bleiben, wie sie sind). */
+        const val IDLE_MS = 3 * 60_000L
         @Volatile var status = "aus"
         @Volatile var lastCmd = ""
         val devices = ConcurrentHashMap<String, Lamp>()
@@ -62,6 +64,7 @@ class LightService : Service() {
     private var udp: DatagramSocket? = null
     private var lock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
+    @Volatile private var lastContact = android.os.SystemClock.elapsedRealtime()
     private val bt by lazy { (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -110,6 +113,8 @@ class LightService : Service() {
             if (missing && !scanning && devices.values.none { it.connecting }) {
                 if (devices.size < 2 || scanRound++ % 3 == 0) scan() else connectNext()
             }
+            // Radio aus (kein Lebenszeichen mehr): Verbindung trennen und Dienst beenden, spart Akku
+            if (android.os.SystemClock.elapsedRealtime() - lastContact > IDLE_MS) { stopSelf(); return }
             updateStatus()
             h.postDelayed(this, 6000)
         }
@@ -231,6 +236,7 @@ class LightService : Service() {
     fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); h.postDelayed({ scan() }, 800) }
 
     fun command(line: String): String {
+        lastContact = android.os.SystemClock.elapsedRealtime()
         val p = line.trim().split(Regex("\\s+"))
         fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
         val data: ByteArray? = when (p.firstOrNull()?.lowercase()) {
@@ -262,7 +268,8 @@ class LightService : Service() {
                 val msg = String(pk.data, 0, pk.length, Charsets.UTF_8)
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
-                val reply = if (body.trim() == "status") "OK $status" else command(body)
+                lastContact = android.os.SystemClock.elapsedRealtime()
+                val reply = when (body.trim()) { "status" -> "OK $status"; "ping" -> "OK ping"; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }
