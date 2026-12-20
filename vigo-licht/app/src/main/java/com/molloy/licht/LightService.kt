@@ -262,10 +262,14 @@ class LightService : Service() {
         val ls = devices.values.filter { it.connected && it.gatt != null }
         if (ls.isEmpty()) return "OK keine Leuchte verbunden"
         kotlin.concurrent.thread(name = "lesen") {
-            for (l in ls) for (s in l.gatt!!.services) for (ch in s.characteristics) {
-                if (ch.properties and 0x02 == 0) continue
-                try { @Suppress("DEPRECATION") l.gatt?.readCharacteristic(ch) } catch (_: Exception) { }
-                Thread.sleep(700)
+            for (l in ls) {
+                val g = l.gatt ?: continue
+                val chs = try { g.services.flatMap { it.characteristics }.filter { it.properties and 0x02 != 0 } } catch (t: Throwable) { emptyList() }
+                for (ch in chs) {
+                    val ok = try { @Suppress("DEPRECATION") g.readCharacteristic(ch) } catch (t: Throwable) { heardLog.add("lesen ${l.name}: ${t.javaClass.simpleName} ${t.message}"); false }
+                    heardLog.add("lesen ${l.name} ${ch.uuid.toString().substring(4, 8)} angefragt: $ok")
+                    try { Thread.sleep(900) } catch (_: Throwable) { }
+                }
             }
         }
         return "OK lese ${ls.size} Leuchte(n) – Ergebnis in ein paar Sekunden mit diag"
@@ -273,7 +277,7 @@ class LightService : Service() {
 
     private fun readDone(l: Lamp, ch: BluetoothGattCharacteristic, value: ByteArray, st: Int) {
         val hex = value.joinToString(" ") { "%02X".format(it) }
-        synchronized(heardLog) { heardLog.add("lesen ${l.name} ${ch.uuid.toString().substring(4, 8)}: " + (if (st != 0) "Fehler $st" else if (hex.isEmpty()) "leer" else hex)); while (heardLog.size > 20) heardLog.removeAt(0) }
+        try { heardLog.add("lesen ${l.name} ${ch.uuid.toString().substring(4, 8)}: " + (if (st != 0) "Fehler $st" else if (hex.isEmpty()) "leer" else hex)) } catch (_: Throwable) { }
     }
 
     @Suppress("DEPRECATION")
