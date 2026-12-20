@@ -46,6 +46,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var vw = 1280
     @Volatile private var vh = 720
     @Volatile private var codec: MediaCodec? = null
+    @Volatile private var phoneAddr: InetAddress? = null
+    @Volatile private var currentPkg: String? = null
+    // Messwerte fürs Protokoll (logcat VigoMirror)
+    @Volatile private var stIn = 0; @Volatile private var stOut = 0; private var stBytes = 0L; private var stWait = 0; private var stT = 0L
     private var holderReady = false
     private var worker: Thread? = null
 
@@ -68,7 +72,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         fun b(t: String, f: () -> Unit) = bar.addView(sportButton(t, 13f) { f() }, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         b("ZURÜCK") { sendBack() }
         b("DISPLAY AUS") { sendDisplayPower(false) }
-        if (mirror) b("APPS") { showPicker(true) } else b("MAPS") { sendStartApp(PKG_MAPS) }
+        if (mirror) {
+            b("APPS") { showPicker(true) }
+            b("APP BEENDEN") { killApp() }
+        } else b("MAPS") { sendStartApp(PKG_MAPS) }
         bar.addView(homeButton { finish() }, 0, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -139,6 +146,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private fun runSession() {
         say("Suche Handy …\n(Vigo Navi auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
+        phoneAddr = phone
         say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
         if (mirror) thread { loadApps(phone) }
         val vs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27183), 4000) }
@@ -225,6 +233,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         val c = MediaCodec.createDecoderByType("video/avc")
         val f = MediaFormat.createVideoFormat("video/avc", w, h)
         if (android.os.Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0)  // Echtzeit
+        f.setInteger("low-latency", 1); f.setInteger("vdec-lowlatency", 1)  // Decoder ohne Vorpuffer (MediaTek)
         c.configure(f, surface.holder.surface, null, 0)
         c.start()
         codec = c
@@ -234,7 +243,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             while (codec === c) {
                 try {
                     val o = c.dequeueOutputBuffer(info, 20_000)
-                    if (o >= 0) c.releaseOutputBuffer(o, true)
+                    if (o >= 0) { c.releaseOutputBuffer(o, System.nanoTime()); stOut++ }
                 } catch (_: Exception) { break }
             }
         }
@@ -254,7 +263,15 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     private fun feed(data: ByteArray, size: Int, pts: Long, config: Boolean) {
         val c = codec ?: return
+        val t0 = System.nanoTime()
         val idx = c.dequeueInputBuffer(200_000)
+        val waitMs = ((System.nanoTime() - t0) / 1_000_000).toInt()
+        stIn++; stBytes += size; if (waitMs > stWait) stWait = waitMs
+        val now = System.currentTimeMillis()
+        if (now - stT > 5000) {
+            android.util.Log.i("VigoMirror", "5s: empfangen $stIn Bilder, ${stBytes / 1024} KB, angezeigt $stOut, laengste Decoder-Wartezeit $stWait ms, verfuegbar ${video?.getInputStream()?.available() ?: -1} B")
+            stIn = 0; stOut = 0; stBytes = 0; stWait = 0; stT = now
+        }
         if (idx >= 0) {
             val ib: ByteBuffer = c.getInputBuffer(idx) ?: return
             ib.clear(); ib.put(data, 0, size)
@@ -300,7 +317,19 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     private fun sendDisplayPower(on: Boolean) = send { o -> o.writeByte(10); o.writeBoolean(on) }
 
+    /** Gerade gezeigte App auf dem Handy beenden (Brücke: am force-stop, nur Apps aus der Mirror-Liste). */
+    private fun killApp() {
+        val pkg = currentPkg ?: return showPicker(true)
+        val ph = phoneAddr ?: return
+        thread {
+            try { java.net.DatagramSocket().use { s -> val b = "VIGONAVI-STOP $pkg".toByteArray(); s.send(java.net.DatagramPacket(b, b.size, ph, 27185)) } } catch (_: Exception) { }
+        }
+        currentPkg = null
+        showPicker(true)
+    }
+
     private fun sendStartApp(pkg: String) = send { o ->
+        currentPkg = pkg
         val b = pkg.toByteArray()
         o.writeByte(16); o.writeByte(b.size); o.write(b)
     }

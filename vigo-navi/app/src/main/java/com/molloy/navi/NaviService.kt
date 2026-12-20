@@ -127,7 +127,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-STOP ")) {
+                    // App beenden – nur Apps aus der Mirror-Liste, nichts anderes
+                    val pkg = String(p.data, 0, p.length).removePrefix("VIGONAVI-STOP ").trim()
+                    if (pkg.matches(Regex("[A-Za-z0-9_.]+")) && appsCache?.contains("\t$pkg\t") == true) {
+                        sh("am force-stop $pkg"); log("App beendet: $pkg")
+                    } else log("Beenden abgelehnt: $pkg")
+                } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
                     val b = "AKKU ${akku()}".toByteArray()
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGOLICHT-START")) {
