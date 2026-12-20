@@ -127,6 +127,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
+                radioSeen(p.address)
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
                     val b = r.toByteArray()
@@ -516,6 +517,23 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 }
             }
         } catch (_: Exception) { }
+    }
+
+    @Volatile private var lastGpsCheck = 0L
+    /** Meldet sich das Radio über den Hotspot des Handys (nicht übers Heim-WLAN), wird die Ortung eingeschaltet. */
+    private fun radioSeen(a: java.net.InetAddress) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastGpsCheck < 60_000) return
+        lastGpsCheck = now
+        thread(name = "gps") {
+            val route = sh2("ip route get ${a.hostAddress}")
+            val dev = Regex("dev (\\S+)").find(route)?.groupValues?.get(1) ?: return@thread
+            val hotspot = dev.startsWith("swlan") || dev.startsWith("ap") || dev.startsWith("softap") || dev == "wlan1"
+            if (!hotspot) return@thread
+            if (sh2("cmd location is-location-enabled").trim() == "true") return@thread
+            sh2("cmd location set-location-enabled true")
+            log("Radio über Hotspot ($dev) – Ortung eingeschaltet: ${sh2("cmd location is-location-enabled").trim()}")
+        }
     }
 
     private fun sh2(cmd: String): String = try {
