@@ -74,7 +74,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         b("DISPLAY AUS") { sendDisplayPower(false) }
         if (mirror) {
             b("APPS") { showPicker(true) }
-            b("APP BEENDEN") { killApp() }
+            b("BEENDEN") { killApp() }
         } else b("MAPS") { sendStartApp(PKG_MAPS) }
         bar.addView(homeButton { finish() }, 0, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)

@@ -365,7 +365,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             } catch (e: Exception) { log("Steuerung: ${e.message}") }
         }
         // Video: scrcpy → Radio (blockiert, bis eine Seite trennt)
-        pipe(lv.inputStream, radioVideo.getOutputStream())
+        pipeVideo(lv.inputStream, radioVideo.getOutputStream())
     }
 
 
@@ -389,6 +389,34 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         }
         return null
     }
+
+    /** Wie pipe(), misst aber alle 10 s: Datenmenge, Warten aufs Bild (Handy) und aufs Senden (WLAN). */
+    private fun pipeVideo(i: InputStream, o: OutputStream) {
+        val buf = ByteArray(64 * 1024)
+        var bytes = 0L; var rWait = 0L; var wWait = 0L; var t = System.currentTimeMillis()
+        try {
+            while (true) {
+                val a = System.nanoTime()
+                val n = i.read(buf)
+                val b = System.nanoTime()
+                if (n < 0) break
+                o.write(buf, 0, n); o.flush()
+                val c = System.nanoTime()
+                bytes += n; rWait += (b - a) / 1_000_000; wWait += (c - b) / 1_000_000
+                val now = System.currentTimeMillis()
+                if (now - t >= 10_000) {
+                    val wake = Regex("mWakefulness=(\\w+)").find(sh2("dumpsys power"))?.groupValues?.get(1) ?: "?"
+                    log("10s: ${bytes / 1024} KB gesendet, Warten aufs Handy-Bild $rWait ms, Warten aufs WLAN $wWait ms, Handy $wake")
+                    bytes = 0; rWait = 0; wWait = 0; t = now
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun sh2(cmd: String): String = try {
+        val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().readText().also { p.waitFor() }
+    } catch (_: Exception) { "" }
 
     private fun pipe(i: InputStream, o: OutputStream) {
         val buf = ByteArray(64 * 1024)
