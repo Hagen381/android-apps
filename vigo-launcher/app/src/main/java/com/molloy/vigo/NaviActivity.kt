@@ -49,6 +49,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var codec: MediaCodec? = null
     @Volatile private var phoneAddr: InetAddress? = null
     @Volatile private var currentPkg: String? = null
+    @Volatile private var lastData = 0L
     // Messwerte fürs Protokoll (logcat VigoMirror)
     @Volatile private var stIn = 0; @Volatile private var stOut = 0; private var stBytes = 0L; private var stWait = 0; private var stT = 0L
     private var holderReady = false
@@ -164,10 +165,26 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         val codecId = inp.readInt()
         if (codecId == 0 || codecId == 1) throw IllegalStateException("Handy verweigert das Bild (Code $codecId)")
         if (!mirror) main.postDelayed({ sendStartApp(PKG_MAPS) }, 600)
+        // Neue Sitzung nach einer Unterbrechung: zuletzt gezeigte App wieder aufs Radio holen
+        currentPkg?.let { p -> if (mirror) main.postDelayed({ showPicker(false); sendStartApp(p) }, 800) }
+        // Selbstheilung: kommt 6 s lang kein Bild (z. B. Handy per Ein/Aus-Taste schlafen gelegt), neu verbinden
+        lastData = android.os.SystemClock.elapsedRealtime()
+        thread(name = "waechter") {
+            while (alive && video === vs) {
+                Thread.sleep(2000)
+                if (codec != null && android.os.SystemClock.elapsedRealtime() - lastData > 6000) {
+                    android.util.Log.i("VigoMirror", "6 s kein Bild – verbinde neu")
+                    say("Bild unterbrochen – verbinde neu …")
+                    try { vs.close() } catch (_: Exception) { }
+                    break
+                }
+            }
+        }
 
         var buf = ByteArray(512 * 1024)
         while (alive) {
             val ptsFlags = inp.readLong()
+            lastData = android.os.SystemClock.elapsedRealtime()
             if (ptsFlags < 0) {   // Sitzungsdaten: oberstes Bit gesetzt → Breite, Höhe
                 val w = (ptsFlags and 0xFFFFFFFFL).toInt()
                 val h = inp.readInt()
@@ -198,7 +215,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             }
         } catch (_: Exception) { emptyList() }
         apps = list
-        main.post { buildPicker(); showPicker(true) }
+        main.post { buildPicker(); if (currentPkg == null) showPicker(true) }
     }
 
     private fun buildPicker() {
