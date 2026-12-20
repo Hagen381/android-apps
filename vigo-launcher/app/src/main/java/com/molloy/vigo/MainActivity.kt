@@ -339,6 +339,8 @@ object PhoneInfo {
         try {
             val a = BluetoothAdapter.getDefaultAdapter()
             if (a != null) {
+                // Bluetooth-Name des Radios: „Vigo“ statt „Car BT“ (Wunsch Hagen 20.12.2026)
+                try { if (a.isEnabled && a.name != "Vigo") a.name = "Vigo" } catch (_: Exception) { }
                 val l = object : BluetoothProfile.ServiceListener {
                     override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
                         if (p == 16) hfp = proxy else a2dp = proxy
