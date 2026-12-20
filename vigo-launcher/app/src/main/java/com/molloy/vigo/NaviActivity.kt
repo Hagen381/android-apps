@@ -178,7 +178,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             while (alive && video === vs) {
                 Thread.sleep(2000)
                 // Nur wenn eine App läuft: eine leere Anzeige (Auswahl offen) schickt zu Recht keine Bilder
-                if (codec != null && currentPkg != null && picker.visibility != View.VISIBLE && android.os.SystemClock.elapsedRealtime() - lastData > 6000) {
+                // abgeschaltet: ruhige Bilder schicken keine Daten; das Neuverbinden nach der Ein/Aus-Taste macht ab Vigo-Connector 3.8 die Brücke
+                if (false && codec != null) {
                     android.util.Log.i("VigoMirror", "6 s kein Bild – verbinde neu")
                     say("Bild unterbrochen – verbinde neu …")
                     try { vs.close() } catch (_: Exception) { }

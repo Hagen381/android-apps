@@ -432,7 +432,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             }
         } else log("Handy ist in Benutzung – Display bleibt an")
         val awake = java.util.concurrent.atomic.AtomicBoolean(true)
-        thread(name = "wach") { while (awake.get()) { Thread.sleep(3000); if (awake.get()) keepAwake() } }
+        thread(name = "wach") {
+            while (awake.get()) {
+                Thread.sleep(3000)
+                if (!awake.get()) break
+                // Ein/Aus-Taste am Handy legt auch die Radio-Anzeige schlafen: dann Sitzung neu aufbauen (Radio verbindet sofort neu)
+                if (!powerState().contains("mWakefulness=Awake")) { log("Handy per Taste schlafen gelegt – verbinde neu"); endSession(); break }
+                keepAwake()
+            }
+        }
         try { sessionInner(radioVideo) } finally {
             awake.set(false)
             // Handy wieder schlafen legen – nur wenn es vorher aus war
