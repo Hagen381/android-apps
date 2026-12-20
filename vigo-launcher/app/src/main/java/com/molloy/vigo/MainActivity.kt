@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     // Lebenszeichen an Vigo Licht, solange das Radio an ist (sonst beendet sich die App nach 3 Min.)
     private val heartbeat = object : Runnable {
-        override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.askBridge(this@MainActivity); AudioSwitch.refresh(this@MainActivity); h.postDelayed(this, 30_000) }
+        override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.autoConnect(this@MainActivity); PhoneInfo.askBridge(this@MainActivity); AudioSwitch.refresh(this@MainActivity); h.postDelayed(this, 30_000) }
     }
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var pBt: Pill
     private lateinit var pNight: Pill
     private lateinit var pAudio: Pill
+    private lateinit var gpsIcon: ImageView
+    private lateinit var bright: android.widget.SeekBar
     private val onAudio: () -> Unit = { val (i, t, a) = AudioSwitch.look(); pAudio.set(i, t, a) }
     private lateinit var phoneName: TextView
     private lateinit var phoneIcon: ImageView
@@ -64,11 +66,15 @@ class MainActivity : Activity() {
             setPadding(dp(26), dp(18), dp(26), dp(24))
         }
 
-        // Obere Leiste: WLAN, Bluetooth, Apps, Klang, Tag/Nacht – rechts Handy und Akku
+        // Obere Leiste (ersetzt die System-Statusleiste): Zurück, Zuletzt, WLAN, BT, Apps, Klang, Tag/Nacht, Audio,
+        // rechts GPS und Helligkeitsregler; darunter rechts Handy und Akku
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun pill(p: Pill) = top.addView(p, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(10) })
+        fun pill(p: Pill) = top.addView(p.apply { tx.textSize = 17f; setPadding(dp(14), 0, dp(16), 0) },
+            LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
+        pill(Pill(this, R.drawable.ic_back, "") { KeysService.back(this) }.apply { tx.visibility = View.GONE })
+        pill(Pill(this, R.drawable.ic_recent, "Zuletzt") { KeysService.recents(this) })
         pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { openSetting(Settings.ACTION_WIFI_SETTINGS) }
-        pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        pBt = Pill(this, R.drawable.ic_bt, "BT") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
         pill(pWifi); pill(pBt)
         pill(Pill(this, R.drawable.ic_apps, "Apps") { startActivity(Intent(this, AppsActivity::class.java)) })
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
@@ -77,13 +83,31 @@ class MainActivity : Activity() {
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
         pill(pAudio)
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 24)
-        top.addView(phoneIcon)
-        phoneName = sportLabel("", 20f, Sport.PALE, exo(true)).apply { setPadding(dp(8), 0, 0, 0) }
-        top.addView(phoneName)
-        batText = sportLabel("", 20f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
-        top.addView(batText)
+        gpsIcon = icon(R.drawable.ic_gps, Sport.OFF, 24)
+        top.addView(gpsIcon, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(14) })
+        top.addView(icon(R.drawable.ic_sun, Sport.RED_SOFT, 18))
+        bright = android.widget.SeekBar(this).apply {
+            max = 255
+            progressTintList = android.content.res.ColorStateList.valueOf(Sport.RED)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x55FF3A24)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Sport.RED)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar, v: Int, user: Boolean) { if (user) setBrightness(v.coerceAtLeast(1)) }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar) {}
+            })
+        }
+        top.addView(bright, LinearLayout.LayoutParams(dp(150), dp(40)))
         root.addView(top, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
+
+        val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
+        phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 22)
+        info.addView(phoneIcon)
+        phoneName = sportLabel("", 19f, Sport.PALE, exo(true)).apply { setPadding(dp(8), 0, 0, 0) }
+        info.addView(phoneName)
+        batText = sportLabel("", 19f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
+        info.addView(batText)
+        root.addView(info, FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP or Gravity.END).apply { topMargin = dp(58) })
 
         // Links oben: Uhr und Datum
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -131,6 +155,7 @@ class MainActivity : Activity() {
         PhoneInfo.listener = { refreshStatus() }
         card.refresh(); refreshStatus()
         AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
+        PhoneInfo.autoConnect(this)
         h.post(tick)
         preloadMaps()
     }
@@ -179,41 +204,48 @@ class MainActivity : Activity() {
         catch (_: Exception) { launchPackage(PKG_SETTINGS) }
     }
 
-    // ---- Tag / Nacht: Bildschirmhelligkeit umschalten ----
+    // ---- Tag / Nacht und Helligkeitsregler ----
     private fun isNight() = getSharedPreferences("start", MODE_PRIVATE).getBoolean("night", false)
 
-    private fun toggleNight() {
-        if (!Settings.System.canWrite(this)) {
-            android.widget.Toast.makeText(this, "Bitte „Systemeinstellungen ändern“ für Vigo Start erlauben",
-                android.widget.Toast.LENGTH_LONG).show()
-            try { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
-            catch (_: Exception) { }
-            return
-        }
-        val sp = getSharedPreferences("start", MODE_PRIVATE)
-        val cr = contentResolver
-        val night = !isNight()
+    private fun canWrite(): Boolean {
+        if (Settings.System.canWrite(this)) return true
+        android.widget.Toast.makeText(this, "Bitte „Systemeinstellungen ändern“ für Vigo Start erlauben",
+            android.widget.Toast.LENGTH_LONG).show()
+        try { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
+        catch (_: Exception) { }
+        return false
+    }
+
+    private fun setBrightness(v: Int) {
+        if (!canWrite()) return
         try {
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            if (night) {
-                sp.edit().putInt("dayBright", Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 255)).apply()
-                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sp.getInt("nightBright", 35))
-            } else {
-                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, sp.getInt("dayBright", 255).coerceAtLeast(120))
-            }
-            sp.edit().putBoolean("night", night).apply()
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, v.coerceIn(1, 255))
         } catch (_: Exception) { }
+    }
+
+    /** Tag = ganz hell, Nacht = ganz dunkel. Mit dem Regler lässt sich danach feinjustieren. */
+    private fun toggleNight() {
+        if (!canWrite()) return
+        val night = !isNight()
+        setBrightness(if (night) 5 else 255)
+        getSharedPreferences("start", MODE_PRIVATE).edit().putBoolean("night", night).apply()
         refreshStatus()
     }
 
     private fun refreshStatus() {
+        try { bright.progress = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 255) } catch (_: Exception) { }
+        val gpsOn = try {
+            (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+        } catch (_: Exception) { false }
+        gpsIcon.setColorFilter(if (gpsOn) Sport.RED else Sport.OFF)
         val wifiOn = try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             wm.isWifiEnabled && (wm.connectionInfo?.networkId ?: -1) != -1
         } catch (_: Exception) { false }
         pWifi.set(R.drawable.ic_wifi, "WLAN", wifiOn)
         val btOn = try { BluetoothAdapter.getDefaultAdapter()?.isEnabled == true } catch (_: Exception) { false }
-        pBt.set(R.drawable.ic_bt, "Bluetooth", btOn)
+        pBt.set(R.drawable.ic_bt, "BT", btOn)
         if (isNight()) pNight.set(R.drawable.ic_moon, "Nacht", true) else pNight.set(R.drawable.ic_sun, "Tag", true)
 
         val name = PhoneInfo.name() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
@@ -264,16 +296,34 @@ object PhoneInfo {
     var listener: (() -> Unit)? = null
     private var started = false
 
+    private var appCtx: Context? = null
+
+    /** Kein Handy verbunden → das zuletzt verbundene (sonst ein gekoppeltes Telefon) aktiv über HFP und A2DP verbinden. */
+    fun autoConnect(ctx: Context) {
+        if (device() != null) return
+        try {
+            val a = BluetoothAdapter.getDefaultAdapter() ?: return
+            if (!a.isEnabled) return
+            val addr = ctx.getSharedPreferences("start", Context.MODE_PRIVATE).getString("phoneAddr", null)
+            val d = a.bondedDevices.firstOrNull { it.address == addr }
+                ?: a.bondedDevices.firstOrNull { it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.PHONE }
+                ?: return
+            for (p in listOf(hfp, a2dp)) try { p?.javaClass?.getMethod("connect", BluetoothDevice::class.java)?.invoke(p, d) } catch (_: Throwable) { }
+        } catch (_: Exception) { }
+    }
+
     fun init(ctx: Context) {
         if (started) return
         started = true
         val app = ctx.applicationContext
+        appCtx = app
         try {
             val a = BluetoothAdapter.getDefaultAdapter()
             if (a != null) {
                 val l = object : BluetoothProfile.ServiceListener {
                     override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
                         if (p == 16) hfp = proxy else a2dp = proxy
+                        autoConnect(app)
                         listener?.invoke()
                     }
                     override fun onServiceDisconnected(p: Int) { if (p == 16) hfp = null else a2dp = null }
@@ -286,12 +336,16 @@ object PhoneInfo {
             addAction("android.bluetooth.headsetclient.profile.action.AG_EVENT")
             addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
         try {
             app.registerReceiver(object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
                     when (i.action) {
                         BluetoothDevice.ACTION_ACL_DISCONNECTED -> lastBattery = -1
+                        BluetoothDevice.ACTION_ACL_CONNECTED -> WifiKick.start(c)
+                        Intent.ACTION_SCREEN_ON -> autoConnect(c)
                         "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
                             val v = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                             if (v in 0..100) lastBattery = v
@@ -312,7 +366,8 @@ object PhoneInfo {
 
     fun name(): String? {
         val d = device() ?: return null
-        if (d.address != lastAddr) { lastAddr = d.address; lastBattery = -1 }
+        if (d.address != lastAddr) { lastAddr = d.address; lastBattery = -1
+            appCtx?.getSharedPreferences("start", Context.MODE_PRIVATE)?.edit()?.putString("phoneAddr", d.address)?.apply() }
         return try { d.name?.takeIf { it.isNotBlank() } ?: d.address } catch (_: Exception) { "Handy" }
     }
 

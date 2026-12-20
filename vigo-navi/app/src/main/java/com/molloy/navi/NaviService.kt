@@ -101,6 +101,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         thread(name = "accept") { acceptLoop() }
         thread(name = "apps") { appsLoop() }
         thread(name = "updates") { updateLoop() }
+        thread(name = "btwache") { btWatchLoop() }
         return "gestartet"
     }
 
@@ -283,6 +284,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     @Suppress("MissingPermission")
     private fun audio(arg: String): String {
         val mode = arg.substringBefore(" ").trim(); val radioName = arg.substringAfter(" ", "").trim()
+        if (radioName.isNotEmpty() && radioName != "x") try { File(File(LOGF).parentFile, "radio_bt").writeText(radioName) } catch (_: Exception) { }
         if (mode == "diag") return audioDiag()
         return try {
             val c = ctx ?: return "AUDIO FEHLER kein Context"
@@ -429,7 +431,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         vdId = -1
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
-            " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local keep_active=true" +
+            " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true" +
             " send_device_meta=false send_dummy_byte=false" +
             " video_bit_rate=1500000 max_fps=20 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
@@ -519,6 +521,63 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         } catch (_: Exception) { }
     }
 
+    // ---- Auto-Bluetooth: Hotspot an, Ortung an, Verbindung nachhelfen ----
+    @Volatile private var radioBtWasConnected = false
+    private val radioNames: Set<String> get() =
+        setOf("vigo", "car bt") + (File(File(LOGF).parentFile, "radio_bt").takeIf { it.exists() }?.readText()?.trim()?.lowercase()?.let { setOf(it) } ?: emptySet())
+
+    private fun radioDevice(): android.bluetooth.BluetoothDevice? = try {
+        btAdapter()?.bondedDevices?.firstOrNull { (it.name ?: "").trim().lowercase() in radioNames }
+    } catch (_: Throwable) { null }
+
+    private fun isConnected(d: android.bluetooth.BluetoothDevice) =
+        try { d.javaClass.getMethod("isConnected").invoke(d) == true } catch (_: Throwable) { false }
+
+    /** Alle 5 s: Ist das Auto-Bluetooth neu verbunden, Hotspot und Ortung einschalten. */
+    private fun btWatchLoop() {
+        while (running) {
+            try {
+                val d = radioDevice()
+                val c = d != null && isConnected(d)
+                if (c && !radioBtWasConnected) {
+                    log("Auto-Bluetooth verbunden (${d!!.name}) – schalte Hotspot und Ortung ein")
+                    startHotspot()
+                    if (sh2("cmd location is-location-enabled").trim() != "true") sh2("cmd location set-location-enabled true")
+                }
+                radioBtWasConnected = c
+            } catch (e: Throwable) { log("BT-Wache: ${(e.cause ?: e).message}") }
+            Thread.sleep(5000)
+        }
+    }
+
+    /** WLAN-Hotspot mit den gespeicherten Hotspot-Einstellungen des Handys starten (wie der Schalter im Schnellmenü). */
+    private fun startHotspot() {
+        try {
+            val tm = ctx!!.getSystemService("tethering") ?: throw IllegalStateException("kein Tethering-Dienst")
+            val reqCls = Class.forName("android.net.TetheringManager\$TetheringRequest")
+            val b = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder").getConstructor(Int::class.javaPrimitiveType).newInstance(0)
+            val req = b.javaClass.getMethod("build").invoke(b)
+            val cbCls = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
+            val cb = java.lang.reflect.Proxy.newProxyInstance(cbCls.classLoader, arrayOf(cbCls)) { _, m, a ->
+                when (m.name) {
+                    "onTetheringStarted" -> log("Hotspot eingeschaltet")
+                    "onTetheringFailed" -> log("Hotspot-Fehler ${a?.getOrNull(0)}")
+                }
+                null
+            }
+            tm.javaClass.getMethod("startTethering", reqCls, java.util.concurrent.Executor::class.java, cbCls)
+                .invoke(tm, req, java.util.concurrent.Executor { it.run() }, cb)
+        } catch (e: Throwable) { log("Hotspot nicht startbar: ${(e.cause ?: e).javaClass.simpleName} ${(e.cause ?: e).message}") }
+    }
+
+    /** Radio meldet sich übers WLAN, Bluetooth ist aber nicht verbunden → Verbindung anstoßen. */
+    private fun nudgeBt() {
+        val d = radioDevice() ?: return
+        if (isConnected(d)) return
+        val r = try { d.javaClass.getMethod("connect").invoke(d) } catch (e: Throwable) { "Fehler ${(e.cause ?: e).message}" }
+        log("Radio im WLAN, Bluetooth getrennt – verbinde mit ${d.name}: $r")
+    }
+
     @Volatile private var lastGpsCheck = 0L
     /** Meldet sich das Radio über den Hotspot des Handys (nicht übers Heim-WLAN), wird die Ortung eingeschaltet. */
     private fun radioSeen(a: java.net.InetAddress) {
@@ -526,6 +585,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         if (now - lastGpsCheck < 60_000) return
         lastGpsCheck = now
         thread(name = "gps") {
+            try { nudgeBt() } catch (_: Throwable) { }
             val route = sh2("ip route get ${a.hostAddress}")
             val dev = Regex("dev (\\S+)").find(route)?.groupValues?.get(1) ?: return@thread
             val hotspot = dev.startsWith("swlan") || dev.startsWith("ap") || dev.startsWith("softap") || dev == "wlan1"
