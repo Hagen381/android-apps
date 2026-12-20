@@ -419,18 +419,24 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun session(radioVideo: Socket) {
         open += radioVideo
         // Handy wecken (Entsperren nicht nötig) und während der Sitzung wach halten, sonst zeichnet es nichts
-        log("Vor dem Wecken: " + powerState())
+        // War das Handy aus, wecken wir es nur für die Radio-Anzeige und schalten das Handy-Display wieder aus.
+        // Benutzt es jemand gerade, bleibt es an – auch beim Neuverbinden und am Ende.
+        val wasAsleep = !powerState().contains("mWakefulness=Awake")
         sh("input keyevent KEYCODE_WAKEUP")
-        Thread.sleep(400)
-        log("Nach dem Wecken: " + powerState())
-        thread { Thread.sleep(4000); log("4 s später: " + powerState()) }
+        if (wasAsleep) thread(name = "displayaus") {
+            for (wait in listOf(1500L, 4000L)) {
+                Thread.sleep(wait)
+                var n = 0
+                while (ctrlOut == null && n++ < 20) Thread.sleep(250)
+                panelOff()
+            }
+        } else log("Handy ist in Benutzung – Display bleibt an")
         val awake = java.util.concurrent.atomic.AtomicBoolean(true)
         thread(name = "wach") { while (awake.get()) { Thread.sleep(3000); if (awake.get()) keepAwake() } }
         try { sessionInner(radioVideo) } finally {
             awake.set(false)
-            // Handy wieder schlafen legen (Display war per Radio aus)
-            sh("input keyevent KEYCODE_SLEEP")
-            log("Handy wieder gesperrt")
+            // Handy wieder schlafen legen – nur wenn es vorher aus war
+            if (wasAsleep) { sh("input keyevent KEYCODE_SLEEP"); log("Handy wieder gesperrt") }
         }
     }
 
@@ -480,7 +486,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
                 linkWatch()
-                pipe(c.getInputStream(), lc.outputStream) { lastTouch = android.os.SystemClock.elapsedRealtime() }
+                ctrlOut = lc.outputStream
+                pipeCtrl(c.getInputStream(), lc.outputStream)
+                ctrlOut = null
                 cut()
             } catch (e: Exception) { log("Steuerung: ${e.message}") }
         }
@@ -575,6 +583,28 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         fun f(k: String) = Regex("""android\.$k=\S+ \((.*)\)""").find(out)?.groupValues?.get(1)?.trim() ?: ""
         val title = f("title")
         return if (title.isEmpty()) "VIGONAVI-NAV-" else "VIGONAVI-NAV\t$title\t${f("text")}\t${f("subText")}\t"
+    }
+
+    @Volatile private var ctrlOut: OutputStream? = null
+    private val ctrlLock = Any()
+
+    /** Steuerbefehle Radio → scrcpy; gesperrt, damit eigene Befehle der Brücke nicht dazwischenrutschen. */
+    private fun pipeCtrl(i: InputStream, o: OutputStream) {
+        val buf = ByteArray(16 * 1024)
+        try {
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                synchronized(ctrlLock) { o.write(buf, 0, n); o.flush() }
+                lastTouch = android.os.SystemClock.elapsedRealtime()
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** Handy-Display aus (scrcpy SET_DISPLAY_POWER false); die Radio-Anzeige läuft weiter. */
+    private fun panelOff() {
+        val o = ctrlOut ?: return
+        try { synchronized(ctrlLock) { o.write(byteArrayOf(10, 0)); o.flush() } } catch (_: Exception) { }
     }
 
     /** App-Symbol als PNG (128 px), Base64 – leer, wenn es nicht geht. */

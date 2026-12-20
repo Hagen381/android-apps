@@ -32,6 +32,8 @@ import kotlin.concurrent.thread
  * im Vollbild. Tippen und Wischen gehen zurück ans Handy, Ton bleibt bei Bluetooth.
  */
 class NaviActivity : Activity(), SurfaceHolder.Callback {
+    /** Apps, die beim Zurückholen verzerrt dargestellt werden: frisch starten (Tabs stellt die App selbst wieder her). */
+    private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
     companion object { const val EXTRA_MIRROR = "mirror" }
     private var mirror = false
     private lateinit var picker: FrameLayout
@@ -274,8 +276,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         say(null)
-        // Handy-Display automatisch aus: Handy bleibt wach, Bildschirm schwarz (spart Akku)
-        offCount = 0; main.postDelayed(displayOff, 1500)
+        // Handy-Display schaltet ab Vigo-Connector 3.7 die Brücke aus – nur wenn das Handy vorher aus war
         main.post { fitSurface(w, h) }
     }
 
@@ -364,7 +365,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private fun sendStartApp(pkg: String) = send { o ->
         currentPkg = pkg
         lastData = android.os.SystemClock.elapsedRealtime()  // App-Start: Wächter bekommt neue Schonfrist
-        val b = pkg.toByteArray()
+        val b = (if (pkg in RESTART_APPS) "+$pkg" else pkg).toByteArray()
         o.writeByte(16); o.writeByte(b.size); o.write(b)
     }
 
