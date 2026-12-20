@@ -109,6 +109,7 @@ class LightService : Service() {
     @Volatile var lastError = ""
     private val watchdog = object : Runnable {
         override fun run() {
+            if (devices.size < 2) loadKnown()
             val missing = devices.size < 2 || devices.values.any { !it.connected }
             if (missing && !scanning && devices.values.none { it.connecting }) {
                 if (devices.size < 2 || scanRound++ % 3 == 0) scan() else connectNext()
@@ -127,15 +128,29 @@ class LightService : Service() {
             val name = result.scanRecord?.deviceName ?: d.name
             if (!isLamp(name)) return
             devices.getOrPut(d.address) { Lamp(d.address, name ?: d.address) }
+            saveKnown()
             updateStatus()
             if (devices.size >= 2) stopScan()
         }
     }
 
+    // Bekannte Leuchten merken: dann direkt verbinden statt suchen – klappt auch bei gesperrtem Handy
+    private fun known(): List<Pair<String, String>> =
+        (getSharedPreferences("licht", MODE_PRIVATE).getStringSet("lamps", emptySet()) ?: emptySet())
+            .mapNotNull { s -> s.split("|", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+    private fun saveKnown() {
+        val set = (known().map { it.first to it.second } + devices.values.map { it.address to it.name }).toMap()
+            .map { "${it.key}|${it.value}" }.toSet()
+        getSharedPreferences("licht", MODE_PRIVATE).edit().putStringSet("lamps", set).apply()
+    }
+    private fun loadKnown() { for ((a, n) in known()) devices.getOrPut(a) { Lamp(a, n) } }
+
     private fun scan() {
         val s = bt?.bluetoothLeScanner ?: return
         try {
-            s.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb)
+            // Mit Filter auf die bekannten Leuchten: Android lässt nur gefilterte Suchen bei ausgeschaltetem Display laufen
+            val filters = known().map { android.bluetooth.le.ScanFilter.Builder().setDeviceAddress(it.first).build() }.ifEmpty { null }
+            s.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb)
             scanning = true
             h.postDelayed({ stopScan() }, 6000)
         } catch (e: Exception) { lastError = "Suche: ${e.message}" }
@@ -233,7 +248,7 @@ class LightService : Service() {
     }
 
     /** Text-Befehl: on | off | color r g b | bright 0-100 | mode n | speed 0-100 */
-    fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); h.postDelayed({ scan() }, 800) }
+    fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); getSharedPreferences("licht", MODE_PRIVATE).edit().remove("lamps").apply(); h.postDelayed({ scan() }, 800) }
 
     fun command(line: String): String {
         lastContact = android.os.SystemClock.elapsedRealtime()
