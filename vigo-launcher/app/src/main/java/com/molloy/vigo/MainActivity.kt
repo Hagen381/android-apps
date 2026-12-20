@@ -83,7 +83,8 @@ class MainActivity : Activity() {
 
         // Links oben: Uhr und Datum
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        clock = sportLabel("", 120f, Col.WHITE, orbitron()).apply {
+        clock = sportLabel("00:00", 120f, Col.WHITE, orbitron()).apply {
+            ellipsize = null  // Uhr nie mit „…“ abschneiden
             setShadowLayer(dpf(22f), 0f, 0f, 0xFFFF2A14.toInt())
             isLongClickable = true
             setOnLongClickListener { launchPackage(PKG_SETTINGS); true }
