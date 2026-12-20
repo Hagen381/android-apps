@@ -25,7 +25,7 @@ object LightLink {
     private const val PORT = 47777
     private val pool = Executors.newSingleThreadExecutor()
 
-    private fun targets(ctx: Context): List<InetAddress> {
+    fun targets(ctx: Context): List<InetAddress> {
         val list = mutableListOf(InetAddress.getByName("255.255.255.255"))
         try {
             val d = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo

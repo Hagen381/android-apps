@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     // Lebenszeichen an Vigo Licht, solange das Radio an ist (sonst beendet sich die App nach 3 Min.)
     private val heartbeat = object : Runnable {
-        override fun run() { LightLink.send(this@MainActivity, "ping"); h.postDelayed(this, 30_000) }
+        override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.askBridge(this@MainActivity); h.postDelayed(this, 30_000) }
     }
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -232,6 +232,29 @@ object PhoneInfo {
     private var a2dp: BluetoothProfile? = null
     @Volatile private var lastBattery = -1
     @Volatile private var lastAddr: String? = null
+    // Genauer Wert von der Brücke in „Vigo Navi“ (Bluetooth liefert nur 5 Stufen)
+    @Volatile private var bridgeBattery = -1
+    @Volatile private var bridgeTime = 0L
+    private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Fragt die Brücke nach dem genauen Akkustand; meldet sich danach über [listener]. */
+    fun askBridge(ctx: Context) {
+        val app = ctx.applicationContext
+        pool.execute {
+            try {
+                java.net.DatagramSocket().use { s ->
+                    s.broadcast = true; s.soTimeout = 1500
+                    val q = "VIGONAVI-AKKU?".toByteArray()
+                    for (a in LightLink.targets(app)) try { s.send(java.net.DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
+                    val buf = ByteArray(64); val pk = java.net.DatagramPacket(buf, buf.size)
+                    s.receive(pk)
+                    val v = String(pk.data, 0, pk.length).removePrefix("AKKU ").trim().split(" ")[0].toIntOrNull() ?: -1
+                    if (v in 0..100) { bridgeBattery = v; bridgeTime = android.os.SystemClock.elapsedRealtime() }
+                }
+            } catch (_: Exception) { }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { listener?.invoke() }
+        }
+    }
     var listener: (() -> Unit)? = null
     private var started = false
 
@@ -289,6 +312,7 @@ object PhoneInfo {
 
     fun battery(): Int {
         val d = device() ?: return -1
+        if (bridgeBattery >= 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000) return bridgeBattery
         try {
             val v = d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int
             if (v in 0..100) return v

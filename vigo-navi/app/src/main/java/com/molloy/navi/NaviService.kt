@@ -127,7 +127,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
-                if (String(p.data, 0, p.length).startsWith("VIGOLICHT-START")) {
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
+                    val b = "AKKU ${akku()}".toByteArray()
+                    try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                } else                 if (String(p.data, 0, p.length).startsWith("VIGOLICHT-START")) {
                     val addr = p.address; val port = p.port
                     thread(name = "licht") {
                         val r = startLicht()
@@ -188,6 +191,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     @Volatile private var lastPkg = ""
+
+    /** Genauer Akkustand in Prozent (-1 = unbekannt), plus „L“ wenn das Handy lädt. */
+    private fun akku(): String = try {
+        val p = ProcessBuilder("sh", "-c", "dumpsys battery").redirectErrorStream(true).start()
+        val t = p.inputStream.bufferedReader().readText().also { p.waitFor() }
+        val lvl = Regex("""\n\s*level: (\d+)""").find(t)?.groupValues?.get(1) ?: "-1"
+        val ac = Regex("""powered: true""").containsMatchIn(t)
+        lvl + (if (ac) " L" else "")
+    } catch (_: Exception) { "-1" }
 
     /** Vigo Licht im Hintergrund starten: einmal von Akku-Einschränkungen ausnehmen, dann den Dienst starten. */
     private fun startLicht(): String {
