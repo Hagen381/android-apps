@@ -245,11 +245,28 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         false
     }
 
+    /** Fehlersuche: was steht der Brücke für Bluetooth und Audio zur Verfügung? */
+    private fun audioDiag(): String {
+        val sb = StringBuilder()
+        fun t(name: String, f: () -> Any?) { sb.append(name).append("=").append(try { f()?.toString()?.take(1500) ?: "null" } catch (e: Throwable) { "!" + (e.cause ?: e).javaClass.simpleName + ":" + (e.cause ?: e).message?.take(80) }).append("\n") }
+        t("ctx") { ctx?.packageName }
+        t("svc") { ctx?.getSystemService("bluetooth") }
+        t("def") { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
+        t("bm") { android.bluetooth.BluetoothManager::class.java.getDeclaredConstructor(android.content.Context::class.java).newInstance(ctx).adapter }
+        t("sm") { Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "bluetooth_manager") }
+        t("looper") { android.os.Looper.getMainLooper() }
+        t("cmd") { sh2("cmd bluetooth_manager help 2>&1 | head -40").replace("\n", " | ") }
+        t("audio") { sh2("cmd audio help 2>&1 | head -60").replace("\n", " | ").take(1500) }
+        log("Audio-Diagnose:\n$sb")
+        return "AUDIO DIAG " + sb.toString().take(400)
+    }
+
     /** Audio-Ausgabe des Handys: „auto“ = Radio, „kopf“ = andere Bluetooth-Kopfhörer, „?“ = nur abfragen.
      *  Format: "<modus> <Radio-Name>". Antwort: "AUDIO <auto|kopf|?> <0|1 Kopfhörer verbunden> <Kopfhörer-Name>" oder "AUDIO FEHLER …". */
     @Suppress("MissingPermission")
     private fun audio(arg: String): String {
         val mode = arg.substringBefore(" ").trim(); val radioName = arg.substringAfter(" ", "").trim()
+        if (mode == "diag") return audioDiag()
         return try {
             val c = ctx ?: return "AUDIO FEHLER kein Context"
             val ad = (c.getSystemService(android.bluetooth.BluetoothManager::class.java))?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter() ?: return "AUDIO FEHLER kein Bluetooth"
