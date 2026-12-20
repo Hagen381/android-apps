@@ -131,6 +131,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
                 radioSeen(p.address)
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
@@ -707,11 +708,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     @Volatile private var btLostAt = 0L
-    @Volatile private var locByUs = false
-    @Volatile private var hotspotByUs = false
+    // Merker in Datei, damit sie einen Neustart der Brücke (z. B. Update) überleben
+    private val byUsFile get() = File(File(LOGF).parentFile, "by_us")
+    private fun byUs(k: String) = try { byUsFile.readText().contains(k) } catch (_: Throwable) { false }
+    private fun setByUs(k: String, v: Boolean) { try { val s = (try { byUsFile.readText() } catch (_: Throwable) { "" }).replace(k, "").trim(); byUsFile.writeText(if (v) "$s $k".trim() else s) } catch (_: Throwable) { } }
+    private var locByUs: Boolean get() = byUs("loc"); set(v) = setByUs("loc", v)
+    private var hotspotByUs: Boolean get() = byUs("hotspot"); set(v) = setByUs("hotspot", v)
 
     /** Radio seit 1 Minute aus: nur das abschalten, was die Brücke selbst eingeschaltet hat. */
     private fun radioOff() {
+        if (!hotspotByUs && !locByUs) log("Radio aus – Hotspot und Ortung hat die Brücke nicht eingeschaltet, bleiben wie sie sind")
         if (hotspotByUs) { hotspotByUs = false; try { tethering().javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tethering(), 0); log("Radio aus – Hotspot ausgeschaltet") } catch (e: Throwable) { log("Hotspot nicht abschaltbar: ${(e.cause ?: e).message}") } }
         if (locByUs) { locByUs = false; sh2("cmd location set-location-enabled false"); log("Radio aus – Ortung ausgeschaltet") }
     }
