@@ -94,7 +94,7 @@ class MainActivity : Activity() {
             isLongClickable = true
             setOnLongClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)); true }
         }
-        cbox.addView(clock)
+        cbox.addView(clock, LinearLayout.LayoutParams(-2, -2))  // eigene Breite, nicht die der Datumszeile
         cbox.addView(date, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); leftMargin = dp(6) })
         root.addView(cbox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
             topMargin = dp(88); leftMargin = dp(6)
