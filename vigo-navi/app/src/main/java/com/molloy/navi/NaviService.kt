@@ -199,6 +199,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     @Volatile private var lastPkg = ""
 
     private var awakeMode = ""
+    /** Nummer der virtuellen Anzeige fürs Radio (-1 = keine). Sie hat einen eigenen Wach-Zustand. */
+    @Volatile private var vdId = -1
     /** Handy wach halten, OHNE das Display wieder einzuschalten: Nutzeraktivität mit
      *  USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS. Klappt das nicht, notfalls wie bisher per Aufwachen-Taste. */
     private fun keepAwake() {
@@ -211,6 +213,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             if (awakeMode != "taste") log("Wachhalten ohne Licht geht nicht (${(e.cause ?: e).message}), nutze Aufwachen-Taste")
             false
         }
+        // Die virtuelle Anzeige hat eine eigene Anzeigegruppe und schläft sonst nach der Bildschirmzeit ein (Bild schwarz).
+        // Aufwachen-Taste gezielt an DIESE Anzeige: weckt nur sie, das Handy-Display bleibt aus.
+        val id = vdId
+        if (id >= 0) sh("input -d $id keyevent KEYCODE_WAKEUP")
         if (!ok) { awakeMode = "taste"; sh("input keyevent KEYCODE_WAKEUP") }
         else if (awakeMode != "leise") { awakeMode = "leise"; log("Handy bleibt wach, Display bleibt aus") }
     }
@@ -327,6 +333,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun sessionInner(radioVideo: Socket) {
         // Alten Server beenden, dann neu starten
         try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f tunnel_forward=true")).waitFor() } catch (_: Exception) { }
+        vdId = -1
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local keep_active=true" +
@@ -335,7 +342,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         proc = p
         thread(name = "scrcpy-log") {
-            try { p.inputStream.bufferedReader().forEachLine { log("scrcpy: $it") } } catch (_: Exception) { }
+            try { p.inputStream.bufferedReader().forEachLine { line ->
+                log("scrcpy: $line")
+                Regex("""New display: .*\(id=(\d+)\)""").find(line)?.let { vdId = it.groupValues[1].toInt() }
+            } } catch (_: Exception) { }
         }
         // scrcpy wartet auf zwei Verbindungen: erst Video, dann Steuerung
         val lv = connectLocal() ?: throw IllegalStateException("scrcpy-Server antwortet nicht")
@@ -405,8 +415,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 bytes += n; rWait += (b - a) / 1_000_000; wWait += (c - b) / 1_000_000
                 val now = System.currentTimeMillis()
                 if (now - t >= 10_000) {
-                    val wake = Regex("mWakefulness=(\\w+)").find(sh2("dumpsys power"))?.groupValues?.get(1) ?: "?"
-                    log("10s: ${bytes / 1024} KB gesendet, Warten aufs Handy-Bild $rWait ms, Warten aufs WLAN $wWait ms, Handy $wake")
+                    val dp = sh2("dumpsys power")
+                    val wake = Regex("mWakefulness=(\\w+)").find(dp)?.groupValues?.get(1) ?: "?"
+                    val groups = Regex("""groupId=(\d+)[^\n]*?wakefulness=(\w+)""").findAll(dp).joinToString(" ") { "G${it.groupValues[1]}=${it.groupValues[2]}" }
+                    log("10s: ${bytes / 1024} KB gesendet, Warten aufs Handy-Bild $rWait ms, Warten aufs WLAN $wWait ms, Handy $wake $groups")
                     bytes = 0; rWait = 0; wWait = 0; t = now
                 }
             }
