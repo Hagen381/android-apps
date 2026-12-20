@@ -143,6 +143,12 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
                     val b = "AKKU ${akku()}".toByteArray()
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                } else if (String(p.data, 0, p.length).startsWith("VIGONAVI-NAV?")) {
+                    val addr = p.address; val port = p.port
+                    thread(name = "navi") {
+                        val b = navInfo().toByteArray(Charsets.UTF_8)
+                        try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                    }
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGOLICHT-START")) {
                     val addr = p.address; val port = p.port
                     thread(name = "licht") {
@@ -521,6 +527,54 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             }
             prev = now
         }
+    }
+
+    @Volatile private var navWay = ""
+    @Volatile private var navIconKey = ""
+    @Volatile private var navIconB64 = ""
+
+    /**
+     * Aktueller Navi-Hinweis aus der Benachrichtigung von Google Maps:
+     * "VIGONAVI-NAV\tTitel\tText\tUntertitel\tSymbol(PNG, Base64)" oder "VIGONAVI-NAV-", wenn Maps nicht navigiert.
+     */
+    private fun navInfo(): String {
+        try {
+            val b = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "notification") as android.os.IBinder
+            val inm = Class.forName("android.app.INotificationManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, b)
+            val m = inm.javaClass.methods.first { it.name == "getActiveNotificationsWithAttribution" }
+            @Suppress("UNCHECKED_CAST")
+            val arr = m.invoke(inm, "com.android.shell", null) as Array<android.service.notification.StatusBarNotification>
+            val sbn = arr.filter { it.packageName == "com.google.android.apps.maps" && (it.notification.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0 }
+                .firstOrNull { !it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).isNullOrBlank() }
+                ?: return "VIGONAVI-NAV-"
+            val ex = sbn.notification.extras
+            fun t(k: String) = (ex.getCharSequence(k)?.toString() ?: "").replace('\t', ' ').replace('\n', ' ').trim()
+            val title = t(android.app.Notification.EXTRA_TITLE)
+            val text = t(android.app.Notification.EXTRA_TEXT).ifEmpty { t(android.app.Notification.EXTRA_BIG_TEXT) }
+            val sub = t(android.app.Notification.EXTRA_SUB_TEXT)
+            if (navWay != "api") { navWay = "api"; log("Navi-Hinweis: Maps-Benachrichtigung gefunden") }
+            // Abbiege-Pfeil: großes Symbol der Benachrichtigung, als PNG nur bei Änderung neu bauen
+            val icon = sbn.notification.getLargeIcon()
+            val key = "${sbn.key}|$title"
+            if (key != navIconKey) {
+                navIconKey = key
+                navIconB64 = try {
+                    val d = icon?.loadDrawable(ctx ?: throw IllegalStateException()) ?: throw IllegalStateException()
+                    val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+                    d.setBounds(0, 0, 96, 96); d.draw(android.graphics.Canvas(bmp))
+                    val out = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                } catch (_: Exception) { "" }
+            }
+            return "VIGONAVI-NAV\t$title\t$text\t$sub\t$navIconB64"
+        } catch (e: Exception) {
+            if (navWay != "dump") { navWay = "dump"; log("Navi-Hinweis über Systemabfrage (${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName})") }
+        }
+        // Ersatzweg: Textausgabe des Systems lesen
+        val out = sh2("dumpsys notification --noredact 2>/dev/null | grep -A60 \"pkg=com.google.android.apps.maps\" | grep -E \"android\\.(title|text|subText)=\" | head -3")
+        fun f(k: String) = Regex("""android\.$k=\S+ \((.*)\)""").find(out)?.groupValues?.get(1)?.trim() ?: ""
+        val title = f("title")
+        return if (title.isEmpty()) "VIGONAVI-NAV-" else "VIGONAVI-NAV\t$title\t${f("text")}\t${f("subText")}\t"
     }
 
     /** App-Symbol als PNG (128 px), Base64 – leer, wenn es nicht geht. */

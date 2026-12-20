@@ -89,6 +89,10 @@ class MainActivity : Activity() {
         pill(pNight)
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
         pill(pAudio)
+        // Tacho: kleines Symbol
+        top.addView(Pill(this, R.drawable.ic_speed, "") { startActivity(Intent(this, TachoActivity::class.java)) }.apply {
+            tx.visibility = View.GONE; setPadding(dp(16), 0, dp(16), 0)
+        }, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(icon(R.drawable.ic_sun, Sport.RED_SOFT, 18))
         bright = android.widget.SeekBar(this).apply {
