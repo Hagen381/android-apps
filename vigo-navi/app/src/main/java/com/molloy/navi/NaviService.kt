@@ -216,9 +216,25 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         // Die virtuelle Anzeige hat eine eigene Anzeigegruppe und schläft sonst nach der Bildschirmzeit ein (Bild schwarz).
         // Aufwachen-Taste gezielt an DIESE Anzeige: weckt nur sie, das Handy-Display bleibt aus.
         val id = vdId
-        if (id >= 0) sh("input -d $id keyevent KEYCODE_WAKEUP")
+        if (id >= 0 && !displayActivity(id)) sh("input -d $id keyevent KEYCODE_WAKEUP")
         if (!ok) { awakeMode = "taste"; sh("input keyevent KEYCODE_WAKEUP") }
         else if (awakeMode != "leise") { awakeMode = "leise"; log("Handy bleibt wach, Display bleibt aus") }
+    }
+
+    private var dispMode = ""
+    /** Nutzeraktivität nur für die Anzeige [id] (IPowerManager.userActivity(displayId, …), ab Android 13).
+     *  Hält ihre Anzeigegruppe wach, ohne das Handy-Display einzuschalten. */
+    private fun displayActivity(id: Int): Boolean = try {
+        val pm = ctx?.getSystemService(android.os.PowerManager::class.java) ?: throw IllegalStateException("kein Context")
+        val fld = android.os.PowerManager::class.java.getDeclaredField("mService").apply { isAccessible = true }
+        val svc = fld.get(pm)!!
+        svc.javaClass.getMethod("userActivity", Int::class.javaPrimitiveType, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .invoke(svc, id, android.os.SystemClock.uptimeMillis(), 0, 0)
+        if (dispMode != "leise") { dispMode = "leise"; log("Radio-Anzeige $id bleibt wach (ohne Handy-Display)") }
+        true
+    } catch (e: Throwable) {
+        if (dispMode != "taste") { dispMode = "taste"; log("Radio-Anzeige wach halten per Taste (${(e.cause ?: e).javaClass.simpleName}: ${(e.cause ?: e).message})") }
+        false
     }
 
     /** Genauer Akkustand in Prozent (-1 = unbekannt), plus „L“ wenn das Handy lädt. */
