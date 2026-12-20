@@ -38,7 +38,17 @@ class MainActivity : Activity() {
     private lateinit var pBt: Pill
     private lateinit var pNight: Pill
     private lateinit var pAudio: Pill
-    private lateinit var gpsIcon: ImageView
+    private lateinit var stBt: ImageView
+    private lateinit var stWifi: ImageView
+    private lateinit var stGps: ImageView
+    private val ST_OFF = 0xFF8E8E8E.toInt()
+    @Volatile private var lastFix = 0L
+    private val gpsL = object : android.location.LocationListener {
+        override fun onLocationChanged(l: android.location.Location) { lastFix = android.os.SystemClock.elapsedRealtime() }
+        override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
+    }
     private lateinit var bright: android.widget.SeekBar
     private val onAudio: () -> Unit = { val (i, t, a) = AudioSwitch.look(); pAudio.set(i, t, a) }
     private lateinit var phoneName: TextView
@@ -66,15 +76,12 @@ class MainActivity : Activity() {
             setPadding(dp(26), dp(18), dp(26), dp(24))
         }
 
-        // Obere Leiste (ersetzt die System-Statusleiste): Zurück, Zuletzt, WLAN, BT, Apps, Klang, Tag/Nacht, Audio,
-        // rechts GPS und Helligkeitsregler; darunter rechts Handy und Akku
+        // Obere Leiste (ersetzt die System-Statusleiste): links Schalter, rechts Helligkeit, Verbindungen, Zurück
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun pill(p: Pill) = top.addView(p.apply { tx.textSize = 17f; setPadding(dp(14), 0, dp(16), 0) },
             LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
-        pill(Pill(this, R.drawable.ic_back, "") { KeysService.back(this) }.apply { tx.visibility = View.GONE })
-        pill(Pill(this, R.drawable.ic_recent, "Zuletzt") { KeysService.recents(this) })
         pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { openSetting(Settings.ACTION_WIFI_SETTINGS) }
-        pBt = Pill(this, R.drawable.ic_bt, "BT") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
         pill(pWifi); pill(pBt)
         pill(Pill(this, R.drawable.ic_apps, "Apps") { startActivity(Intent(this, AppsActivity::class.java)) })
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
@@ -83,8 +90,6 @@ class MainActivity : Activity() {
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
         pill(pAudio)
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        gpsIcon = icon(R.drawable.ic_gps, Sport.OFF, 24)
-        top.addView(gpsIcon, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(14) })
         top.addView(icon(R.drawable.ic_sun, Sport.RED_SOFT, 18))
         bright = android.widget.SeekBar(this).apply {
             max = 255
@@ -97,9 +102,17 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: android.widget.SeekBar) {}
             })
         }
-        top.addView(bright, LinearLayout.LayoutParams(dp(150), dp(40)))
+        top.addView(bright, LinearLayout.LayoutParams(dp(140), dp(40)).apply { rightMargin = dp(10) })
+        // Verbindungen: rot = verbunden, grau = nicht verbunden
+        stBt = icon(R.drawable.ic_bt, ST_OFF, 24); stWifi = icon(R.drawable.ic_wifi, ST_OFF, 24); stGps = icon(R.drawable.ic_gps, ST_OFF, 24)
+        for (v in listOf(stBt, stWifi, stGps)) top.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
+        // Zurück-Pfeil im eigenen Stil
+        top.addView(Pill(this, R.drawable.ic_back, "") { KeysService.back(this) }.apply {
+            tx.visibility = View.GONE; setPadding(dp(16), 0, dp(16), 0)
+        }, LinearLayout.LayoutParams(-2, dp(46)))
         root.addView(top, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
 
+        // Handy und Akku: eine Zeile tiefer rechts
         val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 22)
         info.addView(phoneIcon)
@@ -107,7 +120,7 @@ class MainActivity : Activity() {
         info.addView(phoneName)
         batText = sportLabel("", 19f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
         info.addView(batText)
-        root.addView(info, FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP or Gravity.END).apply { topMargin = dp(58) })
+        root.addView(info, FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP or Gravity.END).apply { topMargin = dp(66) })
 
         // Links oben: Uhr und Datum
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -140,7 +153,7 @@ class MainActivity : Activity() {
             sportTile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
             sportTile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
             sportTile(R.drawable.ic_cast, "Mirror") { startActivity(Intent(this, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true)) },
-            sportTile(R.drawable.ic_light, "Underglow") { startActivity(Intent(this, LightActivity::class.java)) })
+            sportTile(R.drawable.ic_light, "Glow") { startActivity(Intent(this, LightActivity::class.java)) })
         tiles.forEachIndexed { i, t ->
             bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(20) })
         }
@@ -156,12 +169,16 @@ class MainActivity : Activity() {
         card.refresh(); refreshStatus()
         AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
         PhoneInfo.autoConnect(this)
+        try { (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 5000L, 0f, gpsL) }
+        catch (_: SecurityException) { try { requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 7) } catch (_: Exception) { } }
+        catch (_: Exception) { }
         h.post(tick)
         preloadMaps()
     }
 
     override fun onPause() {
         super.onPause()
+        try { (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(gpsL) } catch (_: Exception) { }
         MediaHub.unlisten(onMedia)
         PhoneInfo.listener = null
         h.removeCallbacks(tick)
@@ -238,20 +255,22 @@ class MainActivity : Activity() {
         val gpsOn = try {
             (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
         } catch (_: Exception) { false }
-        gpsIcon.setColorFilter(if (gpsOn) Sport.RED else Sport.OFF)
         val wifiOn = try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             wm.isWifiEnabled && (wm.connectionInfo?.networkId ?: -1) != -1
         } catch (_: Exception) { false }
         pWifi.set(R.drawable.ic_wifi, "WLAN", wifiOn)
         val btOn = try { BluetoothAdapter.getDefaultAdapter()?.isEnabled == true } catch (_: Exception) { false }
-        pBt.set(R.drawable.ic_bt, "BT", btOn)
+        pBt.set(R.drawable.ic_bt, "Bluetooth", btOn)
         if (isNight()) pNight.set(R.drawable.ic_moon, "Nacht", true) else pNight.set(R.drawable.ic_sun, "Tag", true)
 
         val name = PhoneInfo.name() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
         phoneName.text = name ?: "Kein Handy"
         phoneName.setTextColor(if (name != null) Sport.PALE else Sport.OFF)
         phoneIcon.setColorFilter(if (name != null) Sport.PALE else Sport.OFF)
+        stBt.setColorFilter(if (name != null) Sport.RED else ST_OFF)
+        stWifi.setColorFilter(if (wifiOn) Sport.RED else ST_OFF)
+        stGps.setColorFilter(if (gpsOn && android.os.SystemClock.elapsedRealtime() - lastFix < 20_000) Sport.RED else ST_OFF)
         val bat = if (name != null) PhoneInfo.battery() else -1
         if (bat >= 0) {
             batText.visibility = View.VISIBLE
