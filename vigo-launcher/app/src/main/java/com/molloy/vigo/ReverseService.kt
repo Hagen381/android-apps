@@ -126,6 +126,7 @@ class ReverseService : Service() {
         val st = prop("runtime.backcarapp.status")
         // Kamera-Status ist zuverlässig (1 bei R, 0 sonst). Vordergrund nur, wenn es den Wert nicht gibt.
         val reverse = if (st.isNotEmpty()) st != "0" else topPkg == PKG_BACKCAR
+        if (reverse != reverseActive) rangier(reverse)
         reverseActive = reverse
         status = "Kamera-Status=$st · Vordergrund=$topPkg · Rückwärts=${if (reverse) "ja" else "nein"}"
         val want = when {
@@ -135,6 +136,13 @@ class ReverseService : Service() {
             else -> Mode.NONE
         }
         if (want != mode) apply(want)
+    }
+
+    /** Rangierlicht: bei R Unterboden weiß, danach zurück zur vorigen Einstellung (Vigo Licht 1.9+). */
+    private fun rangier(on: Boolean, tries: Int = 4) {
+        LightLink.send(this, if (on) "rangier an" else "rangier aus") { r ->
+            if (r == null && tries > 1 && reverseActive == on) h.postDelayed({ rangier(on, tries - 1) }, 700)
+        }
     }
 
     private fun apply(m: Mode) {

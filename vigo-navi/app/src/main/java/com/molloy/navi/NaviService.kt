@@ -695,12 +695,39 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (c && !radioBtWasConnected) {
                     log("Auto-Bluetooth verbunden (${d!!.name}) – schalte Hotspot und Ortung ein")
                     startHotspot()
-                    if (sh2("cmd location is-location-enabled").trim() != "true") sh2("cmd location set-location-enabled true")
+                    if (sh2("cmd location is-location-enabled").trim() != "true") { sh2("cmd location set-location-enabled true"); locByUs = true }
                 }
+                if (c) btLostAt = 0L
+                else if (radioBtWasConnected) { btLostAt = android.os.SystemClock.elapsedRealtime(); log("Auto-Bluetooth getrennt – in 1 Minute Hotspot und Ortung aus, falls es nicht zurückkommt") }
+                if (!c && btLostAt != 0L && android.os.SystemClock.elapsedRealtime() - btLostAt > 60_000) { btLostAt = 0L; radioOff() }
                 radioBtWasConnected = c
             } catch (e: Throwable) { log("BT-Wache: ${(e.cause ?: e).message}") }
             Thread.sleep(5000)
         }
+    }
+
+    @Volatile private var btLostAt = 0L
+    @Volatile private var locByUs = false
+    @Volatile private var hotspotByUs = false
+
+    /** Radio seit 1 Minute aus: nur das abschalten, was die Brücke selbst eingeschaltet hat. */
+    private fun radioOff() {
+        if (hotspotByUs) { hotspotByUs = false; try { tethering().javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tethering(), 0); log("Radio aus – Hotspot ausgeschaltet") } catch (e: Throwable) { log("Hotspot nicht abschaltbar: ${(e.cause ?: e).message}") } }
+        if (locByUs) { locByUs = false; sh2("cmd location set-location-enabled false"); log("Radio aus – Ortung ausgeschaltet") }
+    }
+
+    private fun tethering(): Any {
+        val wrap = object : android.content.ContextWrapper(ctx) {
+            override fun getOpPackageName() = "com.android.shell"
+            override fun getPackageName() = "com.android.shell"
+            override fun getAttributionTag(): String? = null
+        }
+        val sup = java.util.function.Supplier<android.os.IBinder> {
+            Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "tethering") as android.os.IBinder
+        }
+        return Class.forName("android.net.TetheringManager")
+            .getDeclaredConstructor(android.content.Context::class.java, java.util.function.Supplier::class.java)
+            .apply { isAccessible = true }.newInstance(wrap, sup)
     }
 
     /** WLAN-Hotspot mit den gespeicherten Hotspot-Einstellungen des Handys starten (wie der Schalter im Schnellmenü). */
@@ -725,7 +752,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val cbCls = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
             val cb = java.lang.reflect.Proxy.newProxyInstance(cbCls.classLoader, arrayOf(cbCls)) { _, m, a ->
                 when (m.name) {
-                    "onTetheringStarted" -> log("Hotspot eingeschaltet")
+                    "onTetheringStarted" -> { hotspotByUs = true; log("Hotspot eingeschaltet") }
                     "onTetheringFailed" -> log(if (a?.getOrNull(0) == 18) "Hotspot läuft schon" else "Hotspot-Fehler ${a?.getOrNull(0)}")
                 }
                 null
@@ -757,6 +784,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             if (!hotspot) return@thread
             if (sh2("cmd location is-location-enabled").trim() == "true") return@thread
             sh2("cmd location set-location-enabled true")
+            locByUs = true
             log("Radio über Hotspot ($dev) – Ortung eingeschaltet: ${sh2("cmd location is-location-enabled").trim()}")
         }
     }
