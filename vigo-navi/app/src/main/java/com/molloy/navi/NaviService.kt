@@ -245,6 +245,19 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         false
     }
 
+    private var mainlineInit = false
+    /** Bluetooth-Adapter. Im Brücken-Prozess (app_process) fehlt die Mainline-Initialisierung, die Android
+     *  sonst beim App-Start macht – ohne sie liefert Bluetooth null. Deshalb einmal nachholen. */
+    @Synchronized private fun btAdapter(): android.bluetooth.BluetoothAdapter? {
+        if (!mainlineInit) {
+            mainlineInit = true
+            try { Class.forName("android.app.ActivityThread").getDeclaredMethod("initializeMainlineModules").apply { isAccessible = true }.invoke(null) }
+            catch (e: Throwable) { log("Bluetooth-Init: ${(e.cause ?: e).message}") }
+        }
+        return try { android.bluetooth.BluetoothManager::class.java.getDeclaredConstructor(android.content.Context::class.java).newInstance(ctx).adapter } catch (_: Throwable) { null }
+            ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+    }
+
     /** Fehlersuche: was steht der Brücke für Bluetooth und Audio zur Verfügung? */
     private fun audioDiag(): String {
         val sb = StringBuilder()
@@ -253,6 +266,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         t("svc") { ctx?.getSystemService("bluetooth") }
         t("def") { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
         t("bm") { android.bluetooth.BluetoothManager::class.java.getDeclaredConstructor(android.content.Context::class.java).newInstance(ctx).adapter }
+        t("ad") { btAdapter() }
+        t("geraete") { btAdapter()?.bondedDevices?.joinToString { (it.name ?: "?") + "(" + (try { it.javaClass.getMethod("isConnected").invoke(it) } catch (e: Throwable) { "!" + (e.cause ?: e).javaClass.simpleName }) + ")" } }
+        t("aktiv") { btAdapter()?.let { a -> a.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(a, 2) } }
         t("sm") { Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "bluetooth_manager") }
         t("looper") { android.os.Looper.getMainLooper() }
         t("cmd") { sh2("cmd bluetooth_manager help 2>&1 | head -40").replace("\n", " | ") }
@@ -269,7 +285,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         if (mode == "diag") return audioDiag()
         return try {
             val c = ctx ?: return "AUDIO FEHLER kein Context"
-            val ad = (c.getSystemService(android.bluetooth.BluetoothManager::class.java))?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter() ?: return "AUDIO FEHLER kein Bluetooth"
+            val ad = btAdapter() ?: return "AUDIO FEHLER kein Bluetooth"
             fun connected(d: android.bluetooth.BluetoothDevice) = try { d.javaClass.getMethod("isConnected").invoke(d) as Boolean } catch (_: Throwable) { false }
             val con = ad.bondedDevices.filter { connected(it) }
             fun isRadio(d: android.bluetooth.BluetoothDevice) = radioName.isNotEmpty() && (d.name ?: "").equals(radioName, true)
