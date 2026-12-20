@@ -256,7 +256,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             if (hit != null) res.append(hit.first).append('\t').append(hit.second).append('\t').append(icon(hit.second)).append('\n')
         }
         log("Mirror-Apps: " + res.lines().filter { it.isNotBlank() }.joinToString(", ") { it.substringBefore('\t') })
-        appsCache = res.toString(); appsTime = System.currentTimeMillis()
+        // Leere Liste nicht merken (z. B. wenn der Abruf gestört wurde), beim nächsten Mal neu versuchen
+        if (res.isNotEmpty()) { appsCache = res.toString(); appsTime = System.currentTimeMillis() }
         return res.toString()
     }
 
@@ -289,7 +290,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     private fun sessionInner(radioVideo: Socket) {
         // Alten Server beenden, dann neu starten
-        try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f com.genymobile.scrcpy.Server")).waitFor() } catch (_: Exception) { }
+        try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f tunnel_forward=true")).waitFor() } catch (_: Exception) { }
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1280x720/160 vd_system_decorations=false keep_active=true" +
