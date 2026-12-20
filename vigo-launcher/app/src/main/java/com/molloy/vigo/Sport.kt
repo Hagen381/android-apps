@@ -43,6 +43,8 @@ fun Context.sportLabel(s: String, sizeSp: Float, color: Int, tf: Typeface): Text
  * [horizontal] = Verlauf von links nach rechts (Musikkarte), sonst von oben nach unten (Kacheln).
  */
 class ChamferBg(private val ctx: Context, private val cutDp: Float, private val horizontal: Boolean) : Drawable() {
+    /** Ausgewählt: kräftig rot gefüllt, weißer Rand. */
+    var active = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -60,10 +62,11 @@ class ChamferBg(private val ctx: Context, private val cutDp: Float, private val 
             LinearGradient(l, 0f, r, 0f, intArrayOf(0x38FF2819, 0xA60A0202.toInt(), 0xA60A0202.toInt()),
                 floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
         else LinearGradient(0f, t, 0f, btm, 0x40FF2819, 0xB30A0202.toInt(), Shader.TileMode.CLAMP)
+        if (active) fill.shader = LinearGradient(0f, t, 0f, btm, 0xF0FF2A14.toInt(), 0xC0801008.toInt(), Shader.TileMode.CLAMP)
         c.drawPath(path, fill)
         glow.color = 0x40FF2814; glow.strokeWidth = 6 * d
         c.drawPath(path, glow)
-        line.color = 0xCCFF3A24.toInt(); line.strokeWidth = 1.5f * d
+        line.color = if (active) 0xFFFFFFFF.toInt() else 0xCCFF3A24.toInt(); line.strokeWidth = (if (active) 2.5f else 1.5f) * d
         c.drawPath(path, line)
     }
     override fun setAlpha(alpha: Int) {}

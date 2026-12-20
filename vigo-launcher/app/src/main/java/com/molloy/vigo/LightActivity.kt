@@ -237,7 +237,9 @@ class LightActivity : Activity() {
 /** Markiert die aktuelle Auswahl: Rahmen und rötliche Füllung über dem Knopf. */
 private fun View.mark(sel: Boolean) {
     // Ausgewählt: Knopf rot gefüllt (Farbfilter über dem Kanten-Hintergrund)
-    background?.colorFilter = if (sel) android.graphics.PorterDuffColorFilter(0xB0FF2A1A.toInt(), android.graphics.PorterDuff.Mode.SRC_ATOP) else null
+    val bg = background
+    val ch = bg as? ChamferBg ?: (bg as? android.graphics.drawable.LayerDrawable)?.let { l -> (0 until l.numberOfLayers).map { l.getDrawable(it) }.filterIsInstance<ChamferBg>().firstOrNull() }
+    ch?.active = sel; bg?.invalidateSelf()
     invalidate()
 }
 
