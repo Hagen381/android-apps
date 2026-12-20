@@ -36,7 +36,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(24), px(20), px(20))
         }
-        col.addView(TextView(this).apply { text = "Vigo Navi"; textSize = 26f; setTextColor(Color.WHITE) })
+        col.addView(TextView(this).apply { text = "Vigo-Connector"; textSize = 26f; setTextColor(Color.WHITE) })
         state = TextView(this).apply { textSize = 17f; setTextColor(0xFFFFD7D0.toInt()); setPadding(0, px(12), 0, px(12)) }
         col.addView(state)
         fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { f() } },

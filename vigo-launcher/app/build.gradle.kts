@@ -11,8 +11,8 @@ android {
         applicationId = "com.molloy.vigo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.39"
+        versionCode = 41
+        versionName = "1.40"
     }
 
     // Fester Schlüssel aus dem GitHub-Secret SIGNING_KEYSTORE_B64 (der Workflow legt ihn als Datei ab).

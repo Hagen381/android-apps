@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="Vigo Navi"
+        android:label="Vigo-Connector"
         android:icon="@drawable/ic_navi"
         android:theme="@android:style/Theme.DeviceDefault">
 

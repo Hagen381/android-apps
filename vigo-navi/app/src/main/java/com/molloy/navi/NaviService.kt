@@ -48,7 +48,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val UPDATABLE = setOf(OWN_PKG, LICHT_PKG)
 
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
-        val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber")
+        val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber", "duckduckgo")
         const val JAR = "/data/local/tmp/vigo-scrcpy.jar"
         const val LOGF = "/data/local/tmp/vigo-navi.log"
         const val CRASH = "/data/local/tmp/vigo-navi-crash.log"
@@ -473,7 +473,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 open += c
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
-                pipe(c.getInputStream(), lc.outputStream)
+                linkWatch()
+                pipe(c.getInputStream(), lc.outputStream) { lastTouch = android.os.SystemClock.elapsedRealtime() }
                 cut()
             } catch (e: Exception) { log("Steuerung: ${e.message}") }
         }
@@ -481,6 +482,46 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         pipeVideo(lv.inputStream, radioVideo.getOutputStream())
     }
 
+
+    @Volatile private var lastTouch = 0L
+    @Volatile private var moveHelpLogged = false
+
+    /** Oberste Aufgabe je Anzeige: Anzeige-Nr. → (Aufgaben-Nr., Paket). */
+    private fun topTasks(): Map<Int, Pair<Int, String>> {
+        val res = HashMap<Int, Pair<Int, String>>()
+        var disp = -1
+        val dRe = Regex("""^\s*Display #(\d+)""")
+        val tRe = Regex("""\* Task\{\S+ #(\d+) .*?A=\d+:(\S+)""")
+        for (line in sh2("dumpsys activity activities 2>/dev/null | grep -E \"Display #|\\* Task\\{\"").lines()) {
+            dRe.find(line)?.let { disp = it.groupValues[1].toInt(); return@let }
+            if (disp >= 0 && !res.containsKey(disp)) tRe.find(line)?.let { res[disp] = it.groupValues[1].toInt() to it.groupValues[2] }
+        }
+        return res
+    }
+
+    /**
+     * Links aus Mirror-Apps: Öffnet ein Tipp auf dem Radio eine App auf dem Handy-Display
+     * (Browser, Maps …), wird sie auf die Radio-Anzeige verschoben. Nur kurz nach einem Tipp am Radio,
+     * damit normale Bedienung am Handy unberührt bleibt.
+     */
+    private fun linkWatch() = thread(name = "linkwache") {
+        if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
+        var prev = topTasks()[0]
+        val skip = listOf("com.sec.android.app.launcher", "com.android.systemui", "com.molloy.")
+        while (running && vdId >= 0 && open.isNotEmpty()) {
+            Thread.sleep(700)
+            val vd = vdId
+            if (android.os.SystemClock.elapsedRealtime() - lastTouch > 6000) { prev = null; continue }
+            if (prev == null) { prev = topTasks()[0]; continue }
+            val now = topTasks()[0] ?: continue
+            if (now.first != prev.first && skip.none { now.second.startsWith(it) } && vd >= 0) {
+                val r = sh2("am display move-stack ${now.first} $vd 2>&1").trim()
+                log("Link geöffnet: ${now.second} → Radio-Anzeige" + if (r.isNotEmpty()) " ($r)" else "")
+                lastTouch = 0
+            }
+            prev = now
+        }
+    }
 
     /** App-Symbol als PNG (128 px), Base64 – leer, wenn es nicht geht. */
     private fun icon(pkg: String): String = try {
@@ -620,13 +661,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         p.inputStream.bufferedReader().readText().also { p.waitFor() }
     } catch (_: Exception) { "" }
 
-    private fun pipe(i: InputStream, o: OutputStream) {
+    private fun pipe(i: InputStream, o: OutputStream, onData: (() -> Unit)? = null) {
         val buf = ByteArray(64 * 1024)
         try {
             while (true) {
                 val n = i.read(buf)
                 if (n < 0) break
-                o.write(buf, 0, n); o.flush()
+                o.write(buf, 0, n); o.flush(); onData?.invoke()
             }
         } catch (_: Exception) { }
     }

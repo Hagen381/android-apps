@@ -150,7 +150,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun runSession() {
-        say("Suche Handy …\n(Vigo Navi auf dem Handy: Brücke starten)")
+        say("Suche Handy …\n(Vigo-Connector auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
         phoneAddr = phone
         say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
@@ -222,10 +222,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private fun buildPicker() {
         pickerGrid.removeAllViews()
         if (apps.isEmpty()) {
-            pickerGrid.addView(sportLabel("Keine Apps gefunden.\nVigo Navi auf dem Handy aktualisieren?", 20f, Sport.PALE, exo(true)).apply { gravity = Gravity.CENTER })
+            pickerGrid.addView(sportLabel("Keine Apps gefunden.\nVigo-Connector auf dem Handy aktualisieren?", 20f, Sport.PALE, exo(true)).apply { gravity = Gravity.CENTER })
             return
         }
-        apps.chunked(4).forEach { row ->
+        apps.chunked(if (apps.size > 8) 5 else 4).forEach { row ->
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             row.forEach { (name, pkg, bmp) ->
                 r.addView(appTile(name, bmp) { sendStartApp(pkg); showPicker(false) },
@@ -249,7 +249,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         })
     }
 
-    private fun showPicker(on: Boolean) { picker.visibility = if (on) View.VISIBLE else View.GONE }
+    private fun showPicker(on: Boolean) { if (!on) lastData = android.os.SystemClock.elapsedRealtime(); picker.visibility = if (on) View.VISIBLE else View.GONE }
 
     private fun configure(w: Int, h: Int) {
         codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
@@ -360,6 +360,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     private fun sendStartApp(pkg: String) = send { o ->
         currentPkg = pkg
+        lastData = android.os.SystemClock.elapsedRealtime()  // App-Start: Wächter bekommt neue Schonfrist
         val b = pkg.toByteArray()
         o.writeByte(16); o.writeByte(b.size); o.write(b)
     }

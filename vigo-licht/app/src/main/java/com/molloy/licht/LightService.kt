@@ -42,6 +42,9 @@ class LightService : Service() {
         const val IDLE_MS = 3 * 60_000L
         @Volatile var status = "aus"
         @Volatile var lastCmd = ""
+        // Zuletzt gesetzter Zustand. Die Steuergeräte melden nichts zurück, deshalb merkt sich die App selbst, was eingestellt ist.
+        @Volatile var stOn = 1; @Volatile var stColor = 0xFF0000; @Volatile var stBright = 100; @Volatile var stMode = -1; @Volatile var stSpeed = 50
+        fun stateText() = "$stOn,${"%06X".format(stColor)},$stBright,$stMode,$stSpeed"
         val devices = ConcurrentHashMap<String, Lamp>()
         private val NAMES = listOf("BLEDDM", "ELK-", "BLEDOM", "MELK", "LEDBLE", "ELK_")
         fun isLamp(name: String?) = name != null && NAMES.any { name.uppercase().startsWith(it) }
@@ -72,6 +75,9 @@ class LightService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        getSharedPreferences("licht", MODE_PRIVATE).getString("state", null)?.split(",")?.let { s ->
+            try { stOn = s[0].toInt(); stColor = s[1].toInt(16); stBright = s[2].toInt(); stMode = s[3].toInt(); stSpeed = s[4].toInt() } catch (_: Exception) { }
+        }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("licht", "Vigo Licht", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -268,8 +274,17 @@ class LightService : Service() {
             // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
             if (p[0].lowercase() == "on" || p[0].lowercase() == "off") queue.offer(data.copyOf().also { it[1] = 0x04 })
             lastCmd = line.trim()
+            when (p[0].lowercase()) {
+                "on" -> stOn = 1
+                "off" -> stOn = 0
+                "color" -> { stColor = (n(1) shl 16) or (n(2) shl 8) or n(3); stMode = -1; stOn = 1 }
+                "bright" -> stBright = n(1).coerceIn(0, 100)
+                "mode" -> { stMode = n(1).coerceIn(0, 28); stOn = 1 }
+                "speed" -> stSpeed = n(1).coerceIn(0, 100)
+            }
+            getSharedPreferences("licht", MODE_PRIVATE).edit().putString("state", stateText()).apply()
         }
-        return "OK $status"
+        return "OK $status|${stateText()}"
     }
 
     private fun udpLoop() {
@@ -284,7 +299,7 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status"; "ping" -> "OK ping"; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "ping" -> "OK ping"; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }

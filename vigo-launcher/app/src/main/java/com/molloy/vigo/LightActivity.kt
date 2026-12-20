@@ -92,6 +92,13 @@ class LightActivity : Activity() {
     }
 
     private lateinit var status: TextView
+    private lateinit var btnOn: View
+    private lateinit var btnOff: View
+    private lateinit var brBar: SeekBar
+    private lateinit var spBar: SeekBar
+    private val colorViews = mutableListOf<Pair<Int, View>>()
+    private val fxViews = mutableListOf<View>()
+    private var touching = false
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,15 +113,19 @@ class LightActivity : Activity() {
 
         // An / Aus
         val pw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        pw.addView(sportButton("AN", 30f) { cmd("on") }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
-        pw.addView(sportButton("AUS", 30f) { cmd("off") }, LinearLayout.LayoutParams(0, -1, 1f))
+        btnOn = sportButton("AN", 30f) { cmd("on") }
+        btnOff = sportButton("AUS", 30f) { cmd("off") }
+        pw.addView(btnOn, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(20) })
+        pw.addView(btnOff, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(pw, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(16) })
 
         // Farben
         val colors = listOf(0xFF0000, 0xFF5000, 0xFFB000, 0x00FF00, 0x00FFFF, 0x0000FF, 0x7000FF, 0xFF00C0, 0xFFFFFF)
         val cr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         for (c in colors) {
-            cr.addView(View(this).apply {
+            val cv = View(this)
+            colorViews += c to cv
+            cr.addView(cv.apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF000000.toInt() or c); setStroke(dp(2), 0x40FFFFFF) }
                 isClickable = true
                 setOnClickListener { lastColor = c; cmd("color ${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}") }
@@ -125,14 +136,15 @@ class LightActivity : Activity() {
         // Helligkeit
         val br = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         br.addView(sportLabel("Helligkeit", 22f, Sport.PALE, exo(true)), LinearLayout.LayoutParams(dp(170), -2))
-        br.addView(SeekBar(this).apply {
+        brBar = SeekBar(this)
+        br.addView(brBar.apply {
             max = 100; progress = 100; sporty()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) { h.removeCallbacksAndMessages("br"); h.postAtTime({ cmd("bright $p", false) }, "br", android.os.SystemClock.uptimeMillis() + 150) }
                 }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) { cmd("bright ${s.progress}") }
+                override fun onStartTrackingTouch(s: SeekBar) { touching = true }
+                override fun onStopTrackingTouch(s: SeekBar) { touching = false; cmd("bright ${s.progress}") }
             })
         }, LinearLayout.LayoutParams(0, dp(60), 1f))
         root.addView(br, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -145,7 +157,9 @@ class LightActivity : Activity() {
             "Farbwechsel" to { 8 }, "Fließend" to { 10 },
             "Pulsieren" to { 11 + basic(lastColor) }, "Blitzen" to { 22 + basic(lastColor) }, "Blitzen bunt" to { 21 })
         effects.forEachIndexed { i, (name, m) ->
-            fx.addView(sportButton(name.uppercase(), 16f) { cmd("mode ${m()}") }, LinearLayout.LayoutParams(0, -1, 1f).apply {
+            val b = sportButton(name.uppercase(), 16f) { cmd("mode ${m()}") }
+            fxViews += b
+            fx.addView(b, LinearLayout.LayoutParams(0, -1, 1f).apply {
                 if (i < effects.size - 1) rightMargin = dp(16)
             })
         }
@@ -154,14 +168,15 @@ class LightActivity : Activity() {
         // Geschwindigkeit der Effekte
         val sp = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         sp.addView(sportLabel("Tempo", 22f, Sport.PALE, exo(true)), LinearLayout.LayoutParams(dp(170), -2))
-        sp.addView(SeekBar(this).apply {
+        spBar = SeekBar(this)
+        sp.addView(spBar.apply {
             max = 100; progress = 50; sporty()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) { h.removeCallbacksAndMessages("sp"); h.postAtTime({ cmd("speed $p", false) }, "sp", android.os.SystemClock.uptimeMillis() + 150) }
                 }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) { cmd("speed ${s.progress}") }
+                override fun onStartTrackingTouch(s: SeekBar) { touching = true }
+                override fun onStopTrackingTouch(s: SeekBar) { touching = false; cmd("speed ${s.progress}") }
             })
         }, LinearLayout.LayoutParams(0, dp(60), 1f))
         root.addView(sp, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -186,7 +201,7 @@ class LightActivity : Activity() {
         woke = true
         status.text = "starte Vigo Licht auf dem Handy …"; status.setTextColor(Sport.PALE)
         LightLink.wake(this) { r ->
-            if (r == null) { status.text = "Handy nicht erreichbar (Vigo Navi an?)"; status.setTextColor(0xFFFF5A4A.toInt()) }
+            if (r == null) { status.text = "Handy nicht erreichbar (Vigo-Connector an?)"; status.setTextColor(0xFFFF5A4A.toInt()) }
             else if (!r.startsWith("VIGOLICHT OK")) { status.text = "Start fehlgeschlagen"; status.setTextColor(0xFFFF5A4A.toInt()) }
             else status.text = "Vigo Licht gestartet, verbinde LEDs …"
         }
@@ -204,13 +219,44 @@ class LightActivity : Activity() {
     private fun cmd(c: String, showStatus: Boolean = true) =
         LightLink.send(this, c) { if (showStatus) showReply(it) }
 
-    private fun showReply(r: String?) {
+    private fun showReply(raw: String?) {
+        val r = raw?.substringBefore("|")
+        raw?.substringAfter("|", "")?.takeIf { it.isNotEmpty() }?.let { applyState(it) }
         status.text = r ?: "Handy nicht erreichbar"
         status.setTextColor(if (r == null) 0xFFFF5A4A.toInt() else Sport.GREEN)
     }
+
+    private fun applyState(s: String) { s.split(",").getOrNull(1)?.toIntOrNull(16)?.let { lastColor = it }; applyStateImpl(s, btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching) }
 
     private fun bigButton(t: String, bg: Int, size: Float = 32f, f: () -> Unit) = TextView(this).apply {
         text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Col.WHITE)
         background = pressable(bg, 22); isClickable = true; setOnClickListener { f() }
     }
+}
+
+/** Markiert die aktuelle Auswahl: Rahmen und rötliche Füllung über dem Knopf. */
+private fun View.mark(sel: Boolean) {
+    foreground = if (!sel) null else GradientDrawable().apply {
+        cornerRadius = 10f * resources.displayMetrics.density
+        setColor(0x55FF2A1A); setStroke((3 * resources.displayMetrics.density).toInt(), 0xFFFFFFFF.toInt())
+    }
+}
+
+/** Zustand vom Handy: an,FARBE,helligkeit,effekt,tempo – zeigt ihn auf der Seite an. */
+private fun LightActivity.applyStateImpl(s: String, on: View, off: View, colors: List<Pair<Int, View>>, fx: List<View>, br: SeekBar, sp: SeekBar, touching: Boolean) {
+    val p = s.trim().split(",")
+    if (p.size < 5) return
+    val isOn = p[0] == "1"
+    val col = p[1].toIntOrNull(16) ?: return
+    val mode = p[3].toIntOrNull() ?: -1
+    on.mark(isOn); off.mark(!isOn)
+    val d = resources.displayMetrics.density
+    for ((c, v) in colors) {
+        val sel = isOn && mode < 0 && c == col
+        (v.background as? GradientDrawable)?.setStroke(((if (sel) 6 else 2) * d).toInt(), if (sel) 0xFFFFFFFF.toInt() else 0x40FFFFFF)
+        v.scaleX = if (sel) 1.12f else 1f; v.scaleY = v.scaleX
+    }
+    val fi = when (mode) { 8 -> 0; 10 -> 1; in 11..17 -> 2; in 22..28 -> 3; 21 -> 4; else -> -1 }
+    fx.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
+    if (!touching) { p[2].toIntOrNull()?.let { br.progress = it }; p[4].toIntOrNull()?.let { sp.progress = it } }
 }

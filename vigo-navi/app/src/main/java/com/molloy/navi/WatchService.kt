@@ -31,7 +31,7 @@ class WatchService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "wache")
             .setSmallIcon(R.drawable.ic_navi)
-            .setContentTitle("Vigo Navi bereit")
+            .setContentTitle("Vigo-Connector bereit")
             .setContentText("Brücke zum Autoradio wird bewacht")
             .setContentIntent(open).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
