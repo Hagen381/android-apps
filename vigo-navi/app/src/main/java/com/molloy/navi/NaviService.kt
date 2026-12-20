@@ -129,7 +129,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
                 radioSeen(p.address)
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot() }; continue }
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -iE -A2 \"softap|tether\" | head -40; echo ===; cmd tethering help 2>&1 | head -20; echo ===; cmd connectivity help 2>&1 | grep -iE \"tether\" | head; echo ===; dumpsys tethering 2>&1 | grep -iE \"permission|entitle|tether\" | head -15").replace("\n", " | ").take(3000)) }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
                     val b = r.toByteArray()
