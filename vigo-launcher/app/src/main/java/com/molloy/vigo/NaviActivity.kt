@@ -45,7 +45,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var ctrlSock: Socket? = null
     @Volatile private var vw = 1280
     @Volatile private var vh = 720
-    private var codec: MediaCodec? = null
+    @Volatile private var codec: MediaCodec? = null
     private var holderReady = false
     private var worker: Thread? = null
 
@@ -224,9 +224,20 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
         val c = MediaCodec.createDecoderByType("video/avc")
         val f = MediaFormat.createVideoFormat("video/avc", w, h)
+        if (android.os.Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0)  // Echtzeit
         c.configure(f, surface.holder.surface, null, 0)
         c.start()
         codec = c
+        // Fertige Bilder sofort anzeigen (eigener Faden), nicht erst wenn das nächste Bild ankommt
+        thread(name = "anzeige") {
+            val info = MediaCodec.BufferInfo()
+            while (codec === c) {
+                try {
+                    val o = c.dequeueOutputBuffer(info, 20_000)
+                    if (o >= 0) c.releaseOutputBuffer(o, true)
+                } catch (_: Exception) { break }
+            }
+        }
         say(null)
         // Handy-Display automatisch aus: Handy bleibt wach, Bildschirm schwarz (spart Akku)
         main.postDelayed({ sendDisplayPower(false) }, 1500)
@@ -248,11 +259,6 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             val ib: ByteBuffer = c.getInputBuffer(idx) ?: return
             ib.clear(); ib.put(data, 0, size)
             c.queueInputBuffer(idx, 0, size, pts, if (config) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0)
-        }
-        val info = MediaCodec.BufferInfo()
-        while (true) {
-            val o = c.dequeueOutputBuffer(info, 0)
-            if (o >= 0) c.releaseOutputBuffer(o, true) else break
         }
     }
 

@@ -293,6 +293,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun acceptLoop() {
         while (running) {
             val v = try { videoSrv?.accept() ?: break } catch (_: Exception) { break }
+            try { v.tcpNoDelay = true } catch (_: Exception) { }  // Bilder sofort senden, nicht sammeln
             log("Radio verbunden: ${v.inetAddress.hostAddress}")
             endSession()
             try { session(v) } catch (e: Exception) { log("Fehler: ${e.message}") }
@@ -349,6 +350,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 ctrlSrv?.soTimeout = 15000
                 val c = ctrlSrv?.accept() ?: return@thread
+                try { c.tcpNoDelay = true } catch (_: Exception) { }
                 open += c
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
