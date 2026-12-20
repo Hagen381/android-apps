@@ -149,12 +149,12 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         phoneAddr = phone
         say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
         if (mirror) thread { loadApps(phone) }
-        val vs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27183), 4000) }
+        val vs = Socket().apply { tcpNoDelay = true; receiveBufferSize = 64 * 1024; connect(InetSocketAddress(phone, 27183), 4000) }
         video = vs
         val cs = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(phone, 27184), 4000) }
         ctrlSock = cs
         ctrl = DataOutputStream(cs.getOutputStream().buffered())
-        val inp = DataInputStream(vs.getInputStream().buffered(256 * 1024))
+        val inp = DataInputStream(vs.getInputStream().buffered(64 * 1024))
 
         val codecId = inp.readInt()
         if (codecId == 0 || codecId == 1) throw IllegalStateException("Handy verweigert das Bild (Code $codecId)")

@@ -306,6 +306,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         while (running) {
             val v = try { videoSrv?.accept() ?: break } catch (_: Exception) { break }
             try { v.tcpNoDelay = true } catch (_: Exception) { }  // Bilder sofort senden, nicht sammeln
+            try { v.sendBufferSize = 32 * 1024 } catch (_: Exception) { }  // kleiner Puffer: bei schwachem WLAN Bilder auslassen statt stauen
             log("Radio verbunden: ${v.inetAddress.hostAddress}")
             endSession()
             try { session(v) } catch (e: Exception) { log("Fehler: ${e.message}") }
@@ -338,7 +339,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local keep_active=true" +
             " send_device_meta=false send_dummy_byte=false" +
-            " video_bit_rate=3000000 max_fps=20 cleanup=false"
+            " video_bit_rate=1500000 max_fps=20 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         proc = p
         thread(name = "scrcpy-log") {
@@ -351,6 +352,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val lv = connectLocal() ?: throw IllegalStateException("scrcpy-Server antwortet nicht")
         val lc = connectLocal() ?: throw IllegalStateException("scrcpy-Steuerung antwortet nicht")
         open += lv; open += lc
+        try { lv.receiveBufferSize = 32 * 1024 } catch (_: Exception) { }  // auch hier kein großer Stau
         log("scrcpy läuft, sende Bild")
 
         // Trennt das Radio, alles schließen (sonst hängt die Brücke, solange sich das Bild nicht ändert)
