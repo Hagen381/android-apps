@@ -208,6 +208,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     /** Handy wach halten, OHNE das Display wieder einzuschalten: Nutzeraktivität mit
      *  USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS. Klappt das nicht, notfalls wie bisher per Aufwachen-Taste. */
     private fun keepAwake() {
+        // Nur die Radio-Anzeige wach halten. Das Handy selbst bleibt frei: man kann es normal benutzen,
+        // und es geht danach wie gewohnt wieder aus.
+        val vid = vdId
+        if (vid >= 0 && displayActivity(vid)) return
         val ok = try {
             val pm = ctx?.getSystemService(android.os.PowerManager::class.java) ?: throw IllegalStateException("kein Context")
             android.os.PowerManager::class.java.getMethod("userActivity", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
@@ -248,7 +252,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val mode = arg.substringBefore(" ").trim(); val radioName = arg.substringAfter(" ", "").trim()
         return try {
             val c = ctx ?: return "AUDIO FEHLER kein Context"
-            val ad = (c.getSystemService(android.bluetooth.BluetoothManager::class.java)).adapter ?: return "AUDIO FEHLER kein Bluetooth"
+            val ad = (c.getSystemService(android.bluetooth.BluetoothManager::class.java))?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter() ?: return "AUDIO FEHLER kein Bluetooth"
             fun connected(d: android.bluetooth.BluetoothDevice) = try { d.javaClass.getMethod("isConnected").invoke(d) as Boolean } catch (_: Throwable) { false }
             val con = ad.bondedDevices.filter { connected(it) }
             fun isRadio(d: android.bluetooth.BluetoothDevice) = radioName.isNotEmpty() && (d.name ?: "").equals(radioName, true)
