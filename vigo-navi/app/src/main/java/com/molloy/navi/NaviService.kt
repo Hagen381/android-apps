@@ -122,12 +122,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Antwortet auf die Suche des Radios, damit es die Adresse des Handys kennt. */
     private fun findLoop() {
-        val buf = ByteArray(64)
+        val buf = ByteArray(256)
         while (running) {
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI-STOP ")) {
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
+                    val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
+                    val b = r.toByteArray()
+                    try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-STOP ")) {
                     // App beenden – nur Apps aus der Mirror-Liste, nichts anderes
                     val pkg = String(p.data, 0, p.length).removePrefix("VIGONAVI-STOP ").trim()
                     if (pkg.matches(Regex("[A-Za-z0-9_.]+")) && appsCache?.contains("\t$pkg\t") == true) {
@@ -235,6 +239,40 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     } catch (e: Throwable) {
         if (dispMode != "taste") { dispMode = "taste"; log("Radio-Anzeige wach halten per Taste (${(e.cause ?: e).javaClass.simpleName}: ${(e.cause ?: e).message})") }
         false
+    }
+
+    /** Audio-Ausgabe des Handys: „auto“ = Radio, „kopf“ = andere Bluetooth-Kopfhörer, „?“ = nur abfragen.
+     *  Format: "<modus> <Radio-Name>". Antwort: "AUDIO <auto|kopf|?> <0|1 Kopfhörer verbunden> <Kopfhörer-Name>" oder "AUDIO FEHLER …". */
+    @Suppress("MissingPermission")
+    private fun audio(arg: String): String {
+        val mode = arg.substringBefore(" ").trim(); val radioName = arg.substringAfter(" ", "").trim()
+        return try {
+            val c = ctx ?: return "AUDIO FEHLER kein Context"
+            val ad = (c.getSystemService(android.bluetooth.BluetoothManager::class.java)).adapter ?: return "AUDIO FEHLER kein Bluetooth"
+            fun connected(d: android.bluetooth.BluetoothDevice) = try { d.javaClass.getMethod("isConnected").invoke(d) as Boolean } catch (_: Throwable) { false }
+            val con = ad.bondedDevices.filter { connected(it) }
+            fun isRadio(d: android.bluetooth.BluetoothDevice) = radioName.isNotEmpty() && (d.name ?: "").equals(radioName, true)
+            val radio = con.firstOrNull { isRadio(it) }
+            val kopf = con.firstOrNull { !isRadio(it) && it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+            val active = try {
+                (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice
+            } catch (_: Throwable) { null }
+            if (mode == "auto" || mode == "kopf") {
+                val target = if (mode == "auto") radio else kopf
+                if (target == null) return if (mode == "kopf") "AUDIO FEHLER keine Kopfhörer verbunden" else "AUDIO FEHLER Radio nicht per Bluetooth verbunden"
+                try {
+                    ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, target, 0)
+                    log("Audio auf ${target.name} umgeschaltet")
+                } catch (e: Throwable) {
+                    val m = "${(e.cause ?: e).javaClass.simpleName}: ${(e.cause ?: e).message}"
+                    log("Audio umschalten verweigert: $m"); return "AUDIO FEHLER $m".take(300)
+                }
+                Thread.sleep(800)
+            }
+            val now = try { (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice } catch (_: Throwable) { active }
+            val st = when { now == null -> "?"; isRadio(now) -> "auto"; else -> "kopf" }
+            "AUDIO $st ${if (kopf != null) 1 else 0} ${kopf?.name ?: ""}".trim()
+        } catch (e: Throwable) { "AUDIO FEHLER ${(e.cause ?: e).message}".take(300) }
     }
 
     /** Genauer Akkustand in Prozent (-1 = unbekannt), plus „L“ wenn das Handy lädt. */

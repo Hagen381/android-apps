@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     // Lebenszeichen an Vigo Licht, solange das Radio an ist (sonst beendet sich die App nach 3 Min.)
     private val heartbeat = object : Runnable {
-        override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.askBridge(this@MainActivity); h.postDelayed(this, 30_000) }
+        override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.askBridge(this@MainActivity); AudioSwitch.refresh(this@MainActivity); h.postDelayed(this, 30_000) }
     }
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private lateinit var pWifi: Pill
     private lateinit var pBt: Pill
     private lateinit var pNight: Pill
+    private lateinit var pAudio: Pill
+    private val onAudio: () -> Unit = { val (i, t, a) = AudioSwitch.look(); pAudio.set(i, t, a) }
     private lateinit var phoneName: TextView
     private lateinit var phoneIcon: ImageView
     private lateinit var batText: TextView
@@ -72,6 +74,8 @@ class MainActivity : Activity() {
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
         pNight = Pill(this, R.drawable.ic_sun, "Tag") { toggleNight() }
         pill(pNight)
+        pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
+        pill(pAudio)
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 24)
         top.addView(phoneIcon)
@@ -126,6 +130,7 @@ class MainActivity : Activity() {
         MediaHub.listen(onMedia)
         PhoneInfo.listener = { refreshStatus() }
         card.refresh(); refreshStatus()
+        AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
         h.post(tick)
         preloadMaps()
     }
@@ -135,6 +140,7 @@ class MainActivity : Activity() {
         MediaHub.unlisten(onMedia)
         PhoneInfo.listener = null
         h.removeCallbacks(tick)
+        AudioSwitch.listeners -= onAudio
     }
 
     /**

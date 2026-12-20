@@ -23,6 +23,8 @@ class PlayerActivity : Activity() {
     private lateinit var tDur: TextView
     private lateinit var play: ImageView
     private val onMedia: () -> Unit = { refresh() }
+    private lateinit var audioPill: Pill
+    private val onAudio: () -> Unit = { val (i, t, a) = AudioSwitch.look(); audioPill.set(i, t, a) }
     private val tick = object : Runnable {
         override fun run() { refreshProgress(); h.postDelayed(this, 1000) }
     }
@@ -40,7 +42,14 @@ class PlayerActivity : Activity() {
             addView(icon(R.drawable.ic_bt, Sport.RED, 22))
             addView(sportLabel("Bluetooth", 20f, Sport.PALE, exo(true)).apply { setPadding(dp(6), 0, 0, 0) })
         }
-        root.addView(sportHeader("MUSIK", src), LinearLayout.LayoutParams(-1, dp(48)))
+        // Rechts oben: Quelle und Schalter Auto / Kopfhörer
+        audioPill = Pill(this, R.drawable.ic_car, "Auto") { audioPill.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(src)
+            addView(audioPill, LinearLayout.LayoutParams(-2, dp(44)).apply { leftMargin = dp(18) })
+        }
+        root.addView(sportHeader("MUSIK", right), LinearLayout.LayoutParams(-1, dp(48)))
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
@@ -87,10 +96,11 @@ class PlayerActivity : Activity() {
 
     override fun onResume() {
         super.onResume(); MediaHub.listen(onMedia); refresh(); h.post(tick)
+        AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
     }
 
     override fun onPause() {
-        super.onPause(); MediaHub.unlisten(onMedia); h.removeCallbacks(tick)
+        super.onPause(); MediaHub.unlisten(onMedia); h.removeCallbacks(tick); AudioSwitch.listeners -= onAudio
     }
 
     private fun refresh() {
