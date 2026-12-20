@@ -560,9 +560,19 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     /** WLAN-Hotspot mit den gespeicherten Hotspot-Einstellungen des Handys starten (wie der Schalter im Schnellmenü). */
     private fun startHotspot() {
         try {
-            // Als „com.android.shell“ auftreten: Tethering prüft das Paket gegen die Benutzerkennung 2000 (sonst Fehler 14)
-            val sctx = try { ctx!!.createPackageContext("com.android.shell", 0) } catch (_: Throwable) { ctx!! }
-            val tm = sctx.getSystemService("tethering") ?: throw IllegalStateException("kein Tethering-Dienst")
+            // Als „com.android.shell“ auftreten: Tethering prüft seit Android 15, ob das Paket zur Benutzerkennung 2000 passt (sonst Fehler 14).
+            // Deshalb einen eigenen TetheringManager mit passendem Paketnamen bauen.
+            val wrap = object : android.content.ContextWrapper(ctx) {
+                override fun getOpPackageName() = "com.android.shell"
+                override fun getPackageName() = "com.android.shell"
+                override fun getAttributionTag(): String? = null
+            }
+            val sup = java.util.function.Supplier<android.os.IBinder> {
+                Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "tethering") as android.os.IBinder
+            }
+            val tm = Class.forName("android.net.TetheringManager")
+                .getDeclaredConstructor(android.content.Context::class.java, java.util.function.Supplier::class.java)
+                .apply { isAccessible = true }.newInstance(wrap, sup)
             val reqCls = Class.forName("android.net.TetheringManager\$TetheringRequest")
             val b = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder").getConstructor(Int::class.javaPrimitiveType).newInstance(0)
             val req = b.javaClass.getMethod("build").invoke(b)
