@@ -90,7 +90,7 @@ class TachoActivity : Activity() {
         right.addView(lab("Steigung"))
         slope = SlopeView(this)
         right.addView(slope, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(6) })
-        slopeTx = sportLabel("0 %", 44f, Sport.RED, orbitron(true)).apply { setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt()) }
+        slopeTx = sportLabel(zero("0 %"), 44f, Sport.RED, orbitron(true)).apply { setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt()) }
         right.addView(slopeTx)
         right.addView(lab("Höhe"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
         altTx = sportLabel("– m", 38f, Col.WHITE, orbitron(true))
@@ -139,7 +139,7 @@ class TachoActivity : Activity() {
         prev = l
         if (l.hasAltitude()) {
             alt = if (alt.isNaN()) l.altitude else alt * 0.8 + l.altitude * 0.2
-            altTx.text = "${alt.roundToInt()} m"
+            altTx.text = zero("${alt.roundToInt()} m")
             samples.addLast(dist to alt)
             while (samples.size > 2 && dist - samples.elementAt(1).first >= 80.0) samples.removeFirst()
             val first = samples.first()
@@ -149,7 +149,7 @@ class TachoActivity : Activity() {
                 slopePct = slopePct * 0.6 + s * 0.4
             } else if (v < 3f) slopePct *= 0.9
             val r = slopePct.roundToInt()
-            slopeTx.text = (if (r > 0) "+" else "") + "$r %"
+            slopeTx.text = zero((if (r > 0) "+" else "") + "$r %")
             slope.set(slopePct.toFloat())
             if (dist - lastProfileDist >= 50.0 || profile.isEmpty()) {
                 lastProfileDist = dist; profile += alt.toFloat()
@@ -218,7 +218,7 @@ class TachoActivity : Activity() {
         // Ankunftszeit: erste Uhrzeit in den Feldern; der Rest des Untertitels als Zusatz (Dauer, Strecke)
         val all = "$sub · $text · $title"
         val eta = Regex("""\b(\d{1,2}:\d{2})\b""").find(all)?.groupValues?.get(1)
-        etaTx.text = eta ?: "–"
+        etaTx.text = eta?.let { zero(it) } ?: "–"
         etaSub.text = sub
         navSub.text = ""
         if (ic.isNotEmpty() && ic.hashCode().toString() != navIconKey) {
@@ -249,6 +249,10 @@ class GaugeView(ctx: Context) : View(ctx) {
     private val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.exo(true); color = 0xFFFF8F80.toInt(); letterSpacing = 0.15f }
     private val dir = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = 0xFFFF3A24.toInt() }
     private val arc = RectF()
+    private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt(); strokeCap = Paint.Cap.ROUND }
+    private val needleGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFF2A14.toInt(); strokeCap = Paint.Cap.ROUND; maskFilter = BlurMaskFilter(10 * d, BlurMaskFilter.Blur.NORMAL) }
+    private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A0404.toInt() }
+    private val hubRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt(); style = Paint.Style.STROKE; strokeWidth = 3 * d }
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
 
@@ -294,16 +298,26 @@ class GaugeView(ctx: Context) : View(ctx) {
             }
             v += 10
         }
-        val s = shown.roundToInt().toString()
-        big.textSize = r * 0.56f; bigGlow.textSize = big.textSize
-        c.drawText(s, cx, cy + big.textSize * 0.36f, bigGlow)
-        c.drawText(s, cx, cy + big.textSize * 0.36f, big)
-        unit.textSize = 22 * d
-        c.drawText("KM/H", cx, cy + big.textSize * 0.36f + 40 * d, unit)
+        // Nadel mit Leuchten, Drehpunkt in der Mitte
+        val na = Math.toRadians((a0 + sweep * frac).toDouble())
+        val nl = r - w / 2 - 12 * d
+        val nx = cx + nl * cos(na).toFloat(); val ny = cy + nl * sin(na).toFloat()
+        val tx0 = cx - 26 * d * cos(na).toFloat(); val ty0 = cy - 26 * d * sin(na).toFloat()
+        needleGlow.strokeWidth = 10 * d; c.drawLine(tx0, ty0, nx, ny, needleGlow)
+        needle.strokeWidth = 5 * d; c.drawLine(tx0, ty0, nx, ny, needle)
+        c.drawCircle(cx, cy, 20 * d, hub); c.drawCircle(cx, cy, 20 * d, hubRing); c.drawCircle(cx, cy, 6 * d, needle)
+        // Zahl unter dem Drehpunkt
+        val s = zero(shown.roundToInt().toString())
+        big.textSize = r * 0.34f; bigGlow.textSize = big.textSize
+        val by2 = cy + r * 0.50f
+        c.drawText(s, cx, by2, bigGlow)
+        c.drawText(s, cx, by2, big)
+        unit.textSize = 20 * d
+        c.drawText("KM/H", cx, by2 + 30 * d, unit)
         dir.textSize = 28 * d
         val names = arrayOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")
         val ht = if (heading < 0) "–" else "${names[((heading + 22.5f) / 45f).toInt() % 8]} ${heading.roundToInt() % 360}°"
-        c.drawText(ht, cx, cy + r * 0.72f, dir)
+        c.drawText(zero(ht), cx, cy - r * 0.42f, dir)
     }
 }
 
@@ -356,3 +370,6 @@ class SparkView(ctx: Context) : View(ctx) {
         c.drawPath(path, p)
     }
 }
+
+/** Orbitron fett zeichnet die Null durchgestrichen – das runde „O“ sieht im Race-Stil sauberer aus. */
+fun zero(s: String) = s.replace('0', 'O')
