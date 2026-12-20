@@ -172,7 +172,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         thread(name = "waechter") {
             while (alive && video === vs) {
                 Thread.sleep(2000)
-                if (codec != null && android.os.SystemClock.elapsedRealtime() - lastData > 6000) {
+                // Nur wenn eine App läuft: eine leere Anzeige (Auswahl offen) schickt zu Recht keine Bilder
+                if (codec != null && currentPkg != null && picker.visibility != View.VISIBLE && android.os.SystemClock.elapsedRealtime() - lastData > 6000) {
                     android.util.Log.i("VigoMirror", "6 s kein Bild – verbinde neu")
                     say("Bild unterbrochen – verbinde neu …")
                     try { vs.close() } catch (_: Exception) { }
