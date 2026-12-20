@@ -192,6 +192,23 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     @Volatile private var lastPkg = ""
 
+    private var awakeMode = ""
+    /** Handy wach halten, OHNE das Display wieder einzuschalten: Nutzeraktivität mit
+     *  USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS. Klappt das nicht, notfalls wie bisher per Aufwachen-Taste. */
+    private fun keepAwake() {
+        val ok = try {
+            val pm = ctx?.getSystemService(android.os.PowerManager::class.java) ?: throw IllegalStateException("kein Context")
+            android.os.PowerManager::class.java.getMethod("userActivity", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(pm, android.os.SystemClock.uptimeMillis(), 0, 1)
+            true
+        } catch (e: Throwable) {
+            if (awakeMode != "taste") log("Wachhalten ohne Licht geht nicht (${(e.cause ?: e).message}), nutze Aufwachen-Taste")
+            false
+        }
+        if (!ok) { awakeMode = "taste"; sh("input keyevent KEYCODE_WAKEUP") }
+        else if (awakeMode != "leise") { awakeMode = "leise"; log("Handy bleibt wach, Display bleibt aus") }
+    }
+
     /** Genauer Akkustand in Prozent (-1 = unbekannt), plus „L“ wenn das Handy lädt. */
     private fun akku(): String = try {
         val p = ProcessBuilder("sh", "-c", "dumpsys battery").redirectErrorStream(true).start()
@@ -289,7 +306,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         // Handy wecken (Entsperren nicht nötig) und während der Sitzung wach halten, sonst zeichnet es nichts
         sh("input keyevent KEYCODE_WAKEUP")
         val awake = java.util.concurrent.atomic.AtomicBoolean(true)
-        thread(name = "wach") { while (awake.get()) { Thread.sleep(4000); if (awake.get()) sh("input keyevent KEYCODE_WAKEUP") } }
+        thread(name = "wach") { while (awake.get()) { Thread.sleep(3000); if (awake.get()) keepAwake() } }
         try { sessionInner(radioVideo) } finally {
             awake.set(false)
             // Handy wieder schlafen legen (Display war per Radio aus)
@@ -305,7 +322,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f tunnel_forward=true")).waitFor() } catch (_: Exception) { }
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
-            " new_display=1280x720/160 vd_system_decorations=false keep_active=true" +
+            " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local keep_active=true" +
             " send_device_meta=false send_dummy_byte=false" +
             " video_bit_rate=3000000 max_fps=20 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
