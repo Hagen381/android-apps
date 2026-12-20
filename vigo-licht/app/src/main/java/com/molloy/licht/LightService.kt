@@ -45,6 +45,7 @@ class LightService : Service() {
         @Volatile var lastCmd = ""
         /** Test der Rückmeldung: Kanäle je Leuchte und empfangene Meldungen. */
         val diag = ConcurrentHashMap<String, String>()
+        val lastWrite = ConcurrentHashMap<String, String>()
         val heardLog = java.util.concurrent.CopyOnWriteArrayList<String>()
         // Zuletzt gesetzter Zustand. Die Steuergeräte melden nichts zurück, deshalb merkt sich die App selbst, was eingestellt ist.
         @Volatile var stOn = 1; @Volatile var stColor = 0xFF0000; @Volatile var stBright = 100; @Volatile var stMode = -1; @Volatile var stSpeed = 50
@@ -216,7 +217,8 @@ class LightService : Service() {
                     if (notifyChr == null && pr and 0x30 != 0) notifyChr = ch
                 }
                 diag[l.address] = sb.toString()
-                notifyChr?.let { nc ->
+                // Meldekanal NICHT mehr einschalten: die Leuchten melden keinen Zustand, und danach reagierten sie nicht mehr (Test 20.12.)
+                if (false) notifyChr?.let { nc ->
                     try {
                         g.setCharacteristicNotification(nc, true)
                         nc.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))?.let { dsc ->
@@ -287,7 +289,7 @@ class LightService : Service() {
             for (l in devices.values) {
                 val g = l.gatt; val c = l.chr
                 if (!l.connected || g == null || c == null) continue
-                try {
+                val res: Any = try {
                     if (Build.VERSION.SDK_INT >= 33) {
                         g.writeCharacteristic(c, data, if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
                     } else {
@@ -295,7 +297,8 @@ class LightService : Service() {
                         c.value = data
                         g.writeCharacteristic(c)
                     }
-                } catch (_: Exception) { }
+                } catch (e: Exception) { e.javaClass.simpleName }
+                lastWrite[l.name] = "${data.joinToString(" ") { "%02X".format(it) }} → $res"
                 Thread.sleep(60)
             }
             Thread.sleep(30)
@@ -312,7 +315,29 @@ class LightService : Service() {
     /** Text-Befehl: on | off | color r g b | bright 0-100 | mode n | speed 0-100 */
     fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); getSharedPreferences("licht", MODE_PRIVATE).edit().remove("lamps").apply(); h.postDelayed({ scan() }, 800) }
 
+    // Rangierlicht: vorherigen Zustand merken, weiß und hell; danach zurück zum gemerkten Zustand
+    @Volatile private var reversing = false
+    private fun rangier(on: Boolean): String {
+        fun raw(vararg b: Int) = queue.offer(pkt(*b))
+        if (on) {
+            if (!reversing) { reversing = true; raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
+        } else if (reversing) {
+            reversing = false
+            if (stOn == 0) raw(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
+            else {
+                if (stMode >= 0) raw(0x03, 0x80 + stMode, 0x03, 0, 0, 0)
+                else raw(0x05, 0x03, stColor shr 16 and 255, stColor shr 8 and 255, stColor and 255, 0x00)
+                raw(0x01, stBright, 0, 0, 0, 0); raw(0x02, stSpeed, 0, 0, 0, 0)
+            }
+        }
+        return "OK $status|${stateText()}"
+    }
+
     fun command(line: String): String {
+        // mehrere Befehle mit ";" getrennt (z. B. Speicherplätze)
+        if (line.contains(";")) { var r = ""; for (part in line.split(";")) if (part.isNotBlank()) r = command(part); return r }
+        if (line.trim() == "rangier an") return rangier(true)
+        if (line.trim() == "rangier aus") return rangier(false)
         lastContact = android.os.SystemClock.elapsedRealtime()
         val p = line.trim().split(Regex("\\s+"))
         fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
@@ -355,7 +380,7 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> "OK ping"; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Schreiben: " + lastWrite.entries.joinToString(", ") { "${it.key}: ${it.value}" } + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> "OK ping"; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }

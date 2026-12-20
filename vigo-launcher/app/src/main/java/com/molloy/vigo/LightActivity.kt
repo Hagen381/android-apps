@@ -181,6 +181,14 @@ class LightActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(60), 1f))
         root.addView(sp, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
+        // Speicherplätze (fest belegt): Effekt 11 = Rot pulsieren, 13 = Blau pulsieren, 28 = Weiß blitzen
+        val pr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val presets = listOf("ROT PULS 40" to "on;mode 11;speed 40", "BLAU PULS 40" to "on;mode 13;speed 40", "WEISS STROBO" to "on;mode 28;speed 100")
+        presets.forEachIndexed { i, (name, c) ->
+            pr.addView(sportButton(name, 16f) { cmd(c) }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < presets.size - 1) rightMargin = dp(16) })
+        }
+        root.addView(pr, LinearLayout.LayoutParams(-1, dp(72)).apply { topMargin = dp(10) })
+
         setContentView(root)
     }
 
