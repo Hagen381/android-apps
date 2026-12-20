@@ -197,6 +197,10 @@ class LightService : Service() {
                 updateStatus()
             }
             override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) { heard(l, value) }
+            override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray, st: Int) { readDone(l, ch, value, st) }
+            @Deprecated("") override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, st: Int) {
+                if (Build.VERSION.SDK_INT < 33) @Suppress("DEPRECATION") readDone(l, ch, ch.value ?: ByteArray(0), st)
+            }
             @Deprecated("") override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
                 if (Build.VERSION.SDK_INT < 33) @Suppress("DEPRECATION") heard(l, ch.value ?: return)
             }
@@ -251,6 +255,25 @@ class LightService : Service() {
             devices.isEmpty() -> "suche Leuchten …"
             else -> "$on von ${devices.size} Leuchten verbunden"
         }
+    }
+
+    /** Test: beide Kanäle jeder verbundenen Leuchte direkt lesen (nur Lesen, ändert nichts am Licht) – Ergebnis erscheint in „diag“ unter Meldungen. */
+    private fun readAll(): String {
+        val ls = devices.values.filter { it.connected && it.gatt != null }
+        if (ls.isEmpty()) return "OK keine Leuchte verbunden"
+        kotlin.concurrent.thread(name = "lesen") {
+            for (l in ls) for (s in l.gatt!!.services) for (ch in s.characteristics) {
+                if (ch.properties and 0x02 == 0) continue
+                try { @Suppress("DEPRECATION") l.gatt?.readCharacteristic(ch) } catch (_: Exception) { }
+                Thread.sleep(700)
+            }
+        }
+        return "OK lese ${ls.size} Leuchte(n) – Ergebnis in ein paar Sekunden mit diag"
+    }
+
+    private fun readDone(l: Lamp, ch: BluetoothGattCharacteristic, value: ByteArray, st: Int) {
+        val hex = value.joinToString(" ") { "%02X".format(it) }
+        synchronized(heardLog) { heardLog.add("lesen ${l.name} ${ch.uuid.toString().substring(4, 8)}: " + (if (st != 0) "Fehler $st" else if (hex.isEmpty()) "leer" else hex)); while (heardLog.size > 20) heardLog.removeAt(0) }
     }
 
     @Suppress("DEPRECATION")
@@ -328,7 +351,7 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "ping" -> "OK ping"; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> "OK ping"; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }
