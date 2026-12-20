@@ -129,6 +129,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
                 radioSeen(p.address)
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
                     val b = r.toByteArray()
@@ -553,7 +554,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     /** WLAN-Hotspot mit den gespeicherten Hotspot-Einstellungen des Handys starten (wie der Schalter im Schnellmenü). */
     private fun startHotspot() {
         try {
-            val tm = ctx!!.getSystemService("tethering") ?: throw IllegalStateException("kein Tethering-Dienst")
+            // Als „com.android.shell“ auftreten: Tethering prüft das Paket gegen die Benutzerkennung 2000 (sonst Fehler 14)
+            val sctx = try { ctx!!.createPackageContext("com.android.shell", 0) } catch (_: Throwable) { ctx!! }
+            val tm = sctx.getSystemService("tethering") ?: throw IllegalStateException("kein Tethering-Dienst")
             val reqCls = Class.forName("android.net.TetheringManager\$TetheringRequest")
             val b = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder").getConstructor(Int::class.javaPrimitiveType).newInstance(0)
             val req = b.javaClass.getMethod("build").invoke(b)
