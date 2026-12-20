@@ -236,10 +236,9 @@ class LightActivity : Activity() {
 
 /** Markiert die aktuelle Auswahl: Rahmen und rötliche Füllung über dem Knopf. */
 private fun View.mark(sel: Boolean) {
-    foreground = if (!sel) null else GradientDrawable().apply {
-        cornerRadius = 10f * resources.displayMetrics.density
-        setColor(0x55FF2A1A); setStroke((3 * resources.displayMetrics.density).toInt(), 0xFFFFFFFF.toInt())
-    }
+    // Ausgewählt: Knopf rot gefüllt (Farbfilter über dem Kanten-Hintergrund)
+    background?.colorFilter = if (sel) android.graphics.PorterDuffColorFilter(0xB0FF2A1A.toInt(), android.graphics.PorterDuff.Mode.SRC_ATOP) else null
+    invalidate()
 }
 
 /** Zustand vom Handy: an,FARBE,helligkeit,effekt,tempo – zeigt ihn auf der Seite an. */

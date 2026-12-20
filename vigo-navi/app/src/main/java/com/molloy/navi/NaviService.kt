@@ -621,7 +621,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val cb = java.lang.reflect.Proxy.newProxyInstance(cbCls.classLoader, arrayOf(cbCls)) { _, m, a ->
                 when (m.name) {
                     "onTetheringStarted" -> log("Hotspot eingeschaltet")
-                    "onTetheringFailed" -> log("Hotspot-Fehler ${a?.getOrNull(0)}")
+                    "onTetheringFailed" -> log(if (a?.getOrNull(0) == 18) "Hotspot läuft schon" else "Hotspot-Fehler ${a?.getOrNull(0)}")
                 }
                 null
             }
