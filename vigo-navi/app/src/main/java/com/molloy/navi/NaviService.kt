@@ -97,6 +97,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         } catch (e: Exception) { closeServers(); return "Ports belegt: ${e.message}" }
         running = true
         log("Brücke gestartet, warte auf das Radio …")
+        // Benachrichtigungs-Leser (Navi-Pfeil aus Maps) freischalten – nur die eigene App, nur Lesen
+        thread { val r = sh2("cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1").trim(); log("Navi-Leser freigegeben" + if (r.isNotEmpty()) " ($r)" else "") }
         thread(name = "find") { findLoop() }
         thread(name = "accept") { acceptLoop() }
         thread(name = "apps") { appsLoop() }

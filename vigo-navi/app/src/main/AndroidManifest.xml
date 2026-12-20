@@ -28,6 +28,16 @@
                 android:value="Haelt die Bildbruecke zum eigenen Autoradio bereit" />
         </service>
 
+        <service
+            android:name=".NavListener"
+            android:exported="true"
+            android:label="Vigo-Connector Navi-Hinweis"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

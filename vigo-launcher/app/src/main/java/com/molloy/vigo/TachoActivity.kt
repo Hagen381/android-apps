@@ -190,15 +190,19 @@ class TachoActivity : Activity() {
 
     private fun askNav() = pool.execute {
         var reply: String? = null
-        try {
-            DatagramSocket().use { s ->
-                s.broadcast = true; s.soTimeout = 1500
-                val q = "VIGONAVI-NAV?".toByteArray()
-                for (a in LightLink.targets(this)) try { s.send(DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
-                val buf = ByteArray(60_000); val pk = DatagramPacket(buf, buf.size)
-                s.receive(pk); reply = String(pk.data, 0, pk.length, Charsets.UTF_8)
-            }
-        } catch (_: Exception) { }
+        // Zuerst der Benachrichtigungs-Leser in Vigo-Connector (mit Abbiegepfeil), sonst die Brücke (nur Text)
+        for (port in intArrayOf(27186, 27185)) {
+            try {
+                DatagramSocket().use { s ->
+                    s.broadcast = true; s.soTimeout = 1000
+                    val q = "VIGONAVI-NAV?".toByteArray()
+                    for (a in LightLink.targets(this)) try { s.send(DatagramPacket(q, q.size, a, port)) } catch (_: Exception) { }
+                    val buf = ByteArray(60_000); val pk = DatagramPacket(buf, buf.size)
+                    s.receive(pk); reply = String(pk.data, 0, pk.length, Charsets.UTF_8)
+                }
+            } catch (_: Exception) { }
+            if (reply != null) break
+        }
         h.post { showNav(reply) }
     }
 
