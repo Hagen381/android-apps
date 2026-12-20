@@ -444,7 +444,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         vdId = -1
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
-            " new_display=1280x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true" +
+            " new_display=1192x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true" +
             " send_device_meta=false send_dummy_byte=false" +
             " video_bit_rate=1500000 max_fps=30 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()

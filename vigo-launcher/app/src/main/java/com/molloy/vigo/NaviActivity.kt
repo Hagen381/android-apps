@@ -61,7 +61,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         surface = SurfaceView(this)
         surface.holder.addCallback(this)
-        root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        // Bildfläche endet vor der Leiste rechts (eigener Rand), damit die Knöpfe nichts vom Handybild verdecken
+        val stage = FrameLayout(this)
+        stage.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        root.addView(stage, FrameLayout.LayoutParams(-1, -1).apply { rightMargin = dp(88) })
         surface.setOnTouchListener { v, e -> touch(v, e); true }
 
         info = sportLabel("Suche Handy …", 22f, Sport.PALE, exo(true)).apply {

@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
@@ -42,6 +43,9 @@ class LightService : Service() {
         const val IDLE_MS = 3 * 60_000L
         @Volatile var status = "aus"
         @Volatile var lastCmd = ""
+        /** Test der Rückmeldung: Kanäle je Leuchte und empfangene Meldungen. */
+        val diag = ConcurrentHashMap<String, String>()
+        val heardLog = java.util.concurrent.CopyOnWriteArrayList<String>()
         // Zuletzt gesetzter Zustand. Die Steuergeräte melden nichts zurück, deshalb merkt sich die App selbst, was eingestellt ist.
         @Volatile var stOn = 1; @Volatile var stColor = 0xFF0000; @Volatile var stBright = 100; @Volatile var stMode = -1; @Volatile var stSpeed = 50
         fun stateText() = "$stOn,${"%06X".format(stColor)},$stBright,$stMode,$stSpeed"
@@ -192,7 +196,32 @@ class LightService : Service() {
                 }
                 updateStatus()
             }
+            override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) { heard(l, value) }
+            @Deprecated("") override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+                if (Build.VERSION.SDK_INT < 33) @Suppress("DEPRECATION") heard(l, ch.value ?: return)
+            }
             override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
+                // Test: alle Kanäle auflisten; einen Meldekanal (Notify) einschalten, falls es einen gibt
+                val sb = StringBuilder("${l.name} ${l.address}:")
+                var notifyChr: BluetoothGattCharacteristic? = null
+                for (s in g.services) for (ch in s.characteristics) {
+                    val pr = ch.properties
+                    val flags = listOfNotNull(if (pr and 0x02 != 0) "lesen" else null, if (pr and 0x04 != 0) "schreiben-ohne" else null,
+                        if (pr and 0x08 != 0) "schreiben" else null, if (pr and 0x10 != 0) "melden" else null, if (pr and 0x20 != 0) "anzeigen" else null)
+                    sb.append(" [").append(ch.uuid.toString().substring(4, 8)).append(" ").append(flags.joinToString("/")).append("]")
+                    if (notifyChr == null && pr and 0x30 != 0) notifyChr = ch
+                }
+                diag[l.address] = sb.toString()
+                notifyChr?.let { nc ->
+                    try {
+                        g.setCharacteristicNotification(nc, true)
+                        nc.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))?.let { dsc ->
+                            if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(dsc, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                            else { @Suppress("DEPRECATION") run { dsc.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(dsc) } }
+                        }
+                        diag[l.address] = diag[l.address] + " → Meldekanal ${nc.uuid.toString().substring(4, 8)} eingeschaltet"
+                    } catch (e: Exception) { diag[l.address] = diag[l.address] + " → Meldekanal Fehler ${e.message}" }
+                }
                 var c = g.getService(SVC)?.getCharacteristic(CHR)
                 if (c == null) c = g.services.flatMap { it.characteristics }.firstOrNull {
                     it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE or
@@ -299,10 +328,16 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "ping" -> "OK ping"; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "ping" -> "OK ping"; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }
         } catch (_: Exception) { }
     }
+}
+
+private fun LightService.heard(l: LightService.Lamp, v: ByteArray) {
+    val hex = v.joinToString(" ") { "%02X".format(it) }
+    LightService.heardLog += "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())} ${l.name}: $hex"
+    while (LightService.heardLog.size > 20) LightService.heardLog.removeAt(0)
 }
