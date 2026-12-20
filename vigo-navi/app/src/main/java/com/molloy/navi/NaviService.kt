@@ -413,7 +413,11 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun session(radioVideo: Socket) {
         open += radioVideo
         // Handy wecken (Entsperren nicht nötig) und während der Sitzung wach halten, sonst zeichnet es nichts
+        log("Vor dem Wecken: " + powerState())
         sh("input keyevent KEYCODE_WAKEUP")
+        Thread.sleep(400)
+        log("Nach dem Wecken: " + powerState())
+        thread { Thread.sleep(4000); log("4 s später: " + powerState()) }
         val awake = java.util.concurrent.atomic.AtomicBoolean(true)
         thread(name = "wach") { while (awake.get()) { Thread.sleep(3000); if (awake.get()) keepAwake() } }
         try { sessionInner(radioVideo) } finally {
@@ -423,6 +427,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             log("Handy wieder gesperrt")
         }
     }
+
+    private fun powerState(): String = sh2("dumpsys power | grep -iE \"mWakefulness=|wakefulness=|mHoldingDisplaySuspendBlocker|Display Power: state\" | head -8").replace("\n", " | ").replace(Regex("\\s+"), " ").take(400)
 
     private fun sh(c: String) { try { Runtime.getRuntime().exec(arrayOf("sh", "-c", c)).waitFor() } catch (_: Exception) { } }
 
