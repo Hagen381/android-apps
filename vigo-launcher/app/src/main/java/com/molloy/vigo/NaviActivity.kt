@@ -249,7 +249,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
         say(null)
         // Handy-Display automatisch aus: Handy bleibt wach, Bildschirm schwarz (spart Akku)
-        main.postDelayed(displayOff, 1500)
+        offCount = 0; main.postDelayed(displayOff, 1500)
         main.post { fitSurface(w, h) }
     }
 
@@ -315,9 +315,11 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         for (a in 0..1) { o.writeByte(0); o.writeByte(a); o.writeInt(4); o.writeInt(0); o.writeInt(0) }
     }
 
-    // Handy-Display alle 3 s erneut ausschalten, falls Android es wieder eingeschaltet hat
+    // Handy-Display beim Start aus (zweimal, falls Android es gleich wieder einschaltet) – danach nicht mehr,
+    // damit man das Handy jederzeit normal benutzen kann
+    private var offCount = 0
     private val displayOff = object : Runnable {
-        override fun run() { if (codec != null) { sendDisplayPower(false); main.postDelayed(this, 3000) } }
+        override fun run() { if (codec != null && offCount < 2) { offCount++; sendDisplayPower(false); main.postDelayed(this, 4000) } }
     }
 
     private fun sendDisplayPower(on: Boolean) = send { o -> o.writeByte(10); o.writeBoolean(on) }
