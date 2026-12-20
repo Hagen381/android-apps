@@ -421,7 +421,11 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         // Handy wecken (Entsperren nicht nötig) und während der Sitzung wach halten, sonst zeichnet es nichts
         // War das Handy aus, wecken wir es nur für die Radio-Anzeige und schalten das Handy-Display wieder aus.
         // Benutzt es jemand gerade, bleibt es an – auch beim Neuverbinden und am Ende.
-        val wasAsleep = !powerState().contains("mWakefulness=Awake")
+        // Taste gedrückt, während das Handy nur für Mirror dunkel war = Handy soll angehen: Display anlassen
+        val keep = keepPanelNext; keepPanelNext = false
+        val wasAsleep = !keep && !powerState().contains("mWakefulness=Awake")
+        panelOffByUs = wasAsleep
+        if (keep) log("Taste gedrückt – Handy bleibt an, Mirror läuft weiter")
         sh("input keyevent KEYCODE_WAKEUP")
         if (wasAsleep) thread(name = "displayaus") {
             for (wait in listOf(1500L, 4000L)) {
@@ -437,7 +441,12 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 Thread.sleep(3000)
                 if (!awake.get()) break
                 // Ein/Aus-Taste am Handy legt auch die Radio-Anzeige schlafen: dann Sitzung neu aufbauen (Radio verbindet sofort neu)
-                if (!powerState().contains("mWakefulness=Awake")) { log("Handy per Taste schlafen gelegt – verbinde neu"); endSession(); break }
+                if (!powerState().contains("mWakefulness=Awake")) {
+                    // War das Display nur für Mirror aus, wollte man das Handy einschalten; sonst wurde es gesperrt
+                    keepPanelNext = panelOffByUs
+                    log(if (panelOffByUs) "Taste gedrückt – Handy einschalten, verbinde neu" else "Handy per Taste gesperrt – verbinde neu")
+                    endSession(); break
+                }
                 keepAwake()
             }
         }
@@ -594,6 +603,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     @Volatile private var ctrlOut: OutputStream? = null
+    @Volatile private var keepPanelNext = false
+    @Volatile private var panelOffByUs = false
     private val ctrlLock = Any()
 
     /** Steuerbefehle Radio → scrcpy; gesperrt, damit eigene Befehle der Brücke nicht dazwischenrutschen. */
