@@ -14,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.DataInputStream
@@ -67,16 +68,20 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(60); rightMargin = dp(60) })
 
-        // Kleine Leiste rechts: Startbildschirm, Zurück, Handy-Display aus, Maps
+        // Schmale Leiste rechts, nur Symbole: Startbildschirm, Zurück, Apps, Beenden (bzw. Maps)
         val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun b(t: String, f: () -> Unit) = bar.addView(sportButton(t, 13f) { f() }, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
-        b("ZURÜCK") { sendBack() }
-        b("DISPLAY AUS") { sendDisplayPower(false) }
+        fun b(icon: Int, desc: String, f: () -> Unit) = bar.addView(ImageView(this).apply {
+            setImageResource(icon); setColorFilter(Sport.RED); scaleType = ImageView.ScaleType.FIT_CENTER
+            val p = dp(14); setPadding(p, p, p, p)
+            background = withRipple(ChamferBg(this@NaviActivity, 12f, false))
+            contentDescription = desc; isClickable = true; setOnClickListener { f() }
+        }, LinearLayout.LayoutParams(dp(60), dp(56)).apply { bottomMargin = dp(10) })
+        b(R.drawable.ic_home, "Startbildschirm") { finish() }
+        b(R.drawable.ic_back, "Zurück") { sendBack() }
         if (mirror) {
-            b("APPS") { showPicker(true) }
-            b("BEENDEN") { killApp() }
-        } else b("MAPS") { sendStartApp(PKG_MAPS) }
-        bar.addView(homeButton { finish() }, 0, LinearLayout.LayoutParams(dp(112), dp(58)).apply { bottomMargin = dp(10) })
+            b(R.drawable.ic_apps, "Apps") { showPicker(true) }
+            b(R.drawable.ic_close, "App beenden") { killApp() }
+        } else b(R.drawable.ic_nav, "Maps") { sendStartApp(PKG_MAPS) }
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         picker = FrameLayout(this).apply {
@@ -91,7 +96,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         root.addView(picker, FrameLayout.LayoutParams(-1, -1))
-        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(10) })
+        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(8) })
         setContentView(root)
     }
 
