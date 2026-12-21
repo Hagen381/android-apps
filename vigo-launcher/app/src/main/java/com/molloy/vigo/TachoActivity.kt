@@ -70,6 +70,12 @@ class TachoActivity : Activity() {
             background = GrillBg(this@TachoActivity, 0.5f, true)
         }
         gpsTx = sportLabel("suche GPS …", 19f, Sport.RED_SOFT, exo(true))
+        // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
+        gpsTx.apply {
+            background = pressable(0x22FFFFFF, 10); isClickable = true
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener { refreshGps() }
+        }
         root.addView(sportHeader("TACHO", gpsTx), LinearLayout.LayoutParams(-1, dp(48)))
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -128,7 +134,7 @@ class TachoActivity : Activity() {
 
     private val listener = object : LocationListener {
         // Radio-GPS nur, wenn das Handy-GPS gerade nichts liefert
-        override fun onLocationChanged(l: Location) { if (android.os.SystemClock.elapsedRealtime() - phoneFix > 2500) { src = "Radio"; onFix(l) } }
+        override fun onLocationChanged(l: Location) { val now = android.os.SystemClock.elapsedRealtime(); if (now - phoneFix > 2500 && now > radioHold) { src = "Radio"; onFix(l) } }
         @Deprecated("") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
         override fun onProviderEnabled(p: String) {}
         override fun onProviderDisabled(p: String) {}
@@ -136,17 +142,29 @@ class TachoActivity : Activity() {
 
     // ---------- Handy-GPS (Vigo-Connector, UDP 27186) – hat Vorrang vor dem Radio-GPS ----------
     @Volatile private var phoneFix = 0L
+    @Volatile private var radioHold = 0L
+    @Volatile private var pollGen = 0
     @Volatile private var polling = false
     private var src = ""
     @Volatile private var phoneNote = "keine Antwort"
     private var phoneAddr: java.net.InetAddress? = null
 
+    /** GPS-Button: Abfrage neu starten, Handy neu suchen, Radio-GPS 5 s zurückhalten. */
+    private fun refreshGps() {
+        phoneAddr = null; phoneFix = 0L; phoneNote = "suche …"
+        radioHold = android.os.SystemClock.elapsedRealtime() + 5000
+        lastFix = 0L; src = ""
+        gpsTx.text = "suche Handy-GPS …"; gpsTx.setTextColor(Sport.RED_SOFT)
+        if (polling) pollPhone()
+    }
+
     private fun pollPhone() = Thread {
+        val gen = ++pollGen
         DatagramSocket().use { s ->
             s.broadcast = true; s.soTimeout = 700
             val q = "VIGONAVI-GPS?".toByteArray()
             val buf = ByteArray(512)
-            while (polling) {
+            while (polling && gen == pollGen) {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 try {
                     val to = phoneAddr?.let { listOf(it) } ?: LightLink.targets(this)
