@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var card: MusicCard
     private lateinit var pWifi: Pill
     private lateinit var pBt: Pill
+    private lateinit var btPanel: BtPanel
+    private lateinit var wifiPanel: WifiPanel
     private lateinit var pNight: Pill
     private lateinit var pAudio: Pill
     private lateinit var stBt: ImageView
@@ -80,8 +82,8 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun pill(p: Pill) = top.addView(p.apply { tx.textSize = 17f; setPadding(dp(14), 0, dp(16), 0) },
             LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
-        pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { openSetting(Settings.ACTION_WIFI_SETTINGS) }
-        pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { openSetting(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { wifiPanel.toggle() }
+        pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { btPanel.toggle() }
         pill(pWifi); pill(pBt)
         pill(Pill(this, R.drawable.ic_apps, "Apps") { startActivity(Intent(this, AppsActivity::class.java)) })
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
@@ -164,6 +166,11 @@ class MainActivity : Activity() {
         root.addView(bottom, FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM))
 
         setContentView(root)
+        btPanel = BtPanel(this)
+        addContentView(btPanel, android.view.ViewGroup.LayoutParams(-1, -1))
+        wifiPanel = WifiPanel(this)
+        addContentView(wifiPanel, android.view.ViewGroup.LayoutParams(-1, -1))
+        btPanel.onShow = { wifiPanel.hide() }; wifiPanel.onShow = { btPanel.hide() }
     }
 
     override fun onResume() {
@@ -212,7 +219,7 @@ class MainActivity : Activity() {
     companion object { @Volatile var preloadDone = false }
 
     @Deprecated("Startbildschirm: Zurück bleibt hier")
-    override fun onBackPressed() { /* Startbildschirm – nichts tun */ }
+    override fun onBackPressed() { btPanel.hide(); wifiPanel.hide() /* Startbildschirm – sonst nichts tun */ }
 
     private fun refreshClock() {
         val now = Date()
@@ -255,6 +262,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatus() {
+        if (::btPanel.isInitialized) btPanel.refresh()
+        if (::wifiPanel.isInitialized) wifiPanel.refresh()
         try { bright.progress = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 255) } catch (_: Exception) { }
         val gpsOn = try {
             (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
@@ -279,7 +288,7 @@ class MainActivity : Activity() {
         if (bat >= 0) {
             batText.visibility = View.VISIBLE
             batText.text = "▮ $bat %"
-            batText.setTextColor(when { bat >= 50 -> Sport.GREEN; bat >= 20 -> Sport.YELLOW; else -> 0xFFFF5A4A.toInt() })
+            batText.setTextColor(batColor(bat))
         } else batText.visibility = View.GONE
     }
 }
@@ -386,6 +395,27 @@ object PhoneInfo {
         } catch (_: Exception) { }
     }
 
+    fun connectedAddr(): String? = try { device()?.address } catch (_: Exception) { null }
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("bt", Context.MODE_PRIVATE)
+    fun lastSeen(c: Context, addr: String) = prefs(c).getLong("seen_$addr", 0L)
+    fun lastBattery(c: Context, addr: String) = prefs(c).getInt("bat_$addr", -1)
+
+    /** Anderes gekoppeltes Gerät aktiv schalten: aktuelles trennen, dann HFP und A2DP mit dem neuen verbinden. */
+    fun connectTo(c: Context, d: BluetoothDevice) {
+        val cur = device()
+        Thread {
+            try {
+                if (cur != null && cur.address != d.address) {
+                    for (p in listOf(hfp, a2dp)) try { p?.javaClass?.getMethod("disconnect", BluetoothDevice::class.java)?.invoke(p, cur) } catch (_: Throwable) { }
+                    Thread.sleep(1500)
+                }
+                for (p in listOf(hfp, a2dp)) try { p?.javaClass?.getMethod("connect", BluetoothDevice::class.java)?.invoke(p, d) } catch (_: Throwable) { }
+                c.applicationContext.getSharedPreferences("start", Context.MODE_PRIVATE).edit().putString("phoneAddr", d.address).apply()
+            } catch (_: Throwable) { }
+        }.start()
+    }
+
     private fun device(): BluetoothDevice? =
         try { hfp?.connectedDevices?.firstOrNull() ?: a2dp?.connectedDevices?.firstOrNull() } catch (_: Exception) { null }
 
@@ -393,11 +423,18 @@ object PhoneInfo {
         val d = device() ?: return null
         if (d.address != lastAddr) { lastAddr = d.address; lastBattery = -1
             appCtx?.getSharedPreferences("start", Context.MODE_PRIVATE)?.edit()?.putString("phoneAddr", d.address)?.apply() }
+        appCtx?.let { prefs(it).edit().putLong("seen_${d.address}", System.currentTimeMillis()).apply() }
         return try { d.name?.takeIf { it.isNotBlank() } ?: d.address } catch (_: Exception) { "Handy" }
     }
 
     fun battery(): Int {
         val d = device() ?: return -1
+        val v = batteryRaw(d)
+        if (v >= 0) appCtx?.let { prefs(it).edit().putInt("bat_${d.address}", v).apply() }
+        return v
+    }
+
+    private fun batteryRaw(d: BluetoothDevice): Int {
         if (bridgeBattery >= 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000) return bridgeBattery
         try {
             val v = d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int
