@@ -151,10 +151,18 @@ class TachoActivity : Activity() {
                 try {
                     val to = phoneAddr?.let { listOf(it) } ?: LightLink.targets(this)
                     for (a in to) try { s.send(DatagramPacket(q, q.size, a, 27186)) } catch (_: Exception) { }
-                    val pk = DatagramPacket(buf, buf.size); s.receive(pk)
-                    phoneAddr = pk.address
+                    // Alle Antworten dieser Runde lesen (evtl. mehrere Handys im Hotspot), die erste gültige Ortung zählt
+                    var got = false; var any = false
+                    while (!got) {
+                    val left = 700 - (android.os.SystemClock.elapsedRealtime() - t0)
+                    if (left <= 0) break
+                    s.soTimeout = left.toInt()
+                    val pk = DatagramPacket(buf, buf.size)
+                    try { s.receive(pk) } catch (_: java.net.SocketTimeoutException) { break }
+                    any = true
                     val f = String(pk.data, 0, pk.length).split('\t')
                     if (f[0] == "VIGONAVI-GPS" && f.size >= 8) {
+                        got = true
                         val l = Location("handy").apply {
                             latitude = f[1].toDouble(); longitude = f[2].toDouble()
                             time = System.currentTimeMillis() - f[6].toLong()
@@ -167,10 +175,13 @@ class TachoActivity : Activity() {
                                 putFloat("press", f[9].toFloatOrNull() ?: -1f)
                             }
                         }
+                        phoneAddr = pk.address // nur ein Handy merken, das wirklich eine Ortung liefert
                         phoneNote = ""
                         phoneFix = android.os.SystemClock.elapsedRealtime()
                         h.post { src = "Handy"; onFix(l) }
-                    } else if (f[0] == "VIGONAVI-GPS-") phoneNote = f.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "kein Fix"
+                    } else if (f[0] == "VIGONAVI-GPS-") { phoneAddr = null; phoneNote = f.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "kein Fix" }
+                    }
+                    if (!any) { phoneAddr = null; phoneNote = "keine Antwort" }
                 } catch (_: Exception) { phoneAddr = null; phoneNote = "keine Antwort" }
                 val rest = 500 - (android.os.SystemClock.elapsedRealtime() - t0)
                 if (rest > 0) Thread.sleep(rest)
