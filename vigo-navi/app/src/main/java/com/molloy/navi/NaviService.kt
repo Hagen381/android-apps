@@ -99,6 +99,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("Brücke gestartet, warte auf das Radio …")
         // Benachrichtigungs-Leser (Navi-Pfeil aus Maps) freischalten – nur die eigene App, nur Lesen
         thread { val r = sh2("cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1").trim(); log("Navi-Leser freigegeben" + if (r.isNotEmpty()) " ($r)" else "") }
+        thread { for (p in listOf("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION")) sh2("pm grant com.molloy.navi android.permission.$p 2>&1") }
         thread(name = "find") { findLoop() }
         thread(name = "accept") { acceptLoop() }
         thread(name = "apps") { appsLoop() }

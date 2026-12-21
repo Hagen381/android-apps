@@ -3,6 +3,11 @@ package com.molloy.navi
 import android.app.Notification
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Base64
@@ -24,12 +29,39 @@ class NavListener : NotificationListenerService() {
     }
 
     @Volatile private var reply = "VIGONAVI-NAV-"
+    @Volatile private var fix: Location? = null
+    @Volatile private var gpsNote = "noch kein Fix"
+    private var gpsStarted = false
+    private val gpsL = object : LocationListener {
+        override fun onLocationChanged(l: Location) { fix = l }
+        @Deprecated("") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) { gpsNote = "Ortung am Handy aus" }
+    }
+
+    /** Handy-GPS fürs Radio (Tacho bevorzugt es, Radio-GPS nur als Ersatz). Rechte setzt die Brücke per pm grant. */
+    private fun startGps() {
+        if (gpsStarted) return
+        try {
+            (getSystemService(LOCATION_SERVICE) as LocationManager).requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, gpsL, Looper.getMainLooper())
+            gpsStarted = true; gpsNote = "warte auf Fix"
+        } catch (e: Exception) { gpsNote = "kein Ortungsrecht" }
+    }
+
+    private fun gpsReply(): String {
+        startGps()
+        val l = fix ?: return "VIGONAVI-GPS-\t$gpsNote"
+        val age = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+        if (age > 3000) return "VIGONAVI-GPS-\tFix zu alt (${age / 1000} s)"
+        return "VIGONAVI-GPS\t${l.latitude}\t${l.longitude}\t${if (l.hasSpeed()) l.speed * 3.6f else -1f}\t${if (l.hasBearing()) l.bearing else -1f}\t${if (l.hasAltitude()) l.altitude else -9999.0}\t$age\t${l.accuracy}"
+    }
     @Volatile private var sock: DatagramSocket? = null
     private var iconKey = ""
     private var iconB64 = ""
 
     override fun onListenerConnected() {
         refresh()
+        android.os.Handler(Looper.getMainLooper()).post { startGps() }
         if (sock != null) return
         thread(name = "navi-udp") {
             try {
@@ -39,8 +71,12 @@ class NavListener : NotificationListenerService() {
                 while (true) {
                     val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
-                    if (!String(p.data, 0, p.length).startsWith("VIGONAVI-NAV?")) continue
-                    val b = reply.toByteArray(Charsets.UTF_8)
+                    val m = String(p.data, 0, p.length)
+                    val b = when {
+                        m.startsWith("VIGONAVI-NAV?") -> reply
+                        m.startsWith("VIGONAVI-GPS?") -> gpsReply()
+                        else -> continue
+                    }.toByteArray(Charsets.UTF_8)
                     try { s.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                 }
             } catch (_: Exception) { sock = null }

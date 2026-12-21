@@ -120,11 +120,50 @@ class TachoActivity : Activity() {
     // ---------- GPS ----------
 
     private val listener = object : LocationListener {
-        override fun onLocationChanged(l: Location) = onFix(l)
+        // Radio-GPS nur, wenn das Handy-GPS gerade nichts liefert
+        override fun onLocationChanged(l: Location) { if (android.os.SystemClock.elapsedRealtime() - phoneFix > 2500) { src = "Radio"; onFix(l) } }
         @Deprecated("") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
         override fun onProviderEnabled(p: String) {}
         override fun onProviderDisabled(p: String) {}
     }
+
+    // ---------- Handy-GPS (Vigo-Connector, UDP 27186) – hat Vorrang vor dem Radio-GPS ----------
+    @Volatile private var phoneFix = 0L
+    @Volatile private var polling = false
+    private var src = ""
+    private var phoneAddr: java.net.InetAddress? = null
+
+    private fun pollPhone() = Thread {
+        DatagramSocket().use { s ->
+            s.broadcast = true; s.soTimeout = 700
+            val q = "VIGONAVI-GPS?".toByteArray()
+            val buf = ByteArray(512)
+            while (polling) {
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                try {
+                    val to = phoneAddr?.let { listOf(it) } ?: LightLink.targets(this)
+                    for (a in to) try { s.send(DatagramPacket(q, q.size, a, 27186)) } catch (_: Exception) { }
+                    val pk = DatagramPacket(buf, buf.size); s.receive(pk)
+                    phoneAddr = pk.address
+                    val f = String(pk.data, 0, pk.length).split('\t')
+                    if (f[0] == "VIGONAVI-GPS" && f.size >= 8) {
+                        val l = Location("handy").apply {
+                            latitude = f[1].toDouble(); longitude = f[2].toDouble()
+                            time = System.currentTimeMillis() - f[6].toLong()
+                            f[3].toFloat().let { if (it >= 0) speed = it / 3.6f }
+                            f[4].toFloat().let { if (it >= 0) bearing = it }
+                            f[5].toDouble().let { if (it > -9000) altitude = it }
+                            accuracy = f[7].toFloat()
+                        }
+                        phoneFix = android.os.SystemClock.elapsedRealtime()
+                        h.post { src = "Handy"; onFix(l) }
+                    }
+                } catch (_: Exception) { phoneAddr = null }
+                val rest = 500 - (android.os.SystemClock.elapsedRealtime() - t0)
+                if (rest > 0) Thread.sleep(rest)
+            }
+        }
+    }.start()
 
     private fun onFix(l: Location) {
         lastFix = android.os.SystemClock.elapsedRealtime()
@@ -164,12 +203,14 @@ class TachoActivity : Activity() {
         super.onResume()
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         try { lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, listener) } catch (_: Exception) { gpsTx.text = "kein GPS-Zugriff" }
+        polling = true; pollPhone()
         h.post(tick)
     }
 
     override fun onPause() {
         super.onPause()
         try { lm?.removeUpdates(listener) } catch (_: Exception) { }
+        polling = false
         h.removeCallbacks(tick)
     }
 
@@ -178,7 +219,7 @@ class TachoActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val age = android.os.SystemClock.elapsedRealtime() - lastFix
-            gpsTx.text = if (lastFix > 0 && age < 5000) "GPS ● bereit" else "suche GPS …"
+            gpsTx.text = if (lastFix > 0 && age < 5000) "GPS ● $src" else "suche GPS …"
             gpsTx.setTextColor(if (lastFix > 0 && age < 5000) Sport.RED_SOFT else Sport.OFF)
             if (lastFix > 0 && age > 5000) gauge.set(0f, heading)
             if (n++ % 2 == 0) askNav()
