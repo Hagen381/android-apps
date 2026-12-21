@@ -35,6 +35,8 @@ class NavListener : NotificationListenerService() {
         @Volatile var bound = false
         /** Zeitpunkt der letzten Anfrage vom Radio (Tacho/Navi) – zählt als Lebenszeichen. */
         @Volatile var lastAsk = 0L
+        /** Laufende Instanz (für den Ruhemodus des Wächters). */
+        @Volatile var inst: NavListener? = null
     }
 
     @Volatile private var reply = "VIGONAVI-NAV-"
@@ -56,6 +58,15 @@ class NavListener : NotificationListenerService() {
         override fun onProviderEnabled(p: String) {}
         override fun onProviderDisabled(p: String) { gpsNote = "Ortung am Handy aus" }
     }
+
+    /** Ruhemodus (Auto aus): GPS und Luftdruck abmelden, spart Akku. Fragt das Radio wieder, startet startGps() neu. */
+    fun sleepGps() = android.os.Handler(Looper.getMainLooper()).post {
+        if (!gpsStarted) return@post
+        try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(gpsL) } catch (_: Exception) { }
+        try { (getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager).unregisterListener(pressL) } catch (_: Exception) { }
+        gpsStarted = false; fix = null; press = -1f; gpsNote = "Ruhe (Auto aus)"
+    }
+    fun wakeGps() = android.os.Handler(Looper.getMainLooper()).post { startGps() }
 
     /** Handy-GPS fürs Radio (Tacho bevorzugt es, Radio-GPS nur als Ersatz). Rechte setzt die Brücke per pm grant. */
     private fun startGps() {
@@ -90,6 +101,7 @@ class NavListener : NotificationListenerService() {
     private var iconB64 = ""
 
     override fun onListenerConnected() {
+        inst = this
         bound = true
         refresh()
         android.os.Handler(Looper.getMainLooper()).post { startGps() }
@@ -197,7 +209,7 @@ class NavListener : NotificationListenerService() {
         Thread.sleep(400)
     }
 
-    override fun onListenerDisconnected() { bound = false; try { sock?.close() } catch (_: Exception) { }; sock = null }
+    override fun onListenerDisconnected() { bound = false; if (inst === this) inst = null; try { sock?.close() } catch (_: Exception) { }; sock = null }
     override fun onNotificationPosted(sbn: StatusBarNotification) { if (sbn.packageName == MAPS) refresh() }
     override fun onNotificationRemoved(sbn: StatusBarNotification) { if (sbn.packageName == MAPS) refresh() }
 

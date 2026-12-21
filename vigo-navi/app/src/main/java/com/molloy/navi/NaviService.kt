@@ -153,6 +153,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
+                if (p.address.isLoopbackAddress && String(p.data, 0, p.length).startsWith("VIGONAVI-RADIO?")) {
+                    // Für den Ruhemodus des Connectors: Auto an = Radio-Bluetooth verbunden oder Radio in den letzten 90 s gemeldet
+                    val on = radioBtWasConnected || radioQuietMs() < 90_000
+                    val b = "RADIO ${if (on) 1 else 0}".toByteArray()
+                    try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                    continue
+                }
                 lastRadioAt = android.os.SystemClock.elapsedRealtime()
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) {
                     val hold = String(p.data, 0, p.length).trim().endsWith("1")
