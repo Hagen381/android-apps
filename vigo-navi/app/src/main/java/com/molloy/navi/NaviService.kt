@@ -148,7 +148,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try {
                 val p = DatagramPacket(buf, buf.size)
                 findSock?.receive(p) ?: break
+                lastRadioAt = android.os.SystemClock.elapsedRealtime()
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) {
+                    val hold = String(p.data, 0, p.length).trim().endsWith("1")
+                    if (hold != btHold) { btHold = hold; log(if (hold) "Radio: Bluetooth von Hand getrennt/gewechselt – Brücke verbindet nicht selbst neu" else "Radio: Bluetooth wieder automatisch") }
+                }
                 radioSeen(p.address)
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) continue
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
@@ -717,8 +723,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     if (sh2("cmd location is-location-enabled").trim() != "true") { sh2("cmd location set-location-enabled true"); locByUs = true }
                 }
                 if (c) btLostAt = 0L
-                else if (radioBtWasConnected) { btLostAt = android.os.SystemClock.elapsedRealtime(); log("Auto-Bluetooth getrennt – in 1 Minute Hotspot und Ortung aus, falls es nicht zurückkommt") }
-                if (!c && btLostAt != 0L && android.os.SystemClock.elapsedRealtime() - btLostAt > 60_000) { btLostAt = 0L; radioOff() }
+                else if (radioBtWasConnected) { btLostAt = android.os.SystemClock.elapsedRealtime(); log("Auto-Bluetooth getrennt – Hotspot und Ortung aus, sobald das Radio 1 Minute auch im WLAN still ist") }
+                if (!c && btLostAt != 0L && android.os.SystemClock.elapsedRealtime() - btLostAt > 60_000 && radioQuietMs() > 60_000) { btLostAt = 0L; btHold = false; radioOff() }
                 radioBtWasConnected = c
             } catch (e: Throwable) { log("BT-Wache: ${(e.cause ?: e).message}") }
             Thread.sleep(5000)
@@ -726,6 +732,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     @Volatile private var btLostAt = 0L
+    @Volatile private var lastRadioAt = 0L
+    @Volatile private var btHold = false
+    private fun radioQuietMs() = android.os.SystemClock.elapsedRealtime() - maxOf(lastRadioAt, NavListener.lastAsk)
     // Merker in Datei, damit sie einen Neustart der Brücke (z. B. Update) überleben
     private val byUsFile get() = File(File(LOGF).parentFile, "by_us")
     private fun byUs(k: String) = try { byUsFile.readText().contains(k) } catch (_: Throwable) { false }
@@ -790,6 +799,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun nudgeBt() {
         val d = radioDevice() ?: return
         if (isConnected(d)) return
+        if (btHold) return
         val r = try { d.javaClass.getMethod("connect").invoke(d) } catch (e: Throwable) { "Fehler ${(e.cause ?: e).message}" }
         log("Radio im WLAN, Bluetooth getrennt – verbinde mit ${d.name}: $r")
     }

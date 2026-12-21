@@ -59,6 +59,10 @@ class ReverseService : Service() {
     private val loop = object : Runnable {
         override fun run() { check(); h.postDelayed(this, 300) }
     }
+    // Lebenszeichen an die Brücke (alle 20 s): Radio ist an, und ob Bluetooth gerade von Hand gesteuert wird
+    private val hb = object : Runnable {
+        override fun run() { PhoneInfo.heartbeat(this@ReverseService); h.postDelayed(this, 20_000) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,7 +83,7 @@ class ReverseService : Service() {
             .build()
         startForeground(1, n)
         lastQuery = System.currentTimeMillis() - 10_000
-        h.post(loop)
+        h.post(loop); h.postDelayed(hb, 5000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,7 +92,7 @@ class ReverseService : Service() {
     }
 
     override fun onDestroy() {
-        h.removeCallbacks(loop)
+        h.removeCallbacks(loop); h.removeCallbacks(hb)
         apply(Mode.NONE)
         super.onDestroy()
     }

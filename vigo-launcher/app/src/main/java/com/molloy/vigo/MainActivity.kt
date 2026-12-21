@@ -307,6 +307,19 @@ object PhoneInfo {
     @Volatile private var bridgeTime = 0L
     private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
+    /** true nach Trennen/Wechsel von Hand: Brücke auf dem Handy verbindet dann nicht selbst neu (bis Zündung neu). */
+    @Volatile var btHold = false
+
+    fun bridgeSend(ctx: Context, msg: String) {
+        val app = ctx.applicationContext
+        pool.execute {
+            try { java.net.DatagramSocket().use { s -> s.broadcast = true; val q = msg.toByteArray()
+                for (a in LightLink.targets(app)) try { s.send(java.net.DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { } } } catch (_: Exception) { }
+        }
+    }
+
+    fun heartbeat(ctx: Context) = bridgeSend(ctx, "VIGONAVI-HALLO ${if (btHold) 1 else 0}")
+
     /** Fragt die Brücke nach dem genauen Akkustand; meldet sich danach über [listener]. */
     fun askBridge(ctx: Context) {
         val app = ctx.applicationContext
@@ -380,7 +393,7 @@ object PhoneInfo {
                     when (i.action) {
                         BluetoothDevice.ACTION_ACL_DISCONNECTED -> lastBattery = -1
                         BluetoothDevice.ACTION_ACL_CONNECTED -> WifiKick.start(c)
-                        Intent.ACTION_SCREEN_ON -> { manualOff = null; autoConnect(c) }
+                        Intent.ACTION_SCREEN_ON -> { manualOff = null; btHold = false; heartbeat(c); autoConnect(c) }
                         "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
                             val v = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                             if (v in 0..100) lastBattery = v
@@ -407,6 +420,7 @@ object PhoneInfo {
 
     fun disconnect(c: Context, d: BluetoothDevice) {
         manualOff = d.address
+        btHold = true; heartbeat(c)
         Thread {
             for (p in listOf(a2dp, hfp)) try { p?.javaClass?.getMethod("disconnect", BluetoothDevice::class.java)?.invoke(p, d) } catch (_: Throwable) { }
         }.start()
@@ -415,6 +429,7 @@ object PhoneInfo {
     /** Anderes gekoppeltes Gerät aktiv schalten: aktuelles trennen, dann HFP und A2DP mit dem neuen verbinden. */
     fun connectTo(c: Context, d: BluetoothDevice) {
         manualOff = null
+        btHold = true; heartbeat(c)
         val cur = device()
         Thread {
             try {

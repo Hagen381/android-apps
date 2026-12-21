@@ -28,6 +28,8 @@ class NavListener : NotificationListenerService() {
         const val MAPS = "com.google.android.apps.maps"
         /** true, solange das System den Leser gebunden hat (Wächter in der Brücke bindet sonst neu). */
         @Volatile var bound = false
+        /** Zeitpunkt der letzten Anfrage vom Radio (Tacho/Navi) – zählt als Lebenszeichen. */
+        @Volatile var lastAsk = 0L
     }
 
     @Volatile private var reply = "VIGONAVI-NAV-"
@@ -75,6 +77,7 @@ class NavListener : NotificationListenerService() {
                     val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
                     val m = String(p.data, 0, p.length)
+                    lastAsk = android.os.SystemClock.elapsedRealtime()
                     val b = when {
                         m.startsWith("VIGONAVI-NAV?") -> reply
                         m.startsWith("VIGONAVI-GPS?") -> gpsReply()
