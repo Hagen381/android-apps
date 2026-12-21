@@ -53,6 +53,11 @@ class TachoActivity : Activity() {
     private var lastProfileDist = -999.0
     private var slopePct = 0.0
     private var sAlt = Double.NaN
+    private val geoidOff0 by lazy { getSharedPreferences("tacho", MODE_PRIVATE).getFloat("geoid", 24f).toDouble() }
+    private var geoidOffSet = Double.NaN
+    private var geoidOff: Double
+        get() = if (geoidOffSet.isNaN()) geoidOff0 else geoidOffSet
+        set(v) { geoidOffSet = v }
     private var slopeBaro = false
     private var heading = -1f
     private var navIconKey = ""
@@ -185,7 +190,12 @@ class TachoActivity : Activity() {
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0
         val pr = l.extras?.getFloat("press", -1f) ?: -1f
-        val raw = if (msl > -9000) msl else if (l.hasAltitude()) l.altitude else Double.NaN
+        // Radio-GPS kennt nur die Höhe übers Erdmodell → Versatz zur Meereshöhe vom Handy lernen (Samui: ca. +24 m)
+        if (msl > -9000 && l.hasAltitude()) {
+            val off = msl - l.altitude
+            if (kotlin.math.abs(off - geoidOff) > 0.5) { geoidOff = off; getSharedPreferences("tacho", MODE_PRIVATE).edit().putFloat("geoid", off.toFloat()).apply() }
+        }
+        val raw = if (msl > -9000) msl else if (l.hasAltitude()) l.altitude + geoidOff else Double.NaN
         if (!raw.isNaN()) {
             alt = if (alt.isNaN()) raw else alt * 0.8 + raw * 0.2
             altTx.text = zero("${alt.roundToInt()} m")
