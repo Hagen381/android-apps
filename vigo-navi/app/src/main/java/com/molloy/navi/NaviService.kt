@@ -48,7 +48,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val UPDATABLE = setOf(OWN_PKG, LICHT_PKG)
 
         /** Apps für „Mirror“, in dieser Reihenfolge (Name ohne Leerzeichen, klein). Gesperrte Apps kommen nicht rein. */
-        val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber", "netflix", "duckduckgo")
+        val MIRROR_APPS = listOf("maps", "claude", "whatsapp", "outlook", "youtube", "spotify", "tubee", "greentuber", "duckduckgo")
         const val JAR = "/data/local/tmp/vigo-scrcpy.jar"
         const val LOGF = "/data/local/tmp/vigo-navi.log"
         const val CRASH = "/data/local/tmp/vigo-navi-crash.log"
