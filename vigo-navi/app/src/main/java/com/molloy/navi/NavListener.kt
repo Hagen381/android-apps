@@ -26,6 +26,8 @@ class NavListener : NotificationListenerService() {
     companion object {
         const val PORT = 27186
         const val MAPS = "com.google.android.apps.maps"
+        /** true, solange das System den Leser gebunden hat (Wächter in der Brücke bindet sonst neu). */
+        @Volatile var bound = false
     }
 
     @Volatile private var reply = "VIGONAVI-NAV-"
@@ -60,6 +62,7 @@ class NavListener : NotificationListenerService() {
     private var iconB64 = ""
 
     override fun onListenerConnected() {
+        bound = true
         refresh()
         android.os.Handler(Looper.getMainLooper()).post { startGps() }
         if (sock != null) return
@@ -83,7 +86,7 @@ class NavListener : NotificationListenerService() {
         }
     }
 
-    override fun onListenerDisconnected() { try { sock?.close() } catch (_: Exception) { }; sock = null }
+    override fun onListenerDisconnected() { bound = false; try { sock?.close() } catch (_: Exception) { }; sock = null }
     override fun onNotificationPosted(sbn: StatusBarNotification) { if (sbn.packageName == MAPS) refresh() }
     override fun onNotificationRemoved(sbn: StatusBarNotification) { if (sbn.packageName == MAPS) refresh() }
 

@@ -99,6 +99,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("Brücke gestartet, warte auf das Radio …")
         // Benachrichtigungs-Leser (Navi-Pfeil aus Maps) freischalten – nur die eigene App, nur Lesen
         thread { val r = sh2("cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1").trim(); log("Navi-Leser freigegeben" + if (r.isNotEmpty()) " ($r)" else "") }
+        thread(name = "navwatch") { navWatch() }
         thread { for (p in listOf("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION")) sh2("pm grant com.molloy.navi android.permission.$p 2>&1") }
         thread(name = "find") { findLoop() }
         thread(name = "accept") { acceptLoop() }
@@ -113,6 +114,22 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         endSession()
         closeServers()
         log("Brücke gestoppt")
+    }
+
+    /** Navi-Leser (Pfeil + Handy-GPS) gebunden halten: nach Updates bindet Android ihn manchmal nicht neu. */
+    private fun navWatch() {
+        Thread.sleep(20_000)
+        var tries = 0
+        while (running) {
+            if (NavListener.bound) tries = 0
+            else {
+                tries++
+                if (tries == 1) try { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, NavListener::class.java)) } catch (_: Exception) { }
+                else if (tries <= 4) sh2("cmd notification disallow_listener com.molloy.navi/com.molloy.navi.NavListener; sleep 1; cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1")
+                if (tries <= 5) log("Navi-Leser nicht gebunden – binde neu (Versuch $tries)")
+            }
+            Thread.sleep(if (tries in 1..4) 15_000 else 60_000)
+        }
     }
 
     private fun closeServers() {
