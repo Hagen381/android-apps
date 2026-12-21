@@ -523,6 +523,7 @@ class MusicCard(private val a: Activity) : LinearLayout(a) {
         } else {
             title.text = t.title
             sub.text = listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · ")
+                .ifEmpty { if (MediaHub.fromPhone) "am Handy · ${MediaHub.phoneApp}" else "" }
         }
         val art = MediaHub.art
         if (art != null) {

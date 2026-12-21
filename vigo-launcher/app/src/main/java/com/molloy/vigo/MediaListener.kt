@@ -43,8 +43,8 @@ class MediaListener : NotificationListenerService() {
             if (current != null) return
             val t = Track(
                 title = i.getStringExtra("track") ?: "",
-                artist = i.getStringExtra("artist") ?: "",
-                album = i.getStringExtra("album") ?: "",
+                artist = realMeta(i.getStringExtra("artist")),
+                album = realMeta(i.getStringExtra("album")),
                 duration = i.getLongExtra("duration", 0L)
             )
             if (t.title.isNotBlank()) MediaHub.updateTrack(this@MediaListener, t, null)
@@ -103,13 +103,13 @@ class MediaListener : NotificationListenerService() {
 
     private fun pushMeta(m: MediaMetadata?) {
         if (m == null) return
-        val artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+        val artist = realMeta(m.getString(MediaMetadata.METADATA_KEY_ARTIST))
+            .ifEmpty { realMeta(m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)) }
         val t = Track(
             title = m.getString(MediaMetadata.METADATA_KEY_TITLE)
                 ?: m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "",
             artist = artist,
-            album = m.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
+            album = realMeta(m.getString(MediaMetadata.METADATA_KEY_ALBUM)),
             duration = m.getLong(MediaMetadata.METADATA_KEY_DURATION)
         )
         val bmp: Bitmap? = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)

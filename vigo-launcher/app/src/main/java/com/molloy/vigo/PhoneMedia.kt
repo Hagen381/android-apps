@@ -87,7 +87,7 @@ object PhoneMedia {
         val f = m.split('\t')
         if (f[0] != "VIGONAVI-MEDIA" || f.size < 11) return
         lastOk = SystemClock.elapsedRealtime()
-        val t = Track(title = f[3], artist = f[4], album = f[5], duration = f[6].toLongOrNull() ?: 0L)
+        val t = Track(title = f[3], artist = realMeta(f[4]), album = realMeta(f[5]), duration = f[6].toLongOrNull() ?: 0L)
         val playing = f[8] == "1"
         val key = f[10]
         if (key.isEmpty()) { coverKey = ""; cover = null }

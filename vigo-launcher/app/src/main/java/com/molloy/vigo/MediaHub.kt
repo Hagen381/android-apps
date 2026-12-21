@@ -17,6 +17,13 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
+/** Platzhalter wie „Unknown artist“ (Tubee, Green Tuber) als leer behandeln. */
+fun realMeta(s: String?): String {
+    val t = s?.trim() ?: return ""
+    val l = t.lowercase()
+    return if (l.isEmpty() || l == "<unknown>" || l.startsWith("unknown ") || l == "unknown" || l == "unbekannt" || l.startsWith("unbekannte")) "" else t
+}
+
 data class Track(
     val title: String = "",
     val artist: String = "",
