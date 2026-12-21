@@ -59,10 +59,9 @@ object MediaHub {
 
     /**
      * Stand vom Handy. Spielt das Handy, wird es angezeigt (auch wenn der Ton nicht übers Auto läuft).
-     * Pausiert es, bleibt es nur stehen, solange das Radio selbst nichts abspielt.
+     * Pausiert es, steht es trotzdem da, solange das Radio selbst nichts abspielt.
      */
     @Synchronized fun offerPhone(ctx: Context, t: Track, cover: Bitmap?, isPlaying: Boolean, pos: Long, spd: Float, app: String) {
-        if (!isPlaying && !fromPhone) return
         if (!isPlaying && rPlaying) { releasePhone(ctx); return }
         val newTrack = t != track || !fromPhone
         fromPhone = true; phoneApp = app; source = "handy"
