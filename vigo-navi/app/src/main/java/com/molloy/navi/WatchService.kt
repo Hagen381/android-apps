@@ -34,7 +34,11 @@ class WatchService : Service() {
             .setContentTitle("Vigo-Connector bereit")
             .setContentText("Brücke zum Autoradio wird bewacht")
             .setContentIntent(open).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        // Typ „location“: sonst drosselt Android das Handy-GPS im Hintergrund auf wenige Ortungen pro Stunde
+        if (Build.VERSION.SDK_INT >= 34) try {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (_: Exception) { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        else if (Build.VERSION.SDK_INT >= 29) try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) } catch (_: Exception) { startForeground(1, n) }
         else startForeground(1, n)
         h.removeCallbacks(tick); h.post(tick)
         return START_STICKY

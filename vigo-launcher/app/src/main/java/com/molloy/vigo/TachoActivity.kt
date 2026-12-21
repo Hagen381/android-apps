@@ -138,6 +138,7 @@ class TachoActivity : Activity() {
     @Volatile private var phoneFix = 0L
     @Volatile private var polling = false
     private var src = ""
+    @Volatile private var phoneNote = "keine Antwort"
     private var phoneAddr: java.net.InetAddress? = null
 
     private fun pollPhone() = Thread {
@@ -166,10 +167,11 @@ class TachoActivity : Activity() {
                                 putFloat("press", f[9].toFloatOrNull() ?: -1f)
                             }
                         }
+                        phoneNote = ""
                         phoneFix = android.os.SystemClock.elapsedRealtime()
                         h.post { src = "Handy"; onFix(l) }
-                    }
-                } catch (_: Exception) { phoneAddr = null }
+                    } else if (f[0] == "VIGONAVI-GPS-") phoneNote = f.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "kein Fix"
+                } catch (_: Exception) { phoneAddr = null; phoneNote = "keine Antwort" }
                 val rest = 500 - (android.os.SystemClock.elapsedRealtime() - t0)
                 if (rest > 0) Thread.sleep(rest)
             }
@@ -243,7 +245,7 @@ class TachoActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val age = android.os.SystemClock.elapsedRealtime() - lastFix
-            gpsTx.text = if (lastFix > 0 && age < 5000) "GPS ● $src" else "suche GPS …"
+            gpsTx.text = if (lastFix > 0 && age < 5000) (if (src == "Radio" && phoneNote.isNotEmpty()) "GPS ● Radio · Handy: $phoneNote" else "GPS ● $src") else "suche GPS …"
             gpsTx.setTextColor(if (lastFix > 0 && age < 5000) Sport.RED_SOFT else Sport.OFF)
             if (lastFix > 0 && age > 5000) gauge.set(0f, heading)
             if (n++ % 2 == 0) askNav()
