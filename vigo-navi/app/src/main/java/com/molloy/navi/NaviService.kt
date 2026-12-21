@@ -117,15 +117,20 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     /** Navi-Leser (Pfeil + Handy-GPS) gebunden halten: nach Updates bindet Android ihn manchmal nicht neu. */
+    private fun navAlive(): Boolean = try {
+        java.net.DatagramSocket().use { s -> s.soTimeout = 1500
+            val q = "VIGONAVI-NAV?".toByteArray(); s.send(DatagramPacket(q, q.size, java.net.InetAddress.getLoopbackAddress(), NavListener.PORT))
+            s.receive(DatagramPacket(ByteArray(64), 64)); true }
+    } catch (_: Exception) { false }
+
     private fun navWatch() {
         Thread.sleep(20_000)
         var tries = 0
         while (running) {
-            if (NavListener.bound) tries = 0
+            if (navAlive()) tries = 0
             else {
                 tries++
-                if (tries == 1) try { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, NavListener::class.java)) } catch (_: Exception) { }
-                else if (tries <= 4) sh2("cmd notification disallow_listener com.molloy.navi/com.molloy.navi.NavListener; sleep 1; cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1")
+                if (tries <= 4) sh2("cmd notification disallow_listener com.molloy.navi/com.molloy.navi.NavListener; sleep 1; cmd notification allow_listener com.molloy.navi/com.molloy.navi.NavListener 2>&1")
                 if (tries <= 5) log("Navi-Leser nicht gebunden – binde neu (Versuch $tries)")
             }
             Thread.sleep(if (tries in 1..4) 15_000 else 60_000)
@@ -734,7 +739,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     @Volatile private var btLostAt = 0L
     @Volatile private var lastRadioAt = 0L
     @Volatile private var btHold = false
-    private fun radioQuietMs() = android.os.SystemClock.elapsedRealtime() - maxOf(lastRadioAt, NavListener.lastAsk)
+    private fun radioQuietMs() = android.os.SystemClock.elapsedRealtime() - lastRadioAt
     // Merker in Datei, damit sie einen Neustart der Brücke (z. B. Update) überleben
     private val byUsFile get() = File(File(LOGF).parentFile, "by_us")
     private fun byUs(k: String) = try { byUsFile.readText().contains(k) } catch (_: Throwable) { false }
