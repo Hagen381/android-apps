@@ -173,7 +173,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                         sh("am force-stop $pkg"); log("App beendet: $pkg")
                     } else log("Beenden abgelehnt: $pkg")
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
-                    val b = "AKKU ${akku()}".toByteArray()
+                    if (btName.isEmpty()) btName = sh2("settings get secure bluetooth_name").trim().let { if (it == "null") "" else it }
+                    val b = "AKKU ${akku()}\t$btName".toByteArray()
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                 } else if (String(p.data, 0, p.length).startsWith("VIGONAVI-NAV?")) {
                     val addr = p.address; val port = p.port
@@ -737,6 +738,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     @Volatile private var btLostAt = 0L
+    @Volatile private var btName = ""
     @Volatile private var lastRadioAt = 0L
     @Volatile private var btHold = false
     private fun radioQuietMs() = android.os.SystemClock.elapsedRealtime() - lastRadioAt

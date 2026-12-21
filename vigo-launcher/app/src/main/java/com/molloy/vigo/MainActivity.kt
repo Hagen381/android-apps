@@ -305,6 +305,8 @@ object PhoneInfo {
     // Genauer Wert von der Brücke in „Vigo Navi“ (Bluetooth liefert nur 5 Stufen)
     @Volatile private var bridgeBattery = -1
     @Volatile private var bridgeTime = 0L
+    /** Bluetooth-Name des Handys, von dem der Brücken-Akku stammt (nur diesem Gerät zuordnen). */
+    @Volatile private var bridgeName = ""
     private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /** true nach Trennen/Wechsel von Hand: Brücke auf dem Handy verbindet dann nicht selbst neu (bis Zündung neu). */
@@ -329,10 +331,11 @@ object PhoneInfo {
                     s.broadcast = true; s.soTimeout = 1500
                     val q = "VIGONAVI-AKKU?".toByteArray()
                     for (a in LightLink.targets(app)) try { s.send(java.net.DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
-                    val buf = ByteArray(64); val pk = java.net.DatagramPacket(buf, buf.size)
+                    val buf = ByteArray(256); val pk = java.net.DatagramPacket(buf, buf.size)
                     s.receive(pk)
-                    val v = String(pk.data, 0, pk.length).removePrefix("AKKU ").trim().split(" ")[0].toIntOrNull() ?: -1
-                    if (v in 0..100) { bridgeBattery = v; bridgeTime = android.os.SystemClock.elapsedRealtime() }
+                    val parts = String(pk.data, 0, pk.length).removePrefix("AKKU ").split("\t")
+                    val v = parts[0].trim().split(" ")[0].toIntOrNull() ?: -1
+                    if (v in 0..100) { bridgeBattery = v; bridgeName = parts.getOrNull(1)?.trim() ?: ""; bridgeTime = android.os.SystemClock.elapsedRealtime() }
                 }
             } catch (_: Exception) { }
             android.os.Handler(android.os.Looper.getMainLooper()).post { listener?.invoke() }
@@ -462,7 +465,7 @@ object PhoneInfo {
     }
 
     private fun batteryRaw(d: BluetoothDevice): Int {
-        if (bridgeBattery >= 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000) return bridgeBattery
+        if (bridgeBattery >= 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000 && bridgeName.isNotEmpty() && bridgeName == (try { d.name } catch (_: Exception) { null })) return bridgeBattery
         try {
             val v = d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int
             if (v in 0..100) return v
