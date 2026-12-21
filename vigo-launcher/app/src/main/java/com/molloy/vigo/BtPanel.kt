@@ -128,7 +128,8 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
         txt.addView(a.sportLabel(name, 21f, Col.WHITE, a.exo(true)))
         txt.addView(sub)
         r.addView(txt, LinearLayout.LayoutParams(0, -2, 1f))
-        r.addView(if (on) a.sportLabel("✓", 22f, Sport.GREEN, a.exo(true)) else a.sportLabel("VERBINDEN", 14f, Sport.RED, a.orbitron(true)))
+        r.addView(if (on && onTap != null) a.sportLabel("TRENNEN", 14f, Sport.RED, a.orbitron(true)).apply { setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10)); background = GradientDrawable().apply { cornerRadius = a.dpf(8f); setStroke(a.dp(1), Sport.RED) } }
+            else if (on) a.sportLabel("✓", 22f, Sport.GREEN, a.exo(true)) else a.sportLabel("VERBINDEN", 14f, Sport.RED, a.orbitron(true)))
         if (onTap != null) r.setOnClickListener { onTap() }
         list.addView(r, LinearLayout.LayoutParams(-1, a.dp(height)).apply { topMargin = a.dp(10) })
     }
@@ -163,7 +164,7 @@ class BtPanel(a: Activity) : SidePanel(a, "BLUETOOTH") {
         for (d in devs) {
             val on = d.address == active
             val name = try { d.name?.takeIf { it.isNotBlank() } ?: d.address } catch (_: Exception) { "Gerät" }
-            val sub = subLine(when { busy == d.address -> "verbinde …"; on -> "verbunden"; else -> "gekoppelt" },
+            val sub = subLine(when { busy == d.address -> "verbinde …"; on -> "verbunden"; PhoneInfo.manualOff == d.address -> "getrennt · antippen zum Verbinden"; else -> "gekoppelt" },
                 if (busy == d.address) Sport.YELLOW else Col.DIM)
             val bat = if (on) PhoneInfo.battery() else -1
             if (bat >= 0) {
@@ -173,7 +174,10 @@ class BtPanel(a: Activity) : SidePanel(a, "BLUETOOTH") {
             val dot = View(a).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (on) Sport.GREEN else 0xFF333333.toInt()) }
             }
-            row(dot, 16, name, sub, on, 92, if (on) null else ({
+            row(dot, 16, name, sub, on, 92, if (on) ({
+                PhoneInfo.disconnect(a, d)
+                for (t in listOf(1500L, 4000L)) postDelayed({ refresh() }, t)
+            }) else ({
                 busy = d.address; busyUntil = System.currentTimeMillis() + 15_000
                 PhoneInfo.connectTo(a, d)
                 refresh()

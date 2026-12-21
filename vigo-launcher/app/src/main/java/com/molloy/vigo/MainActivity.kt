@@ -332,6 +332,7 @@ object PhoneInfo {
 
     /** Kein Handy verbunden → das zuletzt verbundene (sonst ein gekoppeltes Telefon) aktiv über HFP und A2DP verbinden. */
     fun autoConnect(ctx: Context) {
+        if (manualOff != null) return
         if (device() != null) return
         try {
             val a = BluetoothAdapter.getDefaultAdapter() ?: return
@@ -379,7 +380,7 @@ object PhoneInfo {
                     when (i.action) {
                         BluetoothDevice.ACTION_ACL_DISCONNECTED -> lastBattery = -1
                         BluetoothDevice.ACTION_ACL_CONNECTED -> WifiKick.start(c)
-                        Intent.ACTION_SCREEN_ON -> autoConnect(c)
+                        Intent.ACTION_SCREEN_ON -> { manualOff = null; autoConnect(c) }
                         "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
                             val v = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                             if (v in 0..100) lastBattery = v
@@ -401,8 +402,19 @@ object PhoneInfo {
     fun lastSeen(c: Context, addr: String) = prefs(c).getLong("seen_$addr", 0L)
     fun lastBattery(c: Context, addr: String) = prefs(c).getInt("bat_$addr", -1)
 
+    /** Von Hand getrennt: Adresse; solange gesetzt, verbindet autoConnect nicht neu (bis Antippen oder Zündung neu). */
+    @Volatile var manualOff: String? = null
+
+    fun disconnect(c: Context, d: BluetoothDevice) {
+        manualOff = d.address
+        Thread {
+            for (p in listOf(a2dp, hfp)) try { p?.javaClass?.getMethod("disconnect", BluetoothDevice::class.java)?.invoke(p, d) } catch (_: Throwable) { }
+        }.start()
+    }
+
     /** Anderes gekoppeltes Gerät aktiv schalten: aktuelles trennen, dann HFP und A2DP mit dem neuen verbinden. */
     fun connectTo(c: Context, d: BluetoothDevice) {
+        manualOff = null
         val cur = device()
         Thread {
             try {
