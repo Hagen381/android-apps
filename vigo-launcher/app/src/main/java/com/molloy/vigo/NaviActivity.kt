@@ -34,6 +34,8 @@ import kotlin.concurrent.thread
 class NaviActivity : Activity(), SurfaceHolder.Callback {
     /** Apps, die beim Zurückholen verzerrt dargestellt werden: frisch starten (Tabs stellt die App selbst wieder her). */
     private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
+    /** Eigene Mirror-Kachel: Regenradar (TMD Surat Thani) als Vollbild-Ansicht im Vigo-Connector */
+    private val RADAR = "vigo.radar"
     companion object { const val EXTRA_MIRROR = "mirror" }
     private var mirror = false
     private lateinit var picker: FrameLayout
@@ -231,10 +233,11 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             pickerGrid.addView(sportLabel("Keine Apps gefunden.\nVigo-Connector auf dem Handy aktualisieren?", 20f, Sport.PALE, exo(true)).apply { gravity = Gravity.CENTER })
             return
         }
-        apps.chunked(if (apps.size > 8) 5 else 4).forEach { row ->
+        val tiles = apps + Triple<String, String, android.graphics.Bitmap?>("Regenradar", RADAR, null)
+        tiles.chunked(if (tiles.size > 8) 5 else 4).forEach { row ->
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             row.forEach { (name, pkg, bmp) ->
-                r.addView(appTile(name, bmp) { sendStartApp(pkg); showPicker(false) },
+                r.addView(appTile(name, bmp, if (pkg == RADAR) R.drawable.ic_cloud else R.drawable.ic_cast) { sendStartApp(pkg); showPicker(false) },
                     LinearLayout.LayoutParams(dp(200), dp(150)).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
             }
             pickerGrid.addView(r)
@@ -242,12 +245,12 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Kachel mit echtem App-Symbol und Namen, im Sport-Design. */
-    private fun appTile(name: String, bmp: android.graphics.Bitmap?, onClick: () -> Unit) = LinearLayout(this).apply {
+    private fun appTile(name: String, bmp: android.graphics.Bitmap?, icon: Int, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
         background = withRipple(ChamferBg(this@NaviActivity, 16f, false))
         isClickable = true; setOnClickListener { onClick() }
         addView(android.widget.ImageView(this@NaviActivity).apply {
-            if (bmp != null) setImageBitmap(bmp) else { setImageResource(R.drawable.ic_cast); setColorFilter(Sport.RED) }
+            if (bmp != null) setImageBitmap(bmp) else { setImageResource(icon); setColorFilter(Sport.RED) }
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(68), dp(68)))
         addView(sportLabel(name.uppercase(), 15f, Col.WHITE, orbitron(true)).apply {
@@ -355,6 +358,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     /** Gerade gezeigte App auf dem Handy beenden (Brücke: am force-stop, nur Apps aus der Mirror-Liste). */
     private fun killApp() {
         val pkg = currentPkg ?: return showPicker(true)
+        if (pkg == RADAR) { sendBack(); currentPkg = null; showPicker(true); return }  // Radar schließt sich mit Zurück, Connector nie beenden
         val ph = phoneAddr ?: return
         thread {
             try { java.net.DatagramSocket().use { s -> val b = "VIGONAVI-STOP $pkg".toByteArray(); s.send(java.net.DatagramPacket(b, b.size, ph, 27185)) } } catch (_: Exception) { }
@@ -363,7 +367,17 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         showPicker(true)
     }
 
-    private fun sendStartApp(pkg: String) = send { o ->
+    private fun sendStartApp(pkg: String) {
+        if (pkg == RADAR) {
+            currentPkg = pkg; lastData = android.os.SystemClock.elapsedRealtime()
+            val ph = phoneAddr ?: return
+            thread { try { java.net.DatagramSocket().use { s -> val b = "VIGONAVI-RADAR".toByteArray(); s.send(java.net.DatagramPacket(b, b.size, ph, 27185)) } } catch (_: Exception) { } }
+            return
+        }
+        sendApp(pkg)
+    }
+
+    private fun sendApp(pkg: String) = send { o ->
         currentPkg = pkg
         lastData = android.os.SystemClock.elapsedRealtime()  // App-Start: Wächter bekommt neue Schonfrist
         val b = (if (pkg in RESTART_APPS) "+$pkg" else pkg).toByteArray()

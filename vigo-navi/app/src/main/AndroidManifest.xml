@@ -31,6 +31,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Regenradar fürs Autoradio (Mirror); exported, damit die Brücke (Shell) es auf dem Mirror-Display starten kann -->
+        <activity
+            android:name=".RadarActivity"
+            android:exported="true"
+            android:label="Regenradar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <service
             android:name=".WatchService"
             android:exported="false"

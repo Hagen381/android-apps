@@ -160,6 +160,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 }
                 radioSeen(p.address)
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) continue
+                // Feste Aktion ohne Parameter: Regenradar auf dem Mirror-Display öffnen
+                if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
