@@ -176,7 +176,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        MediaHub.listen(onMedia)
+        MediaHub.listen(this, onMedia)
         PhoneInfo.listener = { refreshStatus() }
         card.refresh(); refreshStatus()
         AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
@@ -191,7 +191,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         try { (getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(gpsL) } catch (_: Exception) { }
-        MediaHub.unlisten(onMedia)
+        MediaHub.unlisten(this, onMedia)
         PhoneInfo.listener = null
         h.removeCallbacks(tick)
         AudioSwitch.listeners -= onAudio

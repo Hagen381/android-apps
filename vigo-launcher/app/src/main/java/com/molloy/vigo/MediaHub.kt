@@ -39,8 +39,54 @@ object MediaHub {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<() -> Unit>()
 
+    // Letzter Stand der Radio-Quelle (Bluetooth-Musik, USB …), solange das Handy angezeigt wird
+    @Volatile var fromPhone = false
+    @Volatile var phoneApp = ""
+    private var rTrack = Track()
+    private var rArt: Bitmap? = null
+    private var rPlaying = false
+    private var rPos = 0L
+    private var rPosTime = 0L
+    private var rSpeed = 1f
+    private var rSource = ""
+
     fun listen(l: () -> Unit) { listeners += l }
     fun unlisten(l: () -> Unit) { listeners -= l }
+
+    /** Startbildschirm und Player: Handy-Musik abfragen, solange sie sichtbar sind. */
+    fun listen(ctx: Context, l: () -> Unit) { listeners += l; PhoneMedia.start(ctx) }
+    fun unlisten(ctx: Context, l: () -> Unit) { listeners -= l; if (listeners.isEmpty()) PhoneMedia.stop() }
+
+    /**
+     * Stand vom Handy. Spielt das Handy, wird es angezeigt (auch wenn der Ton nicht übers Auto läuft).
+     * Pausiert es, bleibt es nur stehen, solange das Radio selbst nichts abspielt.
+     */
+    @Synchronized fun offerPhone(ctx: Context, t: Track, cover: Bitmap?, isPlaying: Boolean, pos: Long, spd: Float, app: String) {
+        if (!isPlaying && !fromPhone) return
+        if (!isPlaying && rPlaying) { releasePhone(ctx); return }
+        val newTrack = t != track || !fromPhone
+        fromPhone = true; phoneApp = app; source = "handy"
+        track = t
+        if (cover != null) art = cover
+        else if (newTrack) { art = null; if (t.title.isNotBlank()) CoverFetcher.fetch(ctx.applicationContext, t) }
+        playing = isPlaying; position = pos; positionTime = SystemClock.elapsedRealtime()
+        speed = if (spd == 0f) 1f else spd
+        changed()
+    }
+
+    fun radioSource(s: String) { rSource = s; if (!fromPhone) source = s }
+
+    @Synchronized fun radioArt(t: Track, b: Bitmap) { if (rTrack == t) rArt = b }
+
+    /** Zurück zur Radio-Quelle. */
+    @Synchronized fun releasePhone(ctx: Context) {
+        if (!fromPhone) return
+        fromPhone = false; phoneApp = ""
+        track = rTrack; playing = rPlaying; position = rPos; positionTime = rPosTime; speed = rSpeed; source = rSource
+        art = rArt
+        if (art == null && rTrack.title.isNotBlank()) CoverFetcher.fetch(ctx.applicationContext, rTrack)
+        changed()
+    }
     fun changed() { main.post { listeners.toList().forEach { it() } } }
 
     fun currentPosition(): Long =
@@ -48,7 +94,10 @@ object MediaHub {
             position + ((SystemClock.elapsedRealtime() - positionTime) * speed).toLong()
         else position
 
-    fun updateTrack(ctx: Context, t: Track, embeddedArt: Bitmap?) {
+    @Synchronized fun updateTrack(ctx: Context, t: Track, embeddedArt: Bitmap?) {
+        if (t != rTrack) rArt = null
+        rTrack = t; if (embeddedArt != null) rArt = embeddedArt
+        if (fromPhone) return
         val newTrack = t != track
         track = t
         if (embeddedArt != null) art = embeddedArt
@@ -59,7 +108,10 @@ object MediaHub {
         changed()
     }
 
-    fun updateState(isPlaying: Boolean, pos: Long, posTime: Long, spd: Float) {
+    @Synchronized fun updateState(isPlaying: Boolean, pos: Long, posTime: Long, spd: Float) {
+        rPlaying = isPlaying; rPos = pos; rPosTime = if (posTime > 0) posTime else SystemClock.elapsedRealtime()
+        rSpeed = if (spd == 0f) 1f else spd
+        if (fromPhone) return
         playing = isPlaying
         position = pos
         positionTime = if (posTime > 0) posTime else SystemClock.elapsedRealtime()
@@ -68,6 +120,7 @@ object MediaHub {
     }
 
     fun playPause(ctx: Context) {
+        if (fromPhone) { PhoneMedia.send(ctx, "toggle"); return }
         val c = controller
         val wasPlaying = playing
         if (c != null) {
@@ -97,11 +150,13 @@ object MediaHub {
     }
 
     fun next(ctx: Context) {
+        if (fromPhone) { PhoneMedia.send(ctx, "next"); return }
         val c = controller
         if (c != null) c.transportControls.skipToNext() else key(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
     }
 
     fun prev(ctx: Context) {
+        if (fromPhone) { PhoneMedia.send(ctx, "prev"); return }
         val c = controller
         if (c != null) c.transportControls.skipToPrevious() else key(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
     }
@@ -189,6 +244,7 @@ object CoverFetcher {
                         } else if (answered) none.writeText("")
                     }
                 }
+                if (bmp != null) MediaHub.radioArt(t, bmp)
                 if (bmp != null && MediaHub.track == t && MediaHub.art == null) {
                     MediaHub.art = bmp
                     MediaHub.changed()

@@ -93,7 +93,7 @@ class MediaListener : NotificationListenerService() {
         current?.unregisterCallback(callback)
         current = best
         MediaHub.controller = best
-        MediaHub.source = best?.packageName ?: ""
+        MediaHub.radioSource(best?.packageName ?: "")
         if (best != null) {
             best.registerCallback(callback, main)
             pushMeta(best.metadata)

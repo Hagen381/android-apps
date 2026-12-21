@@ -1,6 +1,11 @@
 package com.molloy.navi
 
 import android.app.Notification
+import android.content.ComponentName
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.location.Location
@@ -81,12 +86,94 @@ class NavListener : NotificationListenerService() {
                     val b = when {
                         m.startsWith("VIGONAVI-NAV?") -> reply
                         m.startsWith("VIGONAVI-GPS?") -> gpsReply()
+                        m.startsWith("VIGONAVI-MEDIA?") -> mediaReply()
+                        m.startsWith("VIGONAVI-COVER?") -> coverReply(m.substringAfter(" ", "").trim())
+                        m.startsWith("VIGONAVI-MEDIA ") -> { mediaCmd(m.substringAfter(" ").trim()); mediaReply() }
                         else -> continue
                     }.toByteArray(Charsets.UTF_8)
                     try { s.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                 }
             } catch (_: Exception) { sock = null }
         }
+    }
+
+    // ---------- Musik und Podcasts des Handys fürs Radio (auch wenn sie nicht übers Auto laufen) ----------
+    private var coverKey = ""
+    private var coverBmp: android.graphics.Bitmap? = null
+    private var coverB64Key = ""
+    private var coverB64 = ""
+
+    private fun mediaCtl(): MediaController? {
+        val list = try {
+            (getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager)
+                .getActiveSessions(ComponentName(this, NavListener::class.java))
+        } catch (_: Exception) { return null }
+        return list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: list.firstOrNull { it.metadata != null }
+    }
+
+    /** „VIGONAVI-MEDIA\tPaket\tApp\tTitel\tInterpret\tAlbum\tDauer\tPosition\tspielt(0/1)\tTempo\tCover-Kennung“ oder „VIGONAVI-MEDIA-“. */
+    @Synchronized private fun mediaReply(): String {
+        val c = mediaCtl() ?: return "VIGONAVI-MEDIA-"
+        val md = c.metadata ?: return "VIGONAVI-MEDIA-"
+        fun s(k: String) = (md.getString(k) ?: "").replace('\t', ' ').replace('\n', ' ').trim()
+        val title = s(MediaMetadata.METADATA_KEY_TITLE).ifEmpty { s(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) }
+        if (title.isEmpty()) return "VIGONAVI-MEDIA-"
+        val artist = s(MediaMetadata.METADATA_KEY_ARTIST).ifEmpty { s(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) }.ifEmpty { s(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) }
+        val album = s(MediaMetadata.METADATA_KEY_ALBUM)
+        val dur = md.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        val st = c.playbackState
+        val playing = st?.state == PlaybackState.STATE_PLAYING
+        val speed = st?.playbackSpeed?.takeIf { it != 0f } ?: 1f
+        var pos = st?.position ?: 0L
+        if (playing && st != null && st.lastPositionUpdateTime > 0)
+            pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * speed).toLong()
+        if (pos < 0) pos = 0
+        val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(c.packageName, 0)).toString() } catch (_: Exception) { c.packageName }
+        val bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        coverBmp = bmp
+        coverKey = if (bmp == null) "" else Integer.toHexString("${c.packageName}|$title|$artist|${bmp.width}x${bmp.height}|${sample(bmp)}".hashCode())
+        return "VIGONAVI-MEDIA\t${c.packageName}\t${label.replace('\t', ' ')}\t$title\t$artist\t$album\t$dur\t$pos\t${if (playing) 1 else 0}\t$speed\t$coverKey"
+    }
+
+    /** Ein paar Bildpunkte als Fingerabdruck – jede Abfrage liefert ein neues Bitmap-Objekt. */
+    private fun sample(b: android.graphics.Bitmap): Int {
+        var h = 0
+        try { for (i in 1..4) for (j in 1..4) h = h * 31 + b.getPixel(b.width * i / 5, b.height * j / 5) } catch (_: Exception) { }
+        return h
+    }
+
+    /** Cover als JPEG (max. 300 px, Base64): „VIGONAVI-COVER\tKennung\tDaten“ oder „VIGONAVI-COVER-“. */
+    @Synchronized private fun coverReply(key: String): String {
+        if (key.isEmpty() || key != coverKey) return "VIGONAVI-COVER-"
+        if (coverB64Key != key) {
+            val b = coverBmp ?: return "VIGONAVI-COVER-"
+            val f = 300f / maxOf(b.width, b.height)
+            val sc = if (f < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true) else b
+            var q = 85
+            var data: ByteArray
+            do {
+                val out = ByteArrayOutputStream(); sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out)
+                data = out.toByteArray(); q -= 15
+            } while (data.size > 40_000 && q > 30)
+            coverB64 = Base64.encodeToString(data, Base64.NO_WRAP); coverB64Key = key
+        }
+        return "VIGONAVI-COVER\t$key\t$coverB64"
+    }
+
+    /** Steuerung vom Radio: play, pause, toggle, next, prev. */
+    private fun mediaCmd(cmd: String) {
+        val c = mediaCtl() ?: return
+        val t = c.transportControls
+        when (cmd) {
+            "play" -> t.play()
+            "pause" -> t.pause()
+            "toggle" -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+            "next" -> t.skipToNext()
+            "prev" -> t.skipToPrevious()
+        }
+        Thread.sleep(400)
     }
 
     override fun onListenerDisconnected() { bound = false; try { sock?.close() } catch (_: Exception) { }; sock = null }

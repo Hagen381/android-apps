@@ -95,12 +95,12 @@ class PlayerActivity : Activity() {
     }
 
     override fun onResume() {
-        super.onResume(); MediaHub.listen(onMedia); refresh(); h.post(tick)
+        super.onResume(); MediaHub.listen(this, onMedia); refresh(); h.post(tick)
         AudioSwitch.listeners += onAudio; onAudio(); AudioSwitch.refresh(this)
     }
 
     override fun onPause() {
-        super.onPause(); MediaHub.unlisten(onMedia); h.removeCallbacks(tick); AudioSwitch.listeners -= onAudio
+        super.onPause(); MediaHub.unlisten(this, onMedia); h.removeCallbacks(tick); AudioSwitch.listeners -= onAudio
     }
 
     private fun refresh() {
@@ -111,7 +111,8 @@ class PlayerActivity : Activity() {
                           else "Musikzugriff in „Vigo Einrichtung“ erlauben"
             album.text = ""
         } else {
-            tvTitle.text = t.title; artist.text = t.artist; album.text = t.album
+            tvTitle.text = t.title; artist.text = t.artist
+            album.text = if (MediaHub.fromPhone) listOf(t.album, "am Handy · ${MediaHub.phoneApp}").filter { it.isNotBlank() }.joinToString("  ·  ") else t.album
         }
         val art = MediaHub.art
         if (art != null) {
