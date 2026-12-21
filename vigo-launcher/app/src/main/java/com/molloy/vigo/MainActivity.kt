@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         h.post(heartbeat)
+        TapGlow.register(application)
         window.decorView.background = GrillBg(this, 0.735f, true)
         ReverseService.start(this)
         PhoneInfo.init(this)
