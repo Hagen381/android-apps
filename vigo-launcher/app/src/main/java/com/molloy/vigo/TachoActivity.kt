@@ -52,6 +52,8 @@ class TachoActivity : Activity() {
     private val profile = ArrayList<Float>()
     private var lastProfileDist = -999.0
     private var slopePct = 0.0
+    private var sAlt = Double.NaN
+    private var slopeBaro = false
     private var heading = -1f
     private var navIconKey = ""
 
@@ -154,6 +156,10 @@ class TachoActivity : Activity() {
                             f[4].toFloat().let { if (it >= 0) bearing = it }
                             f[5].toDouble().let { if (it > -9000) altitude = it }
                             accuracy = f[7].toFloat()
+                            if (f.size >= 10) extras = android.os.Bundle().apply {
+                                putDouble("msl", f[8].toDoubleOrNull() ?: -9999.0)
+                                putFloat("press", f[9].toFloatOrNull() ?: -1f)
+                            }
                         }
                         phoneFix = android.os.SystemClock.elapsedRealtime()
                         h.post { src = "Handy"; onFix(l) }
@@ -176,15 +182,23 @@ class TachoActivity : Activity() {
 
         if (p != null) dist += p.distanceTo(l).toDouble()
         prev = l
-        if (l.hasAltitude()) {
-            alt = if (alt.isNaN()) l.altitude else alt * 0.8 + l.altitude * 0.2
+        // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
+        val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0
+        val pr = l.extras?.getFloat("press", -1f) ?: -1f
+        val raw = if (msl > -9000) msl else if (l.hasAltitude()) l.altitude else Double.NaN
+        if (!raw.isNaN()) {
+            alt = if (alt.isNaN()) raw else alt * 0.8 + raw * 0.2
             altTx.text = zero("${alt.roundToInt()} m")
-            samples.addLast(dist to alt)
+            val baro = pr > 0f
+            if (baro != slopeBaro) { slopeBaro = baro; samples.clear(); sAlt = Double.NaN }
+            val sRaw = if (baro) android.hardware.SensorManager.getAltitude(1013.25f, pr).toDouble() else raw
+            sAlt = if (sAlt.isNaN()) sRaw else if (baro) sAlt * 0.5 + sRaw * 0.5 else sAlt * 0.8 + sRaw * 0.2
+            samples.addLast(dist to sAlt)
             while (samples.size > 2 && dist - samples.elementAt(1).first >= 80.0) samples.removeFirst()
             val first = samples.first()
             val run = dist - first.first
             if (v >= 8f && run >= 40.0) {
-                val s = ((alt - first.second) / run * 100.0).coerceIn(-30.0, 30.0)
+                val s = ((sAlt - first.second) / run * 100.0).coerceIn(-30.0, 30.0)
                 slopePct = slopePct * 0.6 + s * 0.4
             } else if (v < 3f) slopePct *= 0.9
             val r = slopePct.roundToInt()

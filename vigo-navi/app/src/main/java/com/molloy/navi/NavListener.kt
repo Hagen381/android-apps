@@ -41,6 +41,15 @@ class NavListener : NotificationListenerService() {
     @Volatile private var fix: Location? = null
     @Volatile private var gpsNote = "noch kein Fix"
     private var gpsStarted = false
+    // Luftdruck (S22 hat einen Barometer) – geglättet, hPa; -1 = keiner
+    @Volatile private var press = -1f
+    private var altConv: android.location.altitude.AltitudeConverter? = null
+    private val pressL = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val v = e.values[0]; press = if (press < 0) v else press * 0.8f + v * 0.2f
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
     private val gpsL = object : LocationListener {
         override fun onLocationChanged(l: Location) { fix = l }
         @Deprecated("") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -54,6 +63,10 @@ class NavListener : NotificationListenerService() {
         try {
             (getSystemService(LOCATION_SERVICE) as LocationManager).requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, gpsL, Looper.getMainLooper())
             gpsStarted = true; gpsNote = "warte auf Fix"
+            try {
+                val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+                sm.getDefaultSensor(android.hardware.Sensor.TYPE_PRESSURE)?.let { sm.registerListener(pressL, it, android.hardware.SensorManager.SENSOR_DELAY_UI) }
+            } catch (_: Exception) { }
         } catch (e: Exception) { gpsNote = "kein Ortungsrecht" }
     }
 
@@ -62,7 +75,15 @@ class NavListener : NotificationListenerService() {
         val l = fix ?: return "VIGONAVI-GPS-\t$gpsNote"
         val age = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
         if (age > 3000) return "VIGONAVI-GPS-\tFix zu alt (${age / 1000} s)"
-        return "VIGONAVI-GPS\t${l.latitude}\t${l.longitude}\t${if (l.hasSpeed()) l.speed * 3.6f else -1f}\t${if (l.hasBearing()) l.bearing else -1f}\t${if (l.hasAltitude()) l.altitude else -9999.0}\t$age\t${l.accuracy}"
+        // Höhe über dem Meeresspiegel (Android 14+), sonst -9999
+        var msl = -9999.0
+        if (android.os.Build.VERSION.SDK_INT >= 34 && l.hasAltitude()) {
+            try {
+                if (!l.hasMslAltitude()) (altConv ?: android.location.altitude.AltitudeConverter().also { altConv = it }).addMslAltitudeToLocation(this, l)
+                if (l.hasMslAltitude()) msl = l.mslAltitudeMeters
+            } catch (_: Exception) { }
+        }
+        return "VIGONAVI-GPS\t${l.latitude}\t${l.longitude}\t${if (l.hasSpeed()) l.speed * 3.6f else -1f}\t${if (l.hasBearing()) l.bearing else -1f}\t${if (l.hasAltitude()) l.altitude else -9999.0}\t$age\t${l.accuracy}\t$msl\t$press"
     }
     @Volatile private var sock: DatagramSocket? = null
     private var iconKey = ""
