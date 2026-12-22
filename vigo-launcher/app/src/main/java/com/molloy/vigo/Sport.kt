@@ -17,15 +17,31 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/** Farbschema: Rot (Standard) oder Blau. Wird beim App-Start geladen, Umschalten baut die Seiten neu auf. */
+object Theme {
+    @Volatile var blue = false
+    fun load(ctx: Context) { blue = ctx.getSharedPreferences("start", Context.MODE_PRIVATE).getBoolean("theme_blue", false) }
+    fun set(ctx: Context, b: Boolean) { blue = b; ctx.getSharedPreferences("start", Context.MODE_PRIVATE).edit().putBoolean("theme_blue", b).apply() }
+}
+
+/** Themenfarbe: Rottöne werden im blauen Schema zu Blautönen (gleiche Helligkeit und Sättigung). */
+fun tc(c: Int): Int {
+    if (!Theme.blue) return c
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c, hsv)
+    hsv[0] = (hsv[0] + 222f) % 360f
+    return android.graphics.Color.HSVToColor(c ushr 24, hsv)
+}
+
 /** Stil „Sport Digital“ (Entwurf C): Orbitron für Uhr und Kacheln, Exo 2 für Texte, rote Neon-Linien. */
 object Sport {
-    const val RED = 0xFFFF3A24.toInt()
-    const val RED_SOFT = 0xFFFF8F80.toInt()
-    const val RED_TEXT = 0xFFFF9E92.toInt()
-    const val PALE = 0xFFFFD7D0.toInt()
+    val RED get() = tc(0xFFFF3A24.toInt())
+    val RED_SOFT get() = tc(0xFFFF8F80.toInt())
+    val RED_TEXT get() = tc(0xFFFF9E92.toInt())
+    val PALE get() = tc(0xFFFFD7D0.toInt())
     const val GREEN = 0xFF5DFF8A.toInt()
     const val YELLOW = 0xFFFFD24A.toInt()
-    const val OFF = 0xFF8A6A66.toInt()
+    val OFF get() = tc(0xFF8A6A66.toInt())
 
     private var cache = HashMap<Int, Typeface>()
     fun font(ctx: Context, res: Int): Typeface =
@@ -59,14 +75,14 @@ class ChamferBg(private val ctx: Context, private val cutDp: Float, private val 
         path.moveTo(l + cut, t); path.lineTo(r, t); path.lineTo(r, btm - cut)
         path.lineTo(r - cut, btm); path.lineTo(l, btm); path.lineTo(l, t + cut); path.close()
         fill.shader = if (horizontal)
-            LinearGradient(l, 0f, r, 0f, intArrayOf(0x38FF2819, 0xA60A0202.toInt(), 0xA60A0202.toInt()),
+            LinearGradient(l, 0f, r, 0f, intArrayOf(tc(0x38FF2819), tc(0xA60A0202.toInt()), tc(0xA60A0202.toInt())),
                 floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-        else LinearGradient(0f, t, 0f, btm, 0x40FF2819, 0xB30A0202.toInt(), Shader.TileMode.CLAMP)
-        if (active) fill.shader = LinearGradient(0f, t, 0f, btm, 0xF0FF2A14.toInt(), 0xC0801008.toInt(), Shader.TileMode.CLAMP)
+        else LinearGradient(0f, t, 0f, btm, tc(0x40FF2819), tc(0xB30A0202.toInt()), Shader.TileMode.CLAMP)
+        if (active) fill.shader = LinearGradient(0f, t, 0f, btm, tc(0xF0FF2A14.toInt()), tc(0xC0801008.toInt()), Shader.TileMode.CLAMP)
         c.drawPath(path, fill)
-        glow.color = 0x40FF2814; glow.strokeWidth = 6 * d
+        glow.color = tc(0x40FF2814); glow.strokeWidth = 6 * d
         c.drawPath(path, glow)
-        line.color = if (active) 0xFFFFFFFF.toInt() else 0xCCFF3A24.toInt(); line.strokeWidth = (if (active) 2.5f else 1.5f) * d
+        line.color = if (active) 0xFFFFFFFF.toInt() else tc(0xCCFF3A24.toInt()); line.strokeWidth = (if (active) 2.5f else 1.5f) * d
         c.drawPath(path, line)
     }
     override fun setAlpha(alpha: Int) {}
@@ -85,7 +101,7 @@ class SlantBg(private val ctx: Context) : Drawable() {
         path.reset()
         path.moveTo(b.left + s, b.top.toFloat()); path.lineTo(b.right.toFloat(), b.top.toFloat())
         path.lineTo(b.right - s, b.bottom.toFloat()); path.lineTo(b.left.toFloat(), b.bottom.toFloat()); path.close()
-        p.color = 0x24FF2819
+        p.color = tc(0x24FF2819)
         c.drawPath(path, p)
         p.color = Sport.RED
         c.drawRect(b.left.toFloat(), b.bottom - 2 * d, b.right - s, b.bottom.toFloat(), p)
@@ -96,7 +112,7 @@ class SlantBg(private val ctx: Context) : Drawable() {
 }
 
 fun Context.withRipple(bg: Drawable): RippleDrawable =
-    RippleDrawable(ColorStateList.valueOf(0x40FF5A46), bg, null)
+    RippleDrawable(ColorStateList.valueOf(tc(0x40FF5A46)), bg, null)
 
 /** Knopf der oberen Leiste: Symbol + Text. */
 class Pill(ctx: Context, iconRes: Int, text: String, onClick: () -> Unit) : LinearLayout(ctx) {
@@ -141,7 +157,7 @@ fun android.app.Activity.sportHeader(title: String, right: android.view.View?): 
         addView(homeButton { finish() }, LinearLayout.LayoutParams(dp(72), dp(52)))
         addView(sportLabel(title, 28f, Col.WHITE, orbitron(true)).apply {
             letterSpacing = 0.08f
-            setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt())
+            setShadowLayer(dpf(14f), 0f, 0f, tc(0xFFFF2A14.toInt()))
             setPadding(dp(26), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (right != null) addView(right)
@@ -160,7 +176,7 @@ fun Context.sportButton(text: String, sizeSp: Float = 22f, onClick: () -> Unit):
 /** Rotes Neon für Schieberegler. */
 fun android.widget.SeekBar.sporty() {
     progressTintList = ColorStateList.valueOf(Sport.RED)
-    progressBackgroundTintList = ColorStateList.valueOf(0x66FF3A24)
+    progressBackgroundTintList = ColorStateList.valueOf(tc(0x66FF3A24))
     thumbTintList = ColorStateList.valueOf(Col.WHITE)
 }
 

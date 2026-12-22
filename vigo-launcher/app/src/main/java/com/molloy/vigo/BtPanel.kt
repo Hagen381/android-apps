@@ -67,7 +67,7 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
     protected val panel = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(a.dp(26), a.dp(22), a.dp(26), a.dp(22))
-        background = GradientDrawable().apply { setColor(0xF5080505.toInt()) }
+        background = GradientDrawable().apply { setColor(tc(0xF5080505.toInt())) }
         elevation = a.dpf(16f)
         isClickable = true
     }
@@ -80,7 +80,7 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
         setOnClickListener { hide() }
         val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(a.sportLabel(title, 24f, Col.WHITE, a.orbitron(true)).apply {
-            letterSpacing = 0.15f; setShadowLayer(a.dpf(12f), 0f, 0f, 0xFFFF2A14.toInt())
+            letterSpacing = 0.15f; setShadowLayer(a.dpf(12f), 0f, 0f, tc(0xFFFF2A14.toInt()))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(a.sportLabel("✕", 26f, Sport.RED_SOFT, a.exo(true)).apply {
             setPadding(a.dp(16), a.dp(4), a.dp(4), a.dp(4)); setOnClickListener { hide() }
@@ -104,7 +104,7 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
     protected fun footButton(text: String, onClick: () -> Unit) = footer.addView(
         a.sportLabel(text, 14f, Sport.RED_SOFT, a.orbitron()).apply {
             gravity = Gravity.CENTER; letterSpacing = 0.1f
-            background = GradientDrawable().apply { setColor(0xFF0D0908.toInt()); setStroke(a.dp(2), 0xFF5A4440.toInt()); cornerRadius = a.dpf(10f) }
+            background = GradientDrawable().apply { setColor(tc(0xFF0D0908.toInt())); setStroke(a.dp(2), tc(0xFF5A4440.toInt())); cornerRadius = a.dpf(10f) }
             setOnClickListener { onClick() }
         }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (footer.childCount > 0) leftMargin = a.dp(12) })
 
@@ -119,8 +119,8 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(a.dp(16), 0, a.dp(16), 0)
             background = GradientDrawable().apply {
-                setColor(0xFF0B0807.toInt()); cornerRadius = a.dpf(12f)
-                setStroke(a.dp(if (on) 2 else 1), if (on) Sport.GREEN else 0xFF2E201E.toInt())
+                setColor(tc(0xFF0B0807.toInt())); cornerRadius = a.dpf(12f)
+                setStroke(a.dp(if (on) 2 else 1), if (on) Sport.GREEN else tc(0xFF2E201E.toInt()))
             }
         }
         r.addView(lead, LinearLayout.LayoutParams(a.dp(leadW), a.dp(if (leadW > 20) 24 else 16)).apply { rightMargin = a.dp(16) })
@@ -301,7 +301,7 @@ class WifiPanel(a: Activity) : SidePanel(a, "WLAN") {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
             setPadding(a.dp(22), a.dp(20), a.dp(22), a.dp(20))
-            background = GradientDrawable().apply { setColor(0xF80A0606.toInt()); setStroke(a.dp(2), Sport.RED); cornerRadius = a.dpf(14f) }
+            background = GradientDrawable().apply { setColor(tc(0xF80A0606.toInt())); setStroke(a.dp(2), Sport.RED); cornerRadius = a.dpf(14f) }
             elevation = a.dpf(20f)
         }
         box.addView(a.sportLabel("PASSWORT FÜR „$ssid“", 16f, Col.WHITE, a.orbitron(true)).apply { letterSpacing = 0.08f })
@@ -309,7 +309,7 @@ class WifiPanel(a: Activity) : SidePanel(a, "WLAN") {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Col.TEXT); textSize = 22f; typeface = a.exo(true); setSingleLine()
             setPadding(a.dp(16), 0, a.dp(16), 0)
-            background = GradientDrawable().apply { setColor(0xFF0D0908.toInt()); setStroke(a.dp(2), 0xFF5A4440.toInt()); cornerRadius = a.dpf(10f) }
+            background = GradientDrawable().apply { setColor(tc(0xFF0D0908.toInt())); setStroke(a.dp(2), tc(0xFF5A4440.toInt())); cornerRadius = a.dpf(10f) }
         }
         val fr = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fr.addView(field, LinearLayout.LayoutParams(0, a.dp(56), 1f))
@@ -326,7 +326,7 @@ class WifiPanel(a: Activity) : SidePanel(a, "WLAN") {
         val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         fun b(t: String, main: Boolean, f: () -> Unit) = btns.addView(a.sportLabel(t, 15f, if (main) Col.WHITE else Sport.RED_SOFT, a.orbitron(true)).apply {
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(if (main) 0xFF2A0D09.toInt() else 0xFF0D0908.toInt()); setStroke(a.dp(2), if (main) Sport.RED else 0xFF5A4440.toInt()); cornerRadius = a.dpf(10f) }
+            background = GradientDrawable().apply { setColor(if (main) tc(0xFF2A0D09.toInt()) else tc(0xFF0D0908.toInt())); setStroke(a.dp(2), if (main) Sport.RED else tc(0xFF5A4440.toInt())); cornerRadius = a.dpf(10f) }
             setOnClickListener { f() }
         }, LinearLayout.LayoutParams(0, a.dp(54), 1f).apply { if (btns.childCount > 0) leftMargin = a.dp(14) })
         b("ABBRECHEN", false) { closePw() }

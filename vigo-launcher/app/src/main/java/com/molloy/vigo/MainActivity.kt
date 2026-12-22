@@ -90,6 +90,11 @@ class MainActivity : Activity() {
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
         pNight = Pill(this, R.drawable.ic_sun, "Tag") { toggleNight() }
         pill(pNight)
+        // Farbschema Rot / Blau
+        pill(Pill(this, R.drawable.ic_light, if (Theme.blue) "Blau" else "Rot") {
+            Theme.set(this, !Theme.blue)
+            recreate()
+        })
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
         pill(pAudio)
         // Tacho: kleines Symbol
@@ -101,7 +106,7 @@ class MainActivity : Activity() {
         bright = android.widget.SeekBar(this).apply {
             max = 255
             progressTintList = android.content.res.ColorStateList.valueOf(Sport.RED)
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x55FF3A24)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(tc(0x55FF3A24))
             thumbTintList = android.content.res.ColorStateList.valueOf(Sport.RED)
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: android.widget.SeekBar, v: Int, user: Boolean) { if (user) setBrightness(v.coerceAtLeast(1)) }
@@ -133,7 +138,7 @@ class MainActivity : Activity() {
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         clock = sportLabel("00:00", 120f, Col.WHITE, orbitron()).apply {
             ellipsize = null  // Uhr nie mit „…“ abschneiden
-            setShadowLayer(dpf(22f), 0f, 0f, 0xFFFF2A14.toInt())
+            setShadowLayer(dpf(22f), 0f, 0f, tc(0xFFFF2A14.toInt()))
             isLongClickable = true
             setOnLongClickListener { launchPackage(PKG_SETTINGS); true }
         }
@@ -505,7 +510,7 @@ class MusicCard(private val a: Activity) : LinearLayout(a) {
     private val cover = ImageView(a)
     private val title = a.sportLabel("", 26f, Col.WHITE, a.exo(true))
     private val sub = a.sportLabel("", 19f, Sport.RED_TEXT, a.exo())
-    private val bar = ProgressLine(a, 6).apply { trackColor = 0x33FF3A24; fillColor = Sport.RED }
+    private val bar = ProgressLine(a, 6).apply { trackColor = tc(0x33FF3A24); fillColor = Sport.RED }
     private val playBtn: ImageView
 
     init {

@@ -21,18 +21,18 @@ import android.widget.Toast
 /** Farben aus den Entwürfen (dunkel, Grün für Navigation, Mint als Akzent). */
 object Col {
     const val BG = 0xFF111111.toInt()
-    const val TILE = 0x8C140505.toInt()
-    const val CARD = 0x8C140505.toInt()
-    const val NAV = 0x52FF3C28.toInt()
-    const val GLOW = 0x99501010.toInt()
-    const val ACCENT = 0xFFFF6B5A.toInt()
+    val TILE get() = tc(0x8C140505.toInt())
+    val CARD get() = tc(0x8C140505.toInt())
+    val NAV get() = tc(0x52FF3C28.toInt())
+    val GLOW get() = tc(0x99501010.toInt())
+    val ACCENT get() = tc(0xFFFF6B5A.toInt())
     const val TEXT = 0xFFEEEEEE.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
     const val DIM = 0xFF999999.toInt()
     const val DIM2 = 0xFF777777.toInt()
     const val TRACK = 0xFF333333.toInt()
-    const val COVER = 0xFF3A1512.toInt()
-    const val COVER_ICON = 0xFFFF6B5A.toInt()
+    val COVER get() = tc(0xFF3A1512.toInt())
+    val COVER_ICON get() = tc(0xFFFF6B5A.toInt())
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -43,9 +43,9 @@ fun Context.rounded(color: Int, radiusDp: Int): GradientDrawable =
     GradientDrawable().apply {
         setColor(color); cornerRadius = dpf(radiusDp.toFloat())
         when (color) {
-            Col.NAV -> setStroke(dp(2), 0xB3FF7864.toInt())
-            Col.GLOW -> setStroke(dp(3), 0xE6FF4A30.toInt())
-            Col.TILE, Col.CARD -> setStroke(dp(1).coerceAtLeast(2), 0x66FF5A46)
+            Col.NAV -> setStroke(dp(2), tc(0xB3FF7864.toInt()))
+            Col.GLOW -> setStroke(dp(3), tc(0xE6FF4A30.toInt()))
+            Col.TILE, Col.CARD -> setStroke(dp(1).coerceAtLeast(2), tc(0x66FF5A46))
         }
     }
 
@@ -162,7 +162,7 @@ class ChampagneBg(private val ctx: android.content.Context) : android.graphics.d
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
         c.drawColor(0xFF0C0B09.toInt())
         p.shader = android.graphics.RadialGradient(w * 0.7f, 0f, maxOf(w, h) * 0.75f,
-            intArrayOf(0xFF5A4A33.toInt(), 0xFF231D15.toInt(), 0xFF0C0B09.toInt()), floatArrayOf(0f, 0.45f, 1f),
+            intArrayOf(0xFF5A4A33.toInt(), tc(0xFF231D15.toInt()), 0xFF0C0B09.toInt()), floatArrayOf(0f, 0.45f, 1f),
             android.graphics.Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p); p.shader = null
         // Schriftzug
@@ -196,11 +196,12 @@ class ChampagneBg(private val ctx: android.content.Context) : android.graphics.d
  */
 class GrillBg(private val ctx: android.content.Context, private val emblemX: Float = 0.5f,
               private val sport: Boolean = false) : android.graphics.drawable.Drawable() {
-    companion object { private var bmp: android.graphics.Bitmap? = null }
+    companion object { private var bmp: android.graphics.Bitmap? = null; private var bmpBlue = false }
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     private fun bitmap(): android.graphics.Bitmap? {
-        if (bmp == null) bmp = try {
-            android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.grill,
+        if (bmp == null || bmpBlue != Theme.blue) bmp = try {
+            bmpBlue = Theme.blue
+            android.graphics.BitmapFactory.decodeResource(ctx.resources, if (Theme.blue) R.drawable.grill_blau else R.drawable.grill,
                 android.graphics.BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })
         } catch (_: Throwable) { null }
         return bmp
@@ -214,7 +215,8 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
             val zoom = if (sport) 1.06f else 1f
             val s = maxOf(h / b.height, w / b.width) * zoom
             val dw = b.width * s; val dh = b.height * s
-            val left = if (sport) w * emblemX - dw * 0.49f else (w * emblemX - dw * 0.49f).coerceIn(w - dw, 0f)
+            val em = if (bmpBlue) 0.46f else 0.49f   // Lage des Toyota-Zeichens im Foto
+            val left = if (sport) w * emblemX - dw * em else (w * emblemX - dw * em).coerceIn(w - dw, 0f)
             val m = android.graphics.ColorMatrix()
             if (sport) {
                 m.setSaturation(1.4f)

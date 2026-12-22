@@ -93,7 +93,7 @@ class TachoActivity : Activity() {
         left.addView(navText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         left.addView(navSub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         // Ankunft direkt unter dem Navi-Hinweis
-        left.addView(View(this).apply { setBackgroundColor(0x80FF3A24.toInt()) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
+        left.addView(View(this).apply { setBackgroundColor(tc(0x80FF3A24.toInt())) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
         left.addView(lab("Ankunft"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         etaTx = sportLabel("–", 36f, Col.WHITE, orbitron(true))
         left.addView(etaTx)
@@ -110,7 +110,7 @@ class TachoActivity : Activity() {
         right.addView(lab("Steigung"))
         slope = SlopeView(this)
         right.addView(slope, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(6) })
-        slopeTx = sportLabel(zero("0 %"), 44f, Sport.RED, orbitron(true)).apply { setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt()) }
+        slopeTx = sportLabel(zero("0 %"), 44f, Sport.RED, orbitron(true)).apply { setShadowLayer(dpf(14f), 0f, 0f, tc(0xFFFF2A14.toInt())) }
         right.addView(slopeTx)
         right.addView(lab("Höhe"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
         altTx = sportLabel("– m", 38f, Col.WHITE, orbitron(true))
@@ -340,20 +340,20 @@ class GaugeView(ctx: Context) : View(ctx) {
     private var shown = 0f
     private var heading = -1f
     private val d = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x2EFF3A24; strokeCap = Paint.Cap.BUTT }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = tc(0x2EFF3A24); strokeCap = Paint.Cap.BUTT }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; maskFilter = BlurMaskFilter(14 * d, BlurMaskFilter.Blur.NORMAL) }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.BUTT }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(false); color = 0xFFFFD0C8.toInt() }
+    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(false); color = tc(0xFFFFD0C8.toInt()) }
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = Color.WHITE }
-    private val bigGlow = Paint(big).apply { color = 0xFFFF2A14.toInt(); maskFilter = BlurMaskFilter(18 * d, BlurMaskFilter.Blur.NORMAL) }
-    private val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.exo(true); color = 0xFFFF8F80.toInt(); letterSpacing = 0.15f }
-    private val dir = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = 0xFFFF3A24.toInt() }
+    private val bigGlow = Paint(big).apply { color = tc(0xFFFF2A14.toInt()); maskFilter = BlurMaskFilter(18 * d, BlurMaskFilter.Blur.NORMAL) }
+    private val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.exo(true); color = tc(0xFFFF8F80.toInt()); letterSpacing = 0.15f }
+    private val dir = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = tc(0xFFFF3A24.toInt()) }
     private val arc = RectF()
-    private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt(); strokeCap = Paint.Cap.ROUND }
-    private val needleGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFF2A14.toInt(); strokeCap = Paint.Cap.ROUND; maskFilter = BlurMaskFilter(10 * d, BlurMaskFilter.Blur.NORMAL) }
-    private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A0404.toInt() }
-    private val hubRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt(); style = Paint.Style.STROKE; strokeWidth = 3 * d }
+    private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); strokeCap = Paint.Cap.ROUND }
+    private val needleGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xAAFF2A14.toInt()); strokeCap = Paint.Cap.ROUND; maskFilter = BlurMaskFilter(10 * d, BlurMaskFilter.Blur.NORMAL) }
+    private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFF1A0404.toInt()) }
+    private val hubRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); style = Paint.Style.STROKE; strokeWidth = 3 * d }
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
 
@@ -378,9 +378,9 @@ class GaugeView(ctx: Context) : View(ctx) {
         val frac = (shown / max).coerceIn(0f, 1f)
         if (frac > 0.002f) {
             bar.strokeWidth = w
-            bar.shader = SweepGradient(cx, cy, intArrayOf(0xFF8A0C04.toInt(), 0xFFFF2A14.toInt(), 0xFFFF7A50.toInt(), 0xFF8A0C04.toInt()), floatArrayOf(0f, 0.5f, 0.74f, 1f))
+            bar.shader = SweepGradient(cx, cy, intArrayOf(tc(0xFF8A0C04.toInt()), tc(0xFFFF2A14.toInt()), tc(0xFFFF7A50.toInt()), tc(0xFF8A0C04.toInt())), floatArrayOf(0f, 0.5f, 0.74f, 1f))
                 .also { m -> Matrix().apply { setRotate(a0 - 10, cx, cy); m.setLocalMatrix(this) } }
-            glow.strokeWidth = w; glow.color = 0xCCFF2A14.toInt()
+            glow.strokeWidth = w; glow.color = tc(0xCCFF2A14.toInt())
             c.drawArc(arc, a0, sweep * frac, false, glow)
             c.drawArc(arc, a0, sweep * frac, false, bar)
         }
@@ -391,7 +391,7 @@ class GaugeView(ctx: Context) : View(ctx) {
             val major = v % 20 == 0
             val rin = r - w / 2 - (if (major) 30 else 16) * d; val rout = r - w / 2 - 6 * d
             tick.strokeWidth = (if (major) 4 else 2) * d
-            tick.color = if (v <= shown) 0xFFFF5A40.toInt() else 0x8CFFBEB4.toInt()
+            tick.color = if (v <= shown) tc(0xFFFF5A40.toInt()) else tc(0x8CFFBEB4.toInt())
             c.drawLine(cx + rout * cos(ang).toFloat(), cy + rout * sin(ang).toFloat(), cx + rin * cos(ang).toFloat(), cy + rin * sin(ang).toFloat(), tick)
             if (major) {
                 val rt = r - w / 2 - 52 * d
@@ -426,11 +426,11 @@ class GaugeView(ctx: Context) : View(ctx) {
 class SlopeView(ctx: Context) : View(ctx) {
     private var pct = 0f
     private val d = resources.displayMetrics.density
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt(); strokeWidth = 4 * d; style = Paint.Style.STROKE }
-    private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4DFFB4AA; strokeWidth = 2 * d; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(6 * d, 6 * d), 0f) }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FF2A14 }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); strokeWidth = 4 * d; style = Paint.Style.STROKE }
+    private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0x4DFFB4AA); strokeWidth = 2 * d; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(6 * d, 6 * d), 0f) }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0x59FF2A14) }
     private val car = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val wheel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3A24.toInt() }
+    private val wheel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()) }
     fun set(p: Float) { pct = p; invalidate() }
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val hh = height.toFloat()
@@ -457,7 +457,7 @@ class SlopeView(ctx: Context) : View(ctx) {
 class SparkView(ctx: Context) : View(ctx) {
     private var pts: List<Float> = emptyList()
     private val d = resources.displayMetrics.density
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF5A40.toInt(); strokeWidth = 3 * d; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF5A40.toInt()); strokeWidth = 3 * d; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     fun set(v: List<Float>) { pts = v.toList(); invalidate() }
     override fun onDraw(c: Canvas) {
         if (pts.size < 2) return

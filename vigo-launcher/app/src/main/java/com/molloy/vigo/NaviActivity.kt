@@ -100,11 +100,11 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         picker = FrameLayout(this).apply {
-            setBackgroundColor(0xE6100404.toInt()); isClickable = true; visibility = View.GONE
+            setBackgroundColor(tc(0xE6100404.toInt())); isClickable = true; visibility = View.GONE
             addView(LinearLayout(this@NaviActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 addView(sportLabel("MIRROR", 30f, Col.WHITE, orbitron(true)).apply {
-                    letterSpacing = 0.1f; setShadowLayer(dpf(14f), 0f, 0f, 0xFFFF2A14.toInt())
+                    letterSpacing = 0.1f; setShadowLayer(dpf(14f), 0f, 0f, tc(0xFFFF2A14.toInt()))
                 })
                 addView(sportLabel("App vom Handy aufs Display holen", 18f, Sport.RED_TEXT, exo(false)).apply { setPadding(0, dp(6), 0, dp(26)) })
                 addView(pickerGrid)

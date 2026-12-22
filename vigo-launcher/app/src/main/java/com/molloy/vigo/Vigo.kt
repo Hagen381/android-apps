@@ -18,6 +18,7 @@ import android.widget.Toast
 class VigoApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Theme.load(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) = a.hideBars()
             override fun onActivityCreated(a: Activity, b: Bundle?) {}

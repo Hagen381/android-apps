@@ -70,7 +70,7 @@ class PlayerActivity : Activity() {
         col.addView(artist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         col.addView(album, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        bar = ProgressLine(this, 8).apply { trackColor = 0x33FF3A24; fillColor = Sport.RED }
+        bar = ProgressLine(this, 8).apply { trackColor = tc(0x33FF3A24); fillColor = Sport.RED }
         col.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(40) })
         val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tPos = sportLabel("0:00", 20f, Sport.PALE, orbitron())
