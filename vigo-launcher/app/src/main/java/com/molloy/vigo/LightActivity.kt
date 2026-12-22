@@ -103,7 +103,6 @@ class LightActivity : Activity() {
     private val fxViews = mutableListOf<View>()
     private val zoneViews = mutableListOf<View>()
     private val favViews = mutableListOf<TextView>()
-    private val optViews = mutableMapOf<String, TextView>()
     private lateinit var sleepBtn: TextView
     private var opts = mapOf<String, String>()
     private var altActive = false
@@ -219,20 +218,15 @@ class LightActivity : Activity() {
         }
         row(root, 72, pv, 10)
 
-        // Automatik
-        section(root, "AUTOMATIK")
-        fun optBtn(key: String, label: String) = sportButton(label, 15f) {
-            val now = opts[key] == "1"
-            cmd("opt $key ${if (now) 0 else 1}") { r -> showOpts(r) }
-        }.also { optViews[key] = it }
-        sleepBtn = sportButton("SCHLAF-TIMER AUS", 15f) {
+        // Schlaf-Timer
+        section(root, "SCHLAF-TIMER")
+        sleepBtn = sportButton("SCHLAF-TIMER AUS", 18f) {
             val cur = opts["schlaf"]?.toIntOrNull() ?: 0
             val next = when { cur == 0 -> 15; cur <= 15 -> 30; cur <= 30 -> 60; else -> 0 }
             cmd("sleep $next") { cmd("opts") { r -> showOpts(r) } }
         }
-        row(root, 72, listOf(optBtn("auto", "MIT AUTO AUS / AN"), optBtn("fahren", "BEIM FAHREN AUS"), optBtn("gruss", "BEGRÜSSUNG"), sleepBtn), 10)
-        root.addView(sportLabel("Mit Auto aus/an: Zündung aus → Leuchten aus (schont die Batterie), beim Einsteigen wieder an. " +
-            "Beim Fahren aus: ab 15 km/h aus, im Stand wieder an. Begrüßung: kurzes weißes Blinken beim Einsteigen.", 15f, Sport.OFF, exo()),
+        row(root, 72, listOf(sleepBtn, View(this), View(this)), 10)
+        root.addView(sportLabel("Antippen schaltet weiter: 15, 30, 60 Minuten, aus. Danach gehen die Leuchten aus.", 15f, Sport.OFF, exo()),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         setContentView(android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(root) })
@@ -297,7 +291,6 @@ class LightActivity : Activity() {
     private fun showOpts(r: String?) {
         if (r == null || !r.contains("=")) return
         opts = r.split(",").mapNotNull { it.split("=").takeIf { p -> p.size == 2 }?.let { p -> p[0].trim() to p[1].trim() } }.toMap()
-        for ((k, v) in optViews) v.mark(opts[k] == "1")
         val s = opts["schlaf"]?.toIntOrNull() ?: 0
         sleepBtn.text = if (s > 0) "SCHLAF: NOCH $s MIN" else "SCHLAF-TIMER AUS"
         sleepBtn.mark(s > 0)
