@@ -100,6 +100,7 @@ class LightService : Service() {
         Thread(::udpLoop, "udp").start()
         Thread(::writeLoop, "ble-write").start()
         h.post(watchdog)
+        h.postDelayed(resync, RESYNC_MS)
     }
 
     override fun onDestroy() {
@@ -242,6 +243,8 @@ class LightService : Service() {
                 if (c == null) lastError = "${l.name}: kein Schreibkanal"
                 else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 }
                 updateStatus()
+                // Beide Leisten wieder da: Effekt gleichzeitig neu starten
+                if (c != null && devices.size >= 2 && devices.values.all { it.connected }) h.postDelayed({ resyncNow() }, 600)
                 h.postDelayed({ connectNext() }, 150)
             }
         }, BluetoothDevice.TRANSPORT_LE)
@@ -400,7 +403,8 @@ class LightService : Service() {
             // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
             if (p[0].lowercase() == "on" || p[0].lowercase() == "off") out(data.copyOf().also { it[1] = 0x04 }, zone)
             lastCmd = line.trim()
-            if (zone != 3) return "OK $status|${stateText()}"
+            if (zone != 3) { split = true; return "OK $status|${stateText()}" }
+            split = false
             when (p[0].lowercase()) {
                 "on" -> stOn = 1
                 "off" -> stOn = 0
@@ -425,7 +429,7 @@ class LightService : Service() {
         if (p.size < 5) return
         val on = p[0] == "1"; val col = p[1].toIntOrNull(16) ?: return
         val br = p[2].toIntOrNull() ?: 100; val mode = p[3].toIntOrNull() ?: -1; val sp = p[4].toIntOrNull() ?: 50
-        if (zone == 3) { stopAlt(); stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; prefs().edit().putString("state", stateText()).apply() }
+        if (zone == 3) { stopAlt(); split = false; stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; prefs().edit().putString("state", stateText()).apply() }
         if (!on) { out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00), zone); return }
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), zone)
         if (mode in 0..99) out(pkt(0x03, 0x80 + mode, 0x03, 0, 0, 0), zone)
@@ -451,6 +455,20 @@ class LightService : Service() {
         stOn = 1; stMode = -1; stColor = a
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); h.post(altRun)
     }
+    // Eingebaute Effekte laufen je Steuergerät mit eigener Uhr und driften auseinander:
+    // alle 5 Minuten (und wenn beide Leisten neu verbunden sind) den Effekt an beide gleichzeitig neu schicken.
+    private val RESYNC_MS = 5 * 60_000L
+    /** Leisten haben gerade verschiedene Einstellungen (Motor/Unterboden einzeln gesetzt): dann nicht angleichen. */
+    @Volatile private var split = false
+    private val resync = object : Runnable {
+        override fun run() { resyncNow(); h.postDelayed(this, RESYNC_MS) }
+    }
+    private fun resyncNow() {
+        if (stOn != 1 || stMode !in 0..99 || altOn || reversing || split) return
+        if (devices.values.count { it.connected } < 2) return
+        out(pkt(0x03, 0x80 + stMode, 0x03, 0, 0, 0)); out(pkt(0x02, stSpeed, 0, 0, 0, 0))
+    }
+
     private fun stopAlt() { altOn = false; h.removeCallbacks(altRun); stopSync() }
 
     // Synchrone Effekte: das Handy rechnet die Farbe aus und schickt sie an beide Leisten gleichzeitig.

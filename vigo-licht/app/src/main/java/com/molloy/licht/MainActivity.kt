@@ -70,7 +70,7 @@ class MainActivity : Activity() {
             status.text = if (s == null) "Dienst aus – tippe einen Knopf" else LightService.status
             status.setTextColor(if (s != null && n > 0) C.GREEN else if (s == null) C.OFF else C.PALE)
             lamps.text = LightService.devices.values.sortedBy { it.address }.mapIndexed { i, l ->
-                "Leiste ${if (i == 1) "B" else "A"}: ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
+                "${if (i == 1) "Unterboden" else "Motor"}: ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
             }.joinToString("   ·   ").ifEmpty { "noch keine Leiste gefunden" } +
                 (s?.lastError?.takeIf { it.isNotEmpty() && n < 2 }?.let { "\nLetzter Fehler: $it" } ?: "")
             showState()
@@ -160,11 +160,11 @@ class MainActivity : Activity() {
         btnOff = button("AUS", 22f) { send(z("off")) }
         grid(root, listOf(btnOn, btnOff), 2, 64)
         val zAll = button("BEIDE", 13f) { setZone(3) }
-        val zA = button("LEISTE A", 13f) { setZone(1) }.apply { setOnLongClickListener { send("blink a"); toast("Leiste A blinkt weiß"); true } }
-        val zB = button("LEISTE B", 13f) { setZone(2) }.apply { setOnLongClickListener { send("blink b"); toast("Leiste B blinkt weiß"); true } }
+        val zA = button("MOTOR", 13f) { setZone(1) }.apply { setOnLongClickListener { send("blink a"); toast("Motor-Leiste blinkt weiß"); true } }
+        val zB = button("UNTERBODEN", 12f) { setZone(2) }.apply { setOnLongClickListener { send("blink b"); toast("Unterboden blinkt weiß"); true } }
         zoneViews += listOf(zAll, zA, zB)
         grid(root, zoneViews, 3, 48)
-        note(root, "Leiste A oder B lange drücken: sie blinkt weiß, damit du siehst, welche es ist.")
+        note(root, "Motor oder Unterboden lange drücken: die Leiste blinkt weiß, damit du siehst, welche es ist.")
 
         // Farben
         section(root, "FARBE")
@@ -200,14 +200,7 @@ class MainActivity : Activity() {
             "WECHSELSPIEL A/B" to { "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs()}" })
         effects.forEachIndexed { i, (name, m) -> fxViews += button(name, 12f) { altActive = i == effects.size - 1; send(m()) } }
         grid(root, fxViews, 2, 48)
-        note(root, "Pulsieren und Blitzen nehmen die gewählte Farbe. Wechselspiel: beide Leisten tauschen Farbe und Gegenfarbe.")
-        // Synchron: das Handy rechnet den Effekt und schickt ihn an beide Leisten gleichzeitig
-        section(root, "SYNCHRON · BEIDE IM GLEICHTAKT")
-        listOf("PULSIEREN", "SPRUNG 3", "SPRUNG 7", "FLIESSEND 3", "FLIESSEND 7", "BLITZEN", "BLITZEN BUNT").forEachIndexed { i, name ->
-            syncViews += button(name, 12f) { altActive = false; send("sync $i ${rgb(lastColor)}") }
-        }
-        grid(root, syncViews, 2, 48)
-        note(root, "Gilt immer für beide Leisten, sie laufen damit genau gleich. Pulsieren und Blitzen nehmen die gewählte Farbe.")
+        note(root, "Pulsieren und Blitzen nehmen die gewählte Farbe. Wechselspiel: Motor und Unterboden tauschen Farbe und Gegenfarbe. Effekte werden alle 5 Minuten neu gestartet, damit beide Leisten gleich laufen.")
         spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else if (LightService.stMode >= 100) "speed $it" else z("speed $it") }
 
         // Speicher
@@ -255,7 +248,6 @@ class MainActivity : Activity() {
         }
         val fi = if (altActive) fxViews.size - 1 else when (mode) { 7 -> 0; 8 -> 1; 9 -> 2; 10 -> 3; in 11..17 -> 4; in 22..28 -> 5; 21 -> 6; 18 -> 7; 19 -> 8; 20 -> 9; else -> -1 }
         fxViews.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
-        syncViews.forEachIndexed { i, v -> v.mark(isOn && mode == 100 + i) }
         if (!touching) { brBar.progress = LightService.stBright; if (!altActive) spBar.progress = LightService.stSpeed }
     }
 

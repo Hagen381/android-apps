@@ -153,8 +153,8 @@ class LightActivity : Activity() {
         btnOn = sportButton("AN", 28f) { cmd(z("on")) }
         btnOff = sportButton("AUS", 28f) { cmd(z("off")) }
         val zAll = sportButton("BEIDE", 18f) { setZone(3) }
-        val zA = sportButton("LEISTE A", 18f) { setZone(1) }.apply { setOnLongClickListener { cmd("blink a"); toast("Leiste A blinkt weiß"); true } }
-        val zB = sportButton("LEISTE B", 18f) { setZone(2) }.apply { setOnLongClickListener { cmd("blink b"); toast("Leiste B blinkt weiß"); true } }
+        val zA = sportButton("MOTOR", 18f) { setZone(1) }.apply { setOnLongClickListener { cmd("blink a"); toast("Motor-Leiste blinkt weiß"); true } }
+        val zB = sportButton("UNTERBODEN", 18f) { setZone(2) }.apply { setOnLongClickListener { cmd("blink b"); toast("Unterboden blinkt weiß"); true } }
         zoneViews += listOf(zAll, zA, zB)
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -164,7 +164,7 @@ class LightActivity : Activity() {
             addView(zA, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(10) })
             addView(zB, LinearLayout.LayoutParams(0, -1, 1f))
         }, LinearLayout.LayoutParams(-1, dp(86)).apply { topMargin = dp(14) })
-        root.addView(sportLabel("Leiste A oder B lange drücken: sie blinkt weiß, damit du siehst, welche es ist", 15f, Sport.OFF, exo()),
+        root.addView(sportLabel("Motor oder Unterboden lange drücken: die Leiste blinkt weiß, damit du siehst, welche es ist", 15f, Sport.OFF, exo()),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         // Farben: feste Töne, Weißtöne und Regenbogen für jede Farbe
@@ -206,19 +206,6 @@ class LightActivity : Activity() {
         }
         root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fxRow) },
             LinearLayout.LayoutParams(-1, dp(78)))
-        // Synchron: das Handy rechnet den Effekt und schickt ihn an beide Leisten gleichzeitig
-        section(root, "SYNCHRON  ·  beide Leisten im Gleichtakt")
-        val syncNames = listOf("PULSIEREN", "SPRUNG 3", "SPRUNG 7", "FLIESSEND 3", "FLIESSEND 7", "BLITZEN", "BLITZEN BUNT")
-        val syncRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        syncNames.forEachIndexed { i, name ->
-            val b = sportButton(name, 16f) { altActive = false; cmd("sync $i ${rgb(lastColor)}") }
-            syncViews += b
-            syncRow.addView(b, LinearLayout.LayoutParams(dp(176), -1).apply { if (i < syncNames.size - 1) rightMargin = dp(12) })
-        }
-        root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(syncRow) },
-            LinearLayout.LayoutParams(-1, dp(78)))
-        root.addView(sportLabel("Gilt immer für beide Leisten. Pulsieren und Blitzen nehmen die gewählte Farbe.", 15f, Sport.OFF, exo()),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else if (curMode >= 100) "speed $it" else z("speed $it") }
 
         // Speicherplätze: drei feste, fünf eigene (antippen = laden, lange drücken = aktuellen Stand speichern)
@@ -335,7 +322,6 @@ class LightActivity : Activity() {
         applyStateImpl(s, btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)
         val pp = s.trim().split(",")
         curMode = pp.getOrNull(3)?.toIntOrNull() ?: -1
-        syncViews.forEachIndexed { i, v -> v.mark(pp.getOrNull(0) == "1" && curMode == 100 + i) }
     }
 }
 
