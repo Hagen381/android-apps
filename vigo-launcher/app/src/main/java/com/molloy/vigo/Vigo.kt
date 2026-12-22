@@ -83,3 +83,71 @@ object WifiKick {
         })
     }
 }
+
+/**
+ * Handy-Hotspot hat Vorrang vor allen anderen WLANs (auch dem Heim-WLAN).
+ * Den Namen des Hotspots lernt das Radio selbst: Antwortet die Brücke am Gateway des aktuellen WLANs,
+ * ist dieses WLAN der Handy-Hotspot. Ist er in Reichweite und das Radio woanders verbunden, wechselt es hinüber.
+ */
+object HotspotPrefer {
+    private val h = Handler(Looper.getMainLooper())
+    private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var started = false
+    private var lastScan = 0L
+    private var lastSwitch = 0L
+    private fun unq(s: String?) = (s ?: "").removeSurrounding("\"")
+
+    fun start(ctx: Context) {
+        if (started) return
+        started = true
+        val app = ctx.applicationContext
+        h.postDelayed(object : Runnable {
+            override fun run() { pool.execute { tick(app) }; h.postDelayed(this, 10_000) }
+        }, 4000)
+    }
+
+    fun ssid(ctx: Context): String? = ctx.getSharedPreferences("start", Context.MODE_PRIVATE).getString("hotspot_ssid", null)
+
+    private fun tick(ctx: Context) {
+        try {
+            val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (!wm.isWifiEnabled) return
+            val ci = wm.connectionInfo
+            val connected = ci != null && ci.networkId != -1 && ci.supplicantState == SupplicantState.COMPLETED
+            val cur = if (connected) unq(ci.ssid) else ""
+            val known = ssid(ctx)
+            // Lernen: Brücke am Gateway = Handy-Hotspot
+            if (connected && cur.isNotBlank() && cur != "<unknown ssid>" && cur != known) {
+                val gw = wm.dhcpInfo?.gateway ?: 0
+                if (gw != 0 && bridgeAt(gw)) {
+                    ctx.getSharedPreferences("start", Context.MODE_PRIVATE).edit().putString("hotspot_ssid", cur).apply()
+                    return
+                }
+            }
+            if (known == null || cur == known) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastScan > 30_000) { lastScan = now; @Suppress("DEPRECATION") wm.startScan() }
+            val seen = try { wm.scanResults } catch (_: Exception) { emptyList() }
+                .filter { it.SSID == known }.maxByOrNull { it.level } ?: return
+            if (seen.level < -82) return  // zu schwach, lieber bleiben
+            val cfg = try { wm.configuredNetworks } catch (_: Exception) { null }
+                ?.firstOrNull { unq(it.SSID) == known } ?: return
+            if (now - lastSwitch < 25_000) return  // nach einem Versuch Zeit zum Verbinden lassen
+            lastSwitch = now
+            wm.enableNetwork(cfg.networkId, true)
+            wm.reconnect()
+        } catch (_: Exception) { }
+    }
+
+    private fun bridgeAt(gw: Int): Boolean = try {
+        val ip = java.net.InetAddress.getByAddress(byteArrayOf((gw and 0xff).toByte(), (gw shr 8 and 0xff).toByte(), (gw shr 16 and 0xff).toByte(), (gw shr 24 and 0xff).toByte()))
+        java.net.DatagramSocket().use { s ->
+            s.soTimeout = 1500
+            val q = "VIGONAVI?".toByteArray()
+            s.send(java.net.DatagramPacket(q, q.size, ip, 27185))
+            val buf = ByteArray(128); val p = java.net.DatagramPacket(buf, buf.size)
+            s.receive(p)
+            String(p.data, 0, p.length).startsWith("VIGONAVI ")
+        }
+    } catch (_: Exception) { false }
+}
