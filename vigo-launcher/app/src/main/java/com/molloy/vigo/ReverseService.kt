@@ -85,6 +85,7 @@ class ReverseService : Service() {
         lastQuery = System.currentTimeMillis() - 10_000
         h.post(loop); h.postDelayed(hb, 5000)
         HotspotPrefer.start(this)
+        DayNight.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

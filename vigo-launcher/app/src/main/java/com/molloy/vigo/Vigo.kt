@@ -151,3 +151,65 @@ object HotspotPrefer {
         }
     } catch (_: Exception) { false }
 }
+
+/**
+ * Helligkeit automatisch: ab Sonnenaufgang Tag (ganz hell), ab 15 min nach Sonnenuntergang Nacht (ganz dunkel).
+ * Schaltet nur beim Wechsel – wer zwischendurch von Hand umstellt, behält das bis zum nächsten Wechsel.
+ * Sonnenzeiten aus der letzten GPS-Position des Radios (ohne Position: Mitte Thailand).
+ */
+object DayNight {
+    private val h = Handler(Looper.getMainLooper())
+    private var started = false
+
+    fun start(ctx: Context) {
+        if (started) return
+        started = true
+        val app = ctx.applicationContext
+        h.postDelayed(object : Runnable {
+            override fun run() { tick(app); h.postDelayed(this, 60_000) }
+        }, 3000)
+    }
+
+    private fun tick(ctx: Context) {
+        try {
+            if (!android.provider.Settings.System.canWrite(ctx)) return
+            val night = isNightNow(ctx)
+            val sp = ctx.getSharedPreferences("start", Context.MODE_PRIVATE)
+            val phase = if (night) "nacht" else "tag"
+            if (sp.getString("auto_phase", null) == phase) return
+            val cr = ctx.contentResolver
+            android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, if (night) 5 else 255)
+            sp.edit().putString("auto_phase", phase).putBoolean("night", night).apply()
+            PhoneInfo.listener?.invoke()  // obere Leiste auffrischen (Tag/Nacht-Knopf, Regler)
+        } catch (_: Exception) { }
+    }
+
+    private fun isNightNow(ctx: Context): Boolean {
+        var lat = 13.0; var lon = 100.5
+        try {
+            val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            val l = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+            if (l != null) { lat = l.latitude; lon = l.longitude }
+        } catch (_: Exception) { }
+        val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val nowUtcMin = c.get(java.util.Calendar.HOUR_OF_DAY) * 60.0 + c.get(java.util.Calendar.MINUTE)
+        val (rise, set) = sunUtcMinutes(c.get(java.util.Calendar.DAY_OF_YEAR), lat, lon)
+        // auf 0..1440 relativ zum Sonnenaufgang legen (Thailand: Untergang liegt in UTC nach Aufgang)
+        fun rel(m: Double) = ((m - rise) % 1440 + 1440) % 1440
+        return rel(nowUtcMin) > rel(set + 15)
+    }
+
+    /** Sonnenauf- und -untergang in UTC-Minuten (NOAA-Näherung). */
+    private fun sunUtcMinutes(doy: Int, lat: Double, lon: Double): Pair<Double, Double> {
+        val g = 2 * Math.PI / 365 * (doy - 1)
+        val eqt = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g))
+        val decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g)
+        val la = Math.toRadians(lat)
+        val ha = Math.toDegrees(Math.acos((Math.cos(Math.toRadians(90.833)) / (Math.cos(la) * Math.cos(decl)) - Math.tan(la) * Math.tan(decl)).coerceIn(-1.0, 1.0)))
+        val rise = 720 - 4 * (lon + ha) - eqt
+        val set = 720 - 4 * (lon - ha) - eqt
+        return rise to set
+    }
+}
