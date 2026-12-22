@@ -123,12 +123,13 @@ class LightService : Service() {
             if (devices.size < 2) loadKnown()
             val missing = devices.size < 2 || devices.values.any { !it.connected }
             if (missing && !scanning && devices.values.none { it.connecting }) {
-                if (devices.size < 2 || scanRound++ % 3 == 0) scan() else connectNext()
+                // Bekannte Leuchten direkt verbinden (schnell), nur ab und zu oder ohne bekannte Leuchten suchen
+                if (known().size < 2 || ++scanRound % 4 == 0) scan() else connectNext()
             }
             // Radio aus (kein Lebenszeichen mehr): Verbindung trennen und Dienst beenden, spart Akku
             if (android.os.SystemClock.elapsedRealtime() - lastContact > IDLE_MS) { stopSelf(); return }
             updateStatus()
-            h.postDelayed(this, 6000)
+            h.postDelayed(this, 4000)
         }
     }
     private var scanRound = 0
@@ -186,11 +187,11 @@ class LightService : Service() {
         try { l.gatt?.close() } catch (_: Exception) { }
         val auto = l.tries % 3 == 0
         // Zeitlimit: hängt der Verbindungsaufbau, nach 12 s abbrechen und den nächsten versuchen
-        h.postDelayed({ if (l.connecting) { lastError = "${l.name}: keine Antwort"; drop(l) } }, 12_000)
+        h.postDelayed({ if (l.connecting) { lastError = "${l.name}: keine Antwort"; drop(l) } }, 8_000)
         l.gatt = dev.connectGatt(this, auto, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    h.postDelayed({ try { g.discoverServices() } catch (_: Exception) { } }, 600)
+                    h.postDelayed({ try { g.discoverServices() } catch (_: Exception) { } }, 150)
                 } else {
                     if (st != 0) lastError = "${l.name}: Fehler $st"
                     drop(l, g)
@@ -238,7 +239,7 @@ class LightService : Service() {
                 if (c == null) lastError = "${l.name}: kein Schreibkanal"
                 else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 }
                 updateStatus()
-                h.postDelayed({ connectNext() }, 500)
+                h.postDelayed({ connectNext() }, 150)
             }
         }, BluetoothDevice.TRANSPORT_LE)
     }
@@ -249,7 +250,7 @@ class LightService : Service() {
         try { g?.close() } catch (_: Exception) { }
         if (l.gatt == g) l.gatt = null
         updateStatus()
-        h.postDelayed({ connectNext() }, 1500)
+        h.postDelayed({ connectNext() }, 700)
     }
     private fun updateStatus() {
         val on = devices.values.count { it.connected }

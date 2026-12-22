@@ -166,7 +166,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     if (hold != btHold) { btHold = hold; log(if (hold) "Radio: Bluetooth von Hand getrennt/gewechselt – Brücke verbindet nicht selbst neu" else "Radio: Bluetooth wieder automatisch") }
                 }
                 radioSeen(p.address)
-                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) continue
+                if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) { lichtWarm(); continue }
                 // Feste Aktion ohne Parameter: Regenradar auf dem Mirror-Display öffnen
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
@@ -374,6 +374,28 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     } catch (_: Exception) { "-1" }
 
     /** Vigo Licht im Hintergrund starten: einmal von Akku-Einschränkungen ausnehmen, dann den Dienst starten. */
+    /** Radio ist an: Vigo Licht vorab starten und wach halten, damit die Leuchten schon verbunden sind, wenn man sie braucht. */
+    @Volatile private var lichtBusy = false
+    private fun lichtWarm() {
+        if (lichtBusy) return
+        val installed = try { ctx?.packageManager?.getPackageInfo(LICHT_PKG, 0) != null } catch (_: Exception) { false }
+        if (!installed) return
+        lichtBusy = true
+        thread(name = "licht-warm") {
+            try {
+                val alive = try {
+                    DatagramSocket().use { s ->
+                        s.soTimeout = 1000
+                        val q = "VIGOLICHT ping".toByteArray()
+                        s.send(DatagramPacket(q, q.size, java.net.InetAddress.getLoopbackAddress(), 47777))
+                        val b = ByteArray(128); val r = DatagramPacket(b, b.size); s.receive(r); true
+                    }
+                } catch (_: Exception) { false }
+                if (!alive) { log("Radio an – starte Vigo Licht vorab"); startLicht() }
+            } finally { lichtBusy = false }
+        }
+    }
+
     private fun startLicht(): String {
         val out = try {
             val p = ProcessBuilder("sh", "-c", "cmd deviceidle whitelist +$LICHT_PKG >/dev/null 2>&1; am start-foreground-service -n $LICHT_PKG/.LightService 2>&1").redirectErrorStream(true).start()
