@@ -101,6 +101,8 @@ class LightActivity : Activity() {
     private lateinit var hue: HueBar
     private val colorViews = mutableListOf<Pair<Int, View>>()
     private val fxViews = mutableListOf<View>()
+    private val syncViews = mutableListOf<View>()
+    private var curMode = -1
     private val zoneViews = mutableListOf<View>()
     private val favViews = mutableListOf<TextView>()
     private lateinit var sleepBtn: TextView
@@ -204,7 +206,20 @@ class LightActivity : Activity() {
         }
         root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fxRow) },
             LinearLayout.LayoutParams(-1, dp(78)))
-        spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else z("speed $it") }
+        // Synchron: das Handy rechnet den Effekt und schickt ihn an beide Leisten gleichzeitig
+        section(root, "SYNCHRON  ·  beide Leisten im Gleichtakt")
+        val syncNames = listOf("PULSIEREN", "SPRUNG 3", "SPRUNG 7", "FLIESSEND 3", "FLIESSEND 7", "BLITZEN", "BLITZEN BUNT")
+        val syncRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        syncNames.forEachIndexed { i, name ->
+            val b = sportButton(name, 16f) { altActive = false; cmd("sync $i ${rgb(lastColor)}") }
+            syncViews += b
+            syncRow.addView(b, LinearLayout.LayoutParams(dp(176), -1).apply { if (i < syncNames.size - 1) rightMargin = dp(12) })
+        }
+        root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(syncRow) },
+            LinearLayout.LayoutParams(-1, dp(78)))
+        root.addView(sportLabel("Gilt immer für beide Leisten. Pulsieren und Blitzen nehmen die gewählte Farbe.", 15f, Sport.OFF, exo()),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else if (curMode >= 100) "speed $it" else z("speed $it") }
 
         // Speicherplätze: drei feste, fünf eigene (antippen = laden, lange drücken = aktuellen Stand speichern)
         section(root, "SPEICHER  ·  eigene Plätze lange drücken zum Speichern")
@@ -318,6 +333,9 @@ class LightActivity : Activity() {
         if (zone != 3) return  // Anzeige zeigt den Stand beider Leisten
         s.split(",").getOrNull(1)?.toIntOrNull(16)?.let { lastColor = it }
         applyStateImpl(s, btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)
+        val pp = s.trim().split(",")
+        curMode = pp.getOrNull(3)?.toIntOrNull() ?: -1
+        syncViews.forEachIndexed { i, v -> v.mark(pp.getOrNull(0) == "1" && curMode == 100 + i) }
     }
 }
 

@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var sleepBtn: TextView
     private val colorViews = mutableListOf<Pair<Int, View>>()
     private val fxViews = mutableListOf<TextView>()
+    private val syncViews = mutableListOf<TextView>()
     private val zoneViews = mutableListOf<TextView>()
     private val favViews = mutableListOf<TextView>()
     private var lastColor = 0xFF0000
@@ -200,7 +201,14 @@ class MainActivity : Activity() {
         effects.forEachIndexed { i, (name, m) -> fxViews += button(name, 12f) { altActive = i == effects.size - 1; send(m()) } }
         grid(root, fxViews, 2, 48)
         note(root, "Pulsieren und Blitzen nehmen die gewählte Farbe. Wechselspiel: beide Leisten tauschen Farbe und Gegenfarbe.")
-        spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else z("speed $it") }
+        // Synchron: das Handy rechnet den Effekt und schickt ihn an beide Leisten gleichzeitig
+        section(root, "SYNCHRON · BEIDE IM GLEICHTAKT")
+        listOf("PULSIEREN", "SPRUNG 3", "SPRUNG 7", "FLIESSEND 3", "FLIESSEND 7", "BLITZEN", "BLITZEN BUNT").forEachIndexed { i, name ->
+            syncViews += button(name, 12f) { altActive = false; send("sync $i ${rgb(lastColor)}") }
+        }
+        grid(root, syncViews, 2, 48)
+        note(root, "Gilt immer für beide Leisten, sie laufen damit genau gleich. Pulsieren und Blitzen nehmen die gewählte Farbe.")
+        spBar = slider(root, "Tempo", 50) { if (altActive) "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs(it)}" else if (LightService.stMode >= 100) "speed $it" else z("speed $it") }
 
         // Speicher
         section(root, "SPEICHER")
@@ -247,6 +255,7 @@ class MainActivity : Activity() {
         }
         val fi = if (altActive) fxViews.size - 1 else when (mode) { 7 -> 0; 8 -> 1; 9 -> 2; 10 -> 3; in 11..17 -> 4; in 22..28 -> 5; 21 -> 6; 18 -> 7; 19 -> 8; 20 -> 9; else -> -1 }
         fxViews.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
+        syncViews.forEachIndexed { i, v -> v.mark(isOn && mode == 100 + i) }
         if (!touching) { brBar.progress = LightService.stBright; if (!altActive) spBar.progress = LightService.stSpeed }
     }
 

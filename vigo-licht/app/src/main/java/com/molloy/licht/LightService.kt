@@ -286,27 +286,36 @@ class LightService : Service() {
         try { heardLog.add("lesen ${l.name} ${ch.uuid.toString().substring(4, 8)}: " + (if (st != 0) "Fehler $st" else if (hex.isEmpty()) "leer" else hex)) } catch (_: Throwable) { }
     }
 
-    @Suppress("DEPRECATION")
+    /** Neuestes Bild der synchronen Effekte (nur das letzte zählt, ältere werden verworfen). */
+    private val frame = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+
     private fun writeLoop() {
         while (running) {
-            val (zone, data) = try { queue.take() } catch (_: InterruptedException) { break }
-            for (l in devices.values) {
-                if (zone and zoneOf(l) == 0) continue
-                val g = l.gatt; val c = l.chr
-                if (!l.connected || g == null || c == null) continue
-                val res: Any = try {
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        g.writeCharacteristic(c, data, if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-                    } else {
-                        c.writeType = if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        c.value = data
-                        g.writeCharacteristic(c)
-                    }
-                } catch (e: Exception) { e.javaClass.simpleName }
-                lastWrite[l.name] = "${data.joinToString(" ") { "%02X".format(it) }} → $res"
-                Thread.sleep(60)
-            }
-            Thread.sleep(30)
+            val item = try { queue.poll(25, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { break }
+            if (item != null) { writeAll(item.first, item.second, 15); Thread.sleep(20); continue }
+            val f = frame.getAndSet(null) ?: continue
+            writeAll(3, f, 3)
+        }
+    }
+
+    /** An alle Leuchten der Zone schreiben, kurz nacheinander, damit beide fast gleichzeitig reagieren. */
+    @Suppress("DEPRECATION")
+    private fun writeAll(zone: Int, data: ByteArray, gapMs: Long) {
+        for (l in devices.values) {
+            if (zone and zoneOf(l) == 0) continue
+            val g = l.gatt; val c = l.chr
+            if (!l.connected || g == null || c == null) continue
+            val res: Any = try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    g.writeCharacteristic(c, data, if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+                } else {
+                    c.writeType = if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    c.value = data
+                    g.writeCharacteristic(c)
+                }
+            } catch (e: Exception) { e.javaClass.simpleName }
+            lastWrite[l.name] = "${data.joinToString(" ") { "%02X".format(it) }} → $res"
+            Thread.sleep(gapMs)
         }
     }
 
@@ -325,14 +334,15 @@ class LightService : Service() {
     private fun rangier(on: Boolean): String {
         fun raw(vararg b: Int) = out(pkt(*b))
         if (on) {
-            if (!reversing) { reversing = true; raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
+            if (!reversing) { reversing = true; stopSync(); raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
         } else if (reversing) {
             reversing = false
             if (stOn == 0) raw(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
             else {
-                if (stMode >= 0) raw(0x03, 0x80 + stMode, 0x03, 0, 0, 0)
+                if (stMode in 0..99) raw(0x03, 0x80 + stMode, 0x03, 0, 0, 0)
                 else raw(0x05, 0x03, stColor shr 16 and 255, stColor shr 8 and 255, stColor and 255, 0x00)
                 raw(0x01, stBright, 0, 0, 0, 0); raw(0x02, stSpeed, 0, 0, 0, 0)
+                if (stMode >= 100) startSync(stMode - 100)
             }
         }
         return "OK $status|${stateText()}"
@@ -353,6 +363,15 @@ class LightService : Service() {
         when (p.firstOrNull()?.lowercase()) {
             // App-eigene Effekte und Einstellungen (die Steuergeräte können das nicht selbst)
             "alt" -> { startAlt((n(1) shl 16) or (n(2) shl 8) or n(3), (n(4) shl 16) or (n(5) shl 8) or n(6), p.getOrNull(7)?.toIntOrNull() ?: 800); return "OK $status|${stateText()}" }
+            "sync" -> {
+                // sync N R G B: Effekt vom Handy für beide Leisten im Gleichtakt
+                if (p.size >= 5) stColor = (n(2) shl 16) or (n(3) shl 8) or n(4)
+                out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); out(pkt(0x01, stBright, 0, 0, 0, 0))
+                startSync(n(1).coerceIn(0, SYNC_N - 1))
+                lastCmd = line.trim()
+                prefs().edit().putString("state", stateText()).apply()
+                return "OK $status|${stateText()}"
+            }
             "blink" -> { blinkZone(if (p.getOrNull(1)?.lowercase() == "b") 2 else 1); return "OK $status|${stateText()}" }
             "sleep" -> { setSleep(p.getOrNull(1)?.toIntOrNull() ?: 0); return "OK $status|${stateText()}" }
             "opts" -> return "OK " + optsText()
@@ -366,7 +385,7 @@ class LightService : Service() {
             }
             "favs" -> return "OK " + favsText()
         }
-        if (zone == 3 && p.firstOrNull()?.lowercase() in listOf("on", "off", "color", "mode")) stopAlt()
+        if (p.firstOrNull()?.lowercase() in listOf("on", "off", "color", "mode")) stopAlt()
         val data: ByteArray? = when (p.firstOrNull()?.lowercase()) {
             "on" -> pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)
             "off" -> pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
@@ -409,9 +428,10 @@ class LightService : Service() {
         if (zone == 3) { stopAlt(); stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; prefs().edit().putString("state", stateText()).apply() }
         if (!on) { out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00), zone); return }
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), zone)
-        if (mode >= 0) out(pkt(0x03, 0x80 + mode, 0x03, 0, 0, 0), zone)
+        if (mode in 0..99) out(pkt(0x03, 0x80 + mode, 0x03, 0, 0, 0), zone)
         else out(pkt(0x05, 0x03, col shr 16 and 255, col shr 8 and 255, col and 255, 0x00), zone)
         out(pkt(0x01, br, 0, 0, 0, 0), zone); out(pkt(0x02, sp, 0, 0, 0, 0), zone)
+        if (mode >= 100 && zone == 3) startSync(mode - 100)
     }
     private fun colorPkt(c: Int) = pkt(0x05, 0x03, c shr 16 and 255, c shr 8 and 255, c and 255, 0x00)
 
@@ -431,7 +451,50 @@ class LightService : Service() {
         stOn = 1; stMode = -1; stColor = a
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); h.post(altRun)
     }
-    private fun stopAlt() { altOn = false; h.removeCallbacks(altRun) }
+    private fun stopAlt() { altOn = false; h.removeCallbacks(altRun); stopSync() }
+
+    // Synchrone Effekte: das Handy rechnet die Farbe aus und schickt sie an beide Leisten gleichzeitig.
+    // Die eingebauten Effekte laufen je Steuergerät mit eigener Uhr und driften deshalb auseinander.
+    // Gemerkt als Effekt 100 + n: 0 Pulsieren, 1 Sprung 3, 2 Sprung 7, 3 Fließend 3, 4 Fließend 7, 5 Blitzen, 6 Blitzen bunt
+    private val SYNC_N = 7
+    private val PAL7 = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
+    @Volatile private var syncGen = 0
+    private fun startSync(k: Int) {
+        altOn = false; h.removeCallbacks(altRun)
+        val gen = ++syncGen
+        stOn = 1; stMode = 100 + k
+        kotlin.concurrent.thread(name = "sync") {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            var last = -1; var lastSent = 0L
+            while (running && syncGen == gen) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val c = syncColor(k, now - t0)
+                if (c != last || now - lastSent > 1000) { frame.set(colorPkt(c)); last = c; lastSent = now }
+                try { Thread.sleep(50) } catch (_: InterruptedException) { break }
+            }
+        }
+    }
+    private fun stopSync() { syncGen++; frame.set(null) }
+
+    private fun scale(c: Int, f: Double): Int =
+        (((c shr 16 and 255) * f).toInt() shl 16) or (((c shr 8 and 255) * f).toInt() shl 8) or ((c and 255) * f).toInt()
+    private fun mix(a: Int, b: Int, f: Double): Int {
+        fun ch(sh: Int) = (((a shr sh and 255) * (1 - f)) + ((b shr sh and 255) * f)).toInt().coerceIn(0, 255)
+        return (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+    private fun syncColor(k: Int, t: Long): Int {
+        val sp = stSpeed.coerceIn(0, 100)
+        return when (k) {
+            0 -> { val per = 4000L - sp * 35; val ph = (t % per).toDouble() / per; scale(stColor, 0.04 + 0.96 * (0.5 - 0.5 * Math.cos(2 * Math.PI * ph))) }
+            1, 2 -> { val n = if (k == 1) 3 else 7; val step = 1500L - sp * 13; PAL7[((t / step) % n).toInt()] }
+            3, 4 -> {
+                val n = if (k == 3) 3 else 7; val seg = 3000L - sp * 26
+                val i = ((t / seg) % n).toInt(); mix(PAL7[i], PAL7[(i + 1) % n], (t % seg).toDouble() / seg)
+            }
+            5 -> { val step = 600L - sp * 5; if (t % step < step * 4 / 10) stColor else 0 }
+            else -> { val step = 600L - sp * 5; if (t % step < step * 4 / 10) PAL7[((t / step) % 7).toInt()] else 0 }
+        }
+    }
 
     /** Leiste kurz weiß blinken lassen, damit man sieht, welche A und welche B ist; danach alter Zustand. */
     private fun blinkZone(z: Int) {
