@@ -21,7 +21,7 @@
 
     <application
         android:label="Vigo-Connector"
-        android:icon="@drawable/ic_navi"
+        android:icon="@drawable/ic_connector"
         android:theme="@android:style/Theme.DeviceDefault">
 
         <activity android:name=".MainActivity" android:exported="true">

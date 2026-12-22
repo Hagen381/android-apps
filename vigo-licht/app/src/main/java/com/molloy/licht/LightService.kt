@@ -88,10 +88,10 @@ class LightService : Service() {
             try { stOn = s[0].toInt(); stColor = s[1].toInt(16); stBright = s[2].toInt(); stMode = s[3].toInt(); stSpeed = s[4].toInt() } catch (_: Exception) { }
         }
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("licht", "Vigo Licht", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("licht", "Vigo LED", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "licht").setSmallIcon(R.drawable.ic_light)
-            .setContentTitle("Vigo Licht").setContentText("Unterbodenlicht bereit fürs Autoradio")
+            .setContentTitle("Vigo LED").setContentText("Unterbodenlicht bereit fürs Autoradio")
             .setContentIntent(pi).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         else startForeground(1, n)
