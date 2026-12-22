@@ -68,7 +68,10 @@ class LightService : Service() {
     }
 
     private val h = Handler(Looper.getMainLooper())
-    private val queue = LinkedBlockingQueue<ByteArray>()
+    private val queue = LinkedBlockingQueue<Pair<Int, ByteArray>>()
+    /** An Leuchten senden: Bit 1 = Leiste A, Bit 2 = Leiste B (nach Adresse sortiert), 3 = beide. */
+    private fun out(b: ByteArray, zone: Int = 3) { queue.offer(zone to b) }
+    fun zoneOf(l: Lamp): Int = if (devices.keys.sorted().indexOf(l.address) == 1) 2 else 1
     private var udp: DatagramSocket? = null
     private var lock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
@@ -97,6 +100,7 @@ class LightService : Service() {
         Thread(::udpLoop, "udp").start()
         Thread(::writeLoop, "ble-write").start()
         h.post(watchdog)
+        h.postDelayed(driveRun, 5000)
     }
 
     override fun onDestroy() {
@@ -127,7 +131,7 @@ class LightService : Service() {
                 if (known().size < 2 || ++scanRound % 4 == 0) scan() else connectNext()
             }
             // Radio aus (kein Lebenszeichen mehr): Verbindung trennen und Dienst beenden, spart Akku
-            if (android.os.SystemClock.elapsedRealtime() - lastContact > IDLE_MS) { stopSelf(); return }
+            if (android.os.SystemClock.elapsedRealtime() - lastContact > IDLE_MS) { carGone(); return }
             updateStatus()
             h.postDelayed(this, 4000)
         }
@@ -237,7 +241,7 @@ class LightService : Service() {
                 l.chr = c
                 l.connected = c != null; l.connecting = false
                 if (c == null) lastError = "${l.name}: kein Schreibkanal"
-                else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 }
+                else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0; h.postDelayed({ lampReady(l) }, 300) }
                 updateStatus()
                 h.postDelayed({ connectNext() }, 150)
             }
@@ -286,8 +290,9 @@ class LightService : Service() {
     @Suppress("DEPRECATION")
     private fun writeLoop() {
         while (running) {
-            val data = try { queue.take() } catch (_: InterruptedException) { break }
+            val (zone, data) = try { queue.take() } catch (_: InterruptedException) { break }
             for (l in devices.values) {
+                if (zone and zoneOf(l) == 0) continue
                 val g = l.gatt; val c = l.chr
                 if (!l.connected || g == null || c == null) continue
                 val res: Any = try {
@@ -319,7 +324,7 @@ class LightService : Service() {
     // Rangierlicht: vorherigen Zustand merken, weiß und hell; danach zurück zum gemerkten Zustand
     @Volatile private var reversing = false
     private fun rangier(on: Boolean): String {
-        fun raw(vararg b: Int) = queue.offer(pkt(*b))
+        fun raw(vararg b: Int) = out(pkt(*b))
         if (on) {
             if (!reversing) { reversing = true; raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
         } else if (reversing) {
@@ -340,8 +345,34 @@ class LightService : Service() {
         if (line.trim() == "rangier an") return rangier(true)
         if (line.trim() == "rangier aus") return rangier(false)
         lastContact = android.os.SystemClock.elapsedRealtime()
-        val p = line.trim().split(Regex("\\s+"))
+        // Nur eine Leiste: „a:color 255 0 0“ bzw. „b:…“ – ändert den gemerkten Gesamtzustand nicht
+        var t = line.trim()
+        val zone = when { t.startsWith("a:", true) -> 1; t.startsWith("b:", true) -> 2; else -> 3 }
+        if (zone != 3) t = t.substring(2).trim()
+        val p = t.split(Regex("\\s+"))
         fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
+        when (p.firstOrNull()?.lowercase()) {
+            // App-eigene Effekte und Einstellungen (die Steuergeräte können das nicht selbst)
+            "alt" -> { startAlt((n(1) shl 16) or (n(2) shl 8) or n(3), (n(4) shl 16) or (n(5) shl 8) or n(6), p.getOrNull(7)?.toIntOrNull() ?: 800); return "OK $status|${stateText()}" }
+            "blink" -> { blinkZone(if (p.getOrNull(1)?.lowercase() == "b") 2 else 1); return "OK $status|${stateText()}" }
+            "sleep" -> { setSleep(p.getOrNull(1)?.toIntOrNull() ?: 0); return "OK $status|${stateText()}" }
+            "opt" -> {
+                val key = p.getOrNull(1) ?: ""
+                if (key in OPTS) prefs().edit().putBoolean("opt_$key", p.getOrNull(2) == "1").apply()
+                return "OK " + optsText()
+            }
+            "opts" -> return "OK " + optsText()
+            "fav" -> {
+                // fav save N | fav N
+                val save = p.getOrNull(1) == "save"
+                val i = (if (save) p.getOrNull(2) else p.getOrNull(1))?.toIntOrNull()?.coerceIn(0, 7) ?: 0
+                if (save) { prefs().edit().putString("fav$i", stateText()).apply(); return "OK " + favsText() }
+                prefs().getString("fav$i", null)?.let { applyState(it) }
+                return "OK $status|${stateText()}"
+            }
+            "favs" -> return "OK " + favsText()
+        }
+        if (zone == 3 && p.firstOrNull()?.lowercase() in listOf("on", "off", "color", "mode")) stopAlt()
         val data: ByteArray? = when (p.firstOrNull()?.lowercase()) {
             "on" -> pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)
             "off" -> pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
@@ -352,10 +383,12 @@ class LightService : Service() {
             else -> null
         }
         if (data != null) {
-            queue.offer(data)
+            out(data, zone)
             // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
-            if (p[0].lowercase() == "on" || p[0].lowercase() == "off") queue.offer(data.copyOf().also { it[1] = 0x04 })
+            if (p[0].lowercase() == "on" || p[0].lowercase() == "off") out(data.copyOf().also { it[1] = 0x04 }, zone)
             lastCmd = line.trim()
+            if (zone != 3) return "OK $status|${stateText()}"
+            drivingOff = false
             when (p[0].lowercase()) {
                 "on" -> stOn = 1
                 "off" -> stOn = 0
@@ -369,6 +402,135 @@ class LightService : Service() {
         return "OK $status|${stateText()}"
     }
 
+    // ---------- App-eigene Funktionen ----------
+    private fun prefs() = getSharedPreferences("licht", MODE_PRIVATE)
+    private val OPTS = listOf("fahren", "auto", "gruss")
+    /** fahren = ab 15 km/h aus, auto = mit dem Auto aus und wieder an, gruss = Begrüßung beim Einsteigen */
+    private fun opt(k: String) = prefs().getBoolean("opt_$k", k == "auto")
+    private fun optsText() = OPTS.joinToString(",") { "$it=${if (opt(it)) 1 else 0}" } + ",schlaf=" + sleepLeftMin()
+    private fun favsText() = (0..7).joinToString(";") { prefs().getString("fav$it", "") ?: "" }
+
+    /** Gemerkten Zustand „an,FARBE,hell,effekt,tempo“ an die Leuchten schicken. */
+    private fun applyState(s: String, zone: Int = 3) {
+        val p = s.split(",")
+        if (p.size < 5) return
+        val on = p[0] == "1"; val col = p[1].toIntOrNull(16) ?: return
+        val br = p[2].toIntOrNull() ?: 100; val mode = p[3].toIntOrNull() ?: -1; val sp = p[4].toIntOrNull() ?: 50
+        if (zone == 3) { stopAlt(); stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; prefs().edit().putString("state", stateText()).apply() }
+        if (!on) { out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00), zone); return }
+        out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), zone)
+        if (mode >= 0) out(pkt(0x03, 0x80 + mode, 0x03, 0, 0, 0), zone)
+        else out(pkt(0x05, 0x03, col shr 16 and 255, col shr 8 and 255, col and 255, 0x00), zone)
+        out(pkt(0x01, br, 0, 0, 0, 0), zone); out(pkt(0x02, sp, 0, 0, 0, 0), zone)
+    }
+    private fun colorPkt(c: Int) = pkt(0x05, 0x03, c shr 16 and 255, c shr 8 and 255, c and 255, 0x00)
+
+    // Wechselspiel: Leiste A und B tauschen zwei Farben im Takt
+    @Volatile private var altOn = false
+    private var altA = 0; private var altB = 0; private var altMs = 800; private var altFlip = false
+    private val altRun = object : Runnable {
+        override fun run() {
+            if (!altOn) return
+            altFlip = !altFlip
+            out(colorPkt(if (altFlip) altA else altB), 1); out(colorPkt(if (altFlip) altB else altA), 2)
+            h.postDelayed(this, altMs.toLong())
+        }
+    }
+    private fun startAlt(a: Int, b: Int, ms: Int) {
+        stopAlt(); altA = a; altB = b; altMs = ms.coerceIn(150, 5000); altOn = true
+        stOn = 1; stMode = -1; stColor = a
+        out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); h.post(altRun)
+    }
+    private fun stopAlt() { altOn = false; h.removeCallbacks(altRun) }
+
+    /** Leiste kurz weiß blinken lassen, damit man sieht, welche A und welche B ist; danach alter Zustand. */
+    private fun blinkZone(z: Int) {
+        for (i in 0 until 3) {
+            h.postDelayed({ out(colorPkt(0xFFFFFF), z); out(pkt(0x01, 100, 0, 0, 0, 0), z) }, i * 700L)
+            h.postDelayed({ out(colorPkt(0x000000), z) }, i * 700L + 350)
+        }
+        h.postDelayed({ applyState(stateText(), z) }, 2200)
+    }
+
+    // Schlaf-Timer
+    private var sleepAt = 0L
+    private val sleepRun = Runnable { sleepAt = 0; command("off") }
+    private fun setSleep(min: Int) {
+        h.removeCallbacks(sleepRun); sleepAt = 0
+        if (min > 0) { sleepAt = android.os.SystemClock.elapsedRealtime() + min * 60_000L; h.postDelayed(sleepRun, min * 60_000L) }
+    }
+    private fun sleepLeftMin(): Int = if (sleepAt == 0L) 0 else ((sleepAt - android.os.SystemClock.elapsedRealtime()) / 60_000 + 1).toInt().coerceAtLeast(0)
+
+    // Lebenszeichen der Brücke („ping“ alle 20 s, solange das Radio an ist)
+    @Volatile private var lastPing = 0L
+    fun pinged() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val first = lastPing == 0L
+        lastPing = now
+        if (first) carCame()
+    }
+
+    /** Auto an (erstes Lebenszeichen): ausgeschaltet von „mit dem Auto aus“? → wieder an. Begrüßung, falls gewünscht. */
+    private var greetPending = false
+    private fun carCame() {
+        val sp = prefs()
+        if (sp.getBoolean("autoOffByUs", false)) { sp.edit().putBoolean("autoOffByUs", false).apply(); restorePending = true }
+        greetPending = opt("gruss") && stOn == 1
+    }
+    @Volatile private var restorePending = false
+    /** Leuchte gerade verbunden: anstehende Wiederherstellung / Begrüßung nur an diese Leuchte. */
+    private fun lampReady(l: Lamp) {
+        val z = zoneOf(l)
+        if (greetPending) {
+            for (i in 0 until 2) {
+                h.postDelayed({ out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), z); out(colorPkt(0xFFFFFF), z); out(pkt(0x01, 100, 0, 0, 0, 0), z) }, 300 + i * 600L)
+                h.postDelayed({ out(colorPkt(0x000000), z) }, 600 + i * 600L)
+            }
+            h.postDelayed({ applyState(stateText(), z) }, 1600)
+        } else if (restorePending) applyState(stateText(), z)
+        if (devices.values.all { it.connected }) { greetPending = false; restorePending = false }
+    }
+
+    /** Radio meldet sich nicht mehr: bei „mit dem Auto aus“ Leuchten ausschalten (Batterie), dann Dienst beenden. */
+    private fun carGone() {
+        val pingedRecently = lastPing != 0L && android.os.SystemClock.elapsedRealtime() - lastPing < IDLE_MS + 60_000
+        if (pingedRecently && opt("auto") && stOn == 1 && devices.values.any { it.connected }) {
+            out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)); out(pkt(0x04, 0x04, 0x00, 0x00, 0xFF, 0x00))
+            prefs().edit().putBoolean("autoOffByUs", true).apply()
+            h.postDelayed({ stopSelf() }, 1500)
+        } else stopSelf()
+    }
+
+    // Beim Fahren aus: Tempo vom Handy-GPS (Vigo-Connector, UDP 27186 auf dem Handy selbst)
+    @Volatile private var drivingOff = false
+    private var slowSince = 0L
+    private val driveRun = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (opt("fahren") && stOn == 1 && lastPing != 0L) kotlin.concurrent.thread(name = "tempo") {
+                val kmh = speedKmh()
+                h.post {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (kmh == null) return@post
+                    if (kmh >= 15 && !drivingOff) { drivingOff = true; stopAlt(); out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)); out(pkt(0x04, 0x04, 0x00, 0x00, 0xFF, 0x00)) }
+                    if (kmh < 5) { if (slowSince == 0L) slowSince = now } else slowSince = 0L
+                    if (drivingOff && slowSince != 0L && now - slowSince > 8000) { drivingOff = false; applyState(stateText()) }
+                }
+            }
+            h.postDelayed(this, 3000)
+        }
+    }
+    private fun speedKmh(): Double? = try {
+        DatagramSocket().use { s ->
+            s.soTimeout = 1200
+            val q = "VIGONAVI-GPS?".toByteArray()
+            s.send(DatagramPacket(q, q.size, java.net.InetAddress.getLoopbackAddress(), 27186))
+            val b = ByteArray(256); val r = DatagramPacket(b, b.size); s.receive(r)
+            val f = String(r.data, 0, r.length).split("\t")
+            if (f.firstOrNull() == "VIGONAVI-GPS") f.getOrNull(3)?.toDoubleOrNull() else null
+        }
+    } catch (_: Exception) { null }
+
     private fun udpLoop() {
         try {
             val s = DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(PORT)) }
@@ -381,7 +543,7 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Schreiben: " + lastWrite.entries.joinToString(", ") { "${it.key}: ${it.value}" } + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { queue.offer(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> "OK ping"; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Schreiben: " + lastWrite.entries.joinToString(", ") { "${it.key}: ${it.value}" } + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { out(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> { pinged(); "OK ping" }; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }
