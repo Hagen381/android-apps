@@ -24,7 +24,7 @@ import kotlin.math.*
 /**
  * Tacho im Race-Stil (Entwurf C): Rundinstrument 0–180 km/h vom GPS des Radios,
  * Himmelsrichtung, links der Navi-Hinweis aus Google Maps (über die Brücke auf dem Handy),
- * rechts Steigung, Höhe mit Verlauf und Ankunftszeit.
+ * rechts Steigung und Höhe mit Verlauf.
  */
 class TachoActivity : Activity() {
     private lateinit var gauge: GaugeView
@@ -85,20 +85,27 @@ class TachoActivity : Activity() {
         val left = column()
         left.addView(lab("Navigation"))
         navIcon = ImageView(this).apply { setImageResource(R.drawable.ic_nav); setColorFilter(Sport.OFF) }
-        left.addView(navIcon, LinearLayout.LayoutParams(dp(150), dp(150)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(16) })
+        left.addView(navIcon, LinearLayout.LayoutParams(dp(120), dp(120)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
         navTitle = multi("Keine Navigation", 30f, Col.WHITE, orbitron(true), 2)
-        navText = multi("Ziel in Maps auf dem Handy starten", 21f, Sport.PALE, exo(true), 3)
+        navText = multi("Ziel in Maps auf dem Handy starten", 21f, Sport.PALE, exo(true), 2)
         navSub = multi("", 18f, Sport.RED_TEXT, exo(false), 2)
         left.addView(navTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         left.addView(navText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        left.addView(navSub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        left.addView(navSub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        // Ankunft direkt unter dem Navi-Hinweis
+        left.addView(View(this).apply { setBackgroundColor(0x80FF3A24.toInt()) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
+        left.addView(lab("Ankunft"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
+        etaTx = sportLabel("–", 36f, Col.WHITE, orbitron(true))
+        left.addView(etaTx)
+        etaSub = multi("", 17f, Sport.RED_TEXT, exo(true), 2)
+        left.addView(etaSub)
         body.addView(left, LinearLayout.LayoutParams(dp(300), -1))
 
         // Mitte: Rundinstrument
         gauge = GaugeView(this)
         body.addView(gauge, LinearLayout.LayoutParams(0, -1, 1f))
 
-        // Rechts: Steigung, Höhe, Ankunft
+        // Rechts: Steigung, Höhe
         val right = column()
         right.addView(lab("Steigung"))
         slope = SlopeView(this)
@@ -109,13 +116,7 @@ class TachoActivity : Activity() {
         altTx = sportLabel("– m", 38f, Col.WHITE, orbitron(true))
         right.addView(altTx)
         spark = SparkView(this)
-        right.addView(spark, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(4) })
-        right.addView(View(this).apply { setBackgroundColor(0x80FF3A24.toInt()) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
-        right.addView(lab("Ankunft"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
-        etaTx = sportLabel("–", 36f, Col.WHITE, orbitron(true))
-        right.addView(etaTx)
-        etaSub = multi("", 17f, Sport.RED_TEXT, exo(true), 2)
-        right.addView(etaSub)
+        right.addView(spark, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(8) })
         body.addView(right, LinearLayout.LayoutParams(dp(300), -1))
 
         setContentView(root)
