@@ -215,7 +215,7 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
             val zoom = if (sport) 1.06f else 1f
             val s = maxOf(h / b.height, w / b.width) * zoom
             val dw = b.width * s; val dh = b.height * s
-            val em = if (bmpBlue) 0.46f else 0.49f   // Lage des Toyota-Zeichens im Foto
+            val em = 0.49f   // Lage des Toyota-Zeichens im Foto (blaues Bild ist passend zugeschnitten)
             val left = if (sport) w * emblemX - dw * em else (w * emblemX - dw * em).coerceIn(w - dw, 0f)
             val m = android.graphics.ColorMatrix()
             if (sport) {
