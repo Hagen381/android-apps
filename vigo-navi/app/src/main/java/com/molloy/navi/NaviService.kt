@@ -106,6 +106,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         thread(name = "apps") { appsLoop() }
         thread(name = "updates") { updateLoop() }
         thread(name = "btwache") { btWatchLoop() }
+        thread(name = "hitze") { heatLoop() }
         return "gestartet"
     }
 
@@ -183,7 +184,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     } else log("Beenden abgelehnt: $pkg")
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AKKU?")) {
                     if (btName.isEmpty()) btName = sh2("settings get secure bluetooth_name").trim().let { if (it == "null") "" else it }
-                    val b = "AKKU ${akku()}\t$btName".toByteArray()
+                    val b = "AKKU ${akku()}\t$btName\t$heatLevel $heatTemp".toByteArray()
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                 } else if (String(p.data, 0, p.length).startsWith("VIGONAVI-NAV?")) {
                     val addr = p.address; val port = p.port
@@ -373,6 +374,43 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         lvl + (if (ac) " L" else "")
     } catch (_: Exception) { "-1" }
 
+    // ---------- Hitzeschutz ----------
+    // Alle 20 s Akkutemperatur und Wärmestufe des Handys prüfen.
+    // Ab 42 °C (oder Android meldet „mittel“): Warnung. Ab 45 °C (oder „stark“): Mirror aus und gesperrt,
+    // bis das Handy wieder unter 40 °C ist. Stufe und Temperatur gehen mit der Akku-Antwort ans Radio.
+    @Volatile var heatLevel = 0
+    @Volatile var heatTemp = 0
+    private fun heatLoop() {
+        while (running) {
+            try {
+                val bat = sh2("dumpsys battery")
+                val t = (Regex("""temperature: (\d+)""").find(bat)?.groupValues?.get(1)?.toIntOrNull() ?: 0) / 10
+                val th = Regex("""Thermal Status: (\d)""").find(sh2("dumpsys thermalservice 2>/dev/null | head -5"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                heatTemp = t
+                val lvl = when {
+                    t >= 45 || th >= 3 -> 2
+                    heatLevel == 2 && t > 40 -> 2          // erst unter 40 °C wieder frei
+                    t >= 42 || th >= 2 -> 1
+                    heatLevel == 1 && t > 40 -> 1
+                    else -> 0
+                }
+                if (lvl != heatLevel) {
+                    val old = heatLevel; heatLevel = lvl
+                    when (lvl) {
+                        2 -> { log("Handy zu heiß ($t °C, Stufe $th) – Mirror aus"); endSession(); heatNote("Handy zu heiß ($t °C)", "Mirror ist aus, bis das Handy abgekühlt ist. Aus der Sonne nehmen, Ladekabel abziehen.") }
+                        1 -> if (old == 0) { log("Handy warm ($t °C, Stufe $th)"); heatNote("Handy wird heiß ($t °C)", "Aus der Sonne nehmen, Ladekabel abziehen. Ab 45 °C geht Mirror aus.") }
+                        else -> { log("Handy abgekühlt ($t °C)"); sh("cmd notification cancel vigohitze 2>/dev/null") }
+                    }
+                }
+            } catch (_: Exception) { }
+            try { Thread.sleep(20_000) } catch (_: InterruptedException) { break }
+        }
+    }
+    private fun heatNote(title: String, text: String) {
+        val q = { s: String -> "'" + s.replace("'", "") + "'" }
+        sh("cmd notification post -S bigtext -t ${q(title)} vigohitze ${q(text)} 2>/dev/null")
+    }
+
     /** Vigo Licht im Hintergrund starten: einmal von Akku-Einschränkungen ausnehmen, dann den Dienst starten. */
     /** Radio ist an: Vigo Licht vorab starten und wach halten, damit die Leuchten schon verbunden sind, wenn man sie braucht. */
     @Volatile private var lichtBusy = false
@@ -473,6 +511,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             try { v.tcpNoDelay = true } catch (_: Exception) { }  // Bilder sofort senden, nicht sammeln
             try { v.sendBufferSize = 32 * 1024 } catch (_: Exception) { }  // kleiner Puffer: bei schwachem WLAN Bilder auslassen statt stauen
             log("Radio verbunden: ${v.inetAddress.hostAddress}")
+            if (heatLevel >= 2) { log("Mirror abgelehnt – Handy zu heiß ($heatTemp °C)"); try { v.close() } catch (_: Exception) { }; continue }
             endSession()
             try { session(v) } catch (e: Exception) { log("Fehler: ${e.message}") }
             endSession()

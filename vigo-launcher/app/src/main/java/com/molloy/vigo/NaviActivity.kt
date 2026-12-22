@@ -61,6 +61,13 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Während Mirror läuft: alle 30 s den Hitzeschutz des Handys abfragen (Warnung kommt als Hinweis)
+        Thread {
+            while (!isFinishing && !isDestroyed) {
+                try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
+                phoneAddr?.let { checkHeat(it) }
+            }
+        }.apply { isDaemon = true }.start()
         mirror = intent.getBooleanExtra(EXTRA_MIRROR, false)
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         surface = SurfaceView(this)
@@ -156,10 +163,27 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         return null
     }
 
+    /** Hitzeschutz des Handys abfragen (Akku-Antwort der Brücke, drittes Feld „Stufe Temperatur“). */
+    private fun checkHeat(phone: InetAddress) {
+        try {
+            DatagramSocket().use { s ->
+                s.soTimeout = 1500
+                val q = "VIGONAVI-AKKU?".toByteArray()
+                s.send(DatagramPacket(q, q.size, phone, 27185))
+                val buf = ByteArray(256); val p = DatagramPacket(buf, buf.size); s.receive(p)
+                String(p.data, 0, p.length).split("\t").getOrNull(2)?.trim()?.split(" ")?.let {
+                    PhoneInfo.heat(this, it[0].toIntOrNull() ?: 0, it.getOrNull(1)?.toIntOrNull() ?: 0)
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
     private fun runSession() {
         say("Suche Handy …\n(Vigo-Connector auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
         phoneAddr = phone
+        checkHeat(phone)
+        if (PhoneInfo.heatLevel >= 2) throw IllegalStateException("Handy zu heiß (${PhoneInfo.heatTemp} °C) – Mirror ist aus, bis es abgekühlt ist")
         say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
         if (mirror) thread { loadApps(phone) }
         val vs = Socket().apply { tcpNoDelay = true; receiveBufferSize = 64 * 1024; connect(InetSocketAddress(phone, 27183), 4000) }

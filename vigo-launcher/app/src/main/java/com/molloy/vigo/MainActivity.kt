@@ -337,6 +337,7 @@ object PhoneInfo {
                     val parts = String(pk.data, 0, pk.length).removePrefix("AKKU ").split("\t")
                     val v = parts[0].trim().split(" ")[0].toIntOrNull() ?: -1
                     if (v in 0..100) { bridgeBattery = v; bridgeName = parts.getOrNull(1)?.trim() ?: ""; bridgeTime = android.os.SystemClock.elapsedRealtime() }
+                    parts.getOrNull(2)?.trim()?.split(" ")?.let { hp -> heat(app, hp[0].toIntOrNull() ?: 0, hp.getOrNull(1)?.toIntOrNull() ?: 0) }
                 }
             } catch (_: Exception) { }
             android.os.Handler(android.os.Looper.getMainLooper()).post { listener?.invoke() }
@@ -344,6 +345,23 @@ object PhoneInfo {
     }
     var listener: (() -> Unit)? = null
     private var started = false
+
+    /** Hitzeschutz des Handys (vom Vigo-Connector): 0 normal, 1 warm, 2 zu heiß (Mirror aus). */
+    @Volatile var heatLevel = 0
+    @Volatile var heatTemp = 0
+    fun heat(ctx: Context, lvl: Int, temp: Int) {
+        val old = heatLevel; heatLevel = lvl; heatTemp = temp
+        if (lvl == old) return
+        val msg = when {
+            lvl == 2 -> "Handy zu heiß ($temp °C) – Mirror ist aus, bis es abgekühlt ist"
+            lvl == 1 && old == 0 -> "Handy wird heiß ($temp °C) – aus der Sonne nehmen, Ladekabel abziehen"
+            lvl == 0 && old == 2 -> "Handy abgekühlt – Mirror geht wieder"
+            else -> return
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(ctx.applicationContext, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     private var appCtx: Context? = null
 
