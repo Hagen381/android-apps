@@ -379,7 +379,8 @@ class LightService : Service() {
             "sleep" -> { setSleep(p.getOrNull(1)?.toIntOrNull() ?: 0); return "OK $status|${stateText()}" }
             "opts" -> return "OK " + optsText()
             "fav" -> {
-                // fav save N | fav N
+                // fav save N | fav del N | fav N
+                if (p.getOrNull(1) == "del") { prefs().edit().remove("fav" + (p.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 7) ?: 0)).apply(); return "OK " + favsText() }
                 val save = p.getOrNull(1) == "save"
                 val i = (if (save) p.getOrNull(2) else p.getOrNull(1))?.toIntOrNull()?.coerceIn(0, 7) ?: 0
                 if (save) { prefs().edit().putString("fav$i", stateText()).apply(); return "OK " + favsText() }

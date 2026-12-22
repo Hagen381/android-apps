@@ -81,7 +81,7 @@ class MainActivity : Activity() {
 
         // Obere Leiste (ersetzt die System-Statusleiste): links Schalter, rechts Helligkeit, Verbindungen, Zurück
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun pill(p: Pill) = top.addView(p.apply { tx.textSize = 17f; setPadding(dp(14), 0, dp(16), 0) },
+        fun pill(p: Pill) = top.addView(p.apply { tx.textSize = 17f; setPadding(dp(10), 0, dp(12), 0) },
             LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
         pWifi = Pill(this, R.drawable.ic_wifi, "WLAN") { wifiPanel.toggle() }
         pBt = Pill(this, R.drawable.ic_bt, "Bluetooth") { btPanel.toggle() }
