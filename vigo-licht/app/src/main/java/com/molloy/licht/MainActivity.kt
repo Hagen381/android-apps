@@ -70,7 +70,7 @@ class MainActivity : Activity() {
             status.text = if (s == null) "Dienst aus – tippe einen Knopf" else LightService.status
             status.setTextColor(if (s != null && n > 0) C.GREEN else if (s == null) C.OFF else C.PALE)
             lamps.text = LightService.devices.values.sortedBy { it.address }.mapIndexed { i, l ->
-                "${if (i == 1) "Unterboden" else "Motor"}: ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
+                "${if (i == 1) "Motor" else "Unterboden"}: ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
             }.joinToString("   ·   ").ifEmpty { "noch keine Leiste gefunden" } +
                 (s?.lastError?.takeIf { it.isNotEmpty() && n < 2 }?.let { "\nLetzter Fehler: $it" } ?: "")
             showState()
@@ -248,7 +248,7 @@ class MainActivity : Activity() {
         }
         val fi = if (altActive) fxViews.size - 1 else when (mode) { 7 -> 0; 8 -> 1; 9 -> 2; 10 -> 3; in 11..17 -> 4; in 22..28 -> 5; 21 -> 6; 18 -> 7; 19 -> 8; 20 -> 9; else -> -1 }
         fxViews.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
-        if (!touching) { brBar.progress = LightService.stBright; if (!altActive) spBar.progress = LightService.stSpeed }
+        if (!touching && zone == 3) { brBar.progress = LightService.stBright; if (!altActive) spBar.progress = LightService.stSpeed }
     }
 
     private fun showSleep(r: String?) {

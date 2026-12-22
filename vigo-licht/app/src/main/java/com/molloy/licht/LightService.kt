@@ -71,7 +71,8 @@ class LightService : Service() {
     private val queue = LinkedBlockingQueue<Pair<Int, ByteArray>>()
     /** An Leuchten senden: Bit 1 = Leiste A, Bit 2 = Leiste B (nach Adresse sortiert), 3 = beide. */
     private fun out(b: ByteArray, zone: Int = 3) { queue.offer(zone to b) }
-    fun zoneOf(l: Lamp): Int = if (devices.keys.sorted().indexOf(l.address) == 1) 2 else 1
+    /** Zone 1 = Motor (ELK-BLEDDM BF, höhere Adresse), Zone 2 = Unterboden (ELK-BLEDDM 82) – so am Auto geprüft. */
+    fun zoneOf(l: Lamp): Int = if (devices.keys.sorted().indexOf(l.address) == 1) 1 else 2
     private var udp: DatagramSocket? = null
     private var lock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
