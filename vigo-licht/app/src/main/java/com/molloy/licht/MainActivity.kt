@@ -240,7 +240,7 @@ class MainActivity : Activity() {
         val (za, zb) = LightService.zones
         // Gezeigt wird die gewählte Leiste; bei „Beide“ nur, was für beide gilt
         altActive = za.mode == LampState.ALT
-        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za == zb) za else null }
+        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za.looksLike(zb)) za else null }
         val isOn = sel?.on ?: (za.on && zb.on)
         val col = sel?.color ?: -1; val mode = sel?.mode ?: -1
         if (altActive) lastColor = LightService.stColor else if (sel != null) lastColor = col

@@ -25,5 +25,10 @@ class LampStateTest {
         assertFalse(RevOrder.skip(5000, 0)); assertTrue(RevOrder.skip(5000, 5000)); assertTrue(RevOrder.skip(4000, 5000))
         assertFalse(RevOrder.skip(6000, 5000)); assertFalse(RevOrder.skip(20_000, 900_000))
     }
+    @Test fun gleichesAussehen() {
+        val blue = red.copy(color = 0x0000FF)
+        assertFalse(red.looksLike(blue)); assertTrue(red.looksLike(red.copy(speed = 9)))
+        assertTrue(red.after("mode", 13).looksLike(blue.after("mode", 13)))
+    }
     @Test fun farbnamen() { assertEquals("Weiß", LampState.colorName(0xFFFFFF)); assertEquals("Pink", LampState.colorName(0xFF00C0)); assertEquals("Rot", LampState.colorName(0xF80505)) }
 }

@@ -21,5 +21,10 @@ class LampStateTest {
         assertEquals(false to LampState(false, 0x0000FF, 30, 13, 70), LampState.zone(s, "B"))
     }
     @Test fun alteAntwortOhneLeisten() { assertNull(LampState.zone("1,FF0000,100,-1,50", "A")); assertNull(LampState.parse(listOf("1", "x"))) }
+    @Test fun gleichesAussehen() {
+        val blue = red.copy(color = 0x0000FF)
+        assertFalse(red.looksLike(blue)); assertTrue(red.looksLike(red.copy(speed = 9)))
+        assertTrue(red.after("mode", 13).looksLike(blue.after("mode", 13)))
+    }
     @Test fun farbnamen() { assertEquals("Weiß", LampState.colorName(0xFFFFFF)); assertEquals("Pink", LampState.colorName(0xFF00C0)); assertEquals("Rot", LampState.colorName(0xF80505)) }
 }

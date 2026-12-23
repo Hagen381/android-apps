@@ -86,7 +86,7 @@ class LightService : Service() {
     /** Stand der Leisten ändern (Bit 1 = Motor, Bit 2 = Unterboden) und merken; sind beide gleich, ist das auch der gemeinsame Stand. */
     private fun setZones(zone: Int, f: (LampState) -> LampState) {
         zones = zones.mapIndexed { i, s -> if (zone and (i + 1) != 0) f(s) else s }
-        split = zones[0] != zones[1]
+        split = !zones[0].looksLike(zones[1])
         if (!split) zones[0].let { stOn = if (it.on) 1 else 0; stColor = it.color; stBright = it.bright; stMode = it.mode; stSpeed = it.speed }
         prefs().edit().putString("state", stateText()).putString("zones", zonesText()).apply()
     }
@@ -114,7 +114,7 @@ class LightService : Service() {
         val zt = prefs().getString("zones", null)
         // Vom Handy gerechnete Effekte laufen nach einem Neustart nicht weiter
         zones = listOf("A", "B").map { n -> (zt?.let { LampState.zone(it, n)?.second } ?: overall()).let { if (it.mode >= 100) it.copy(mode = -1) else it } }
-        split = zones[0] != zones[1]
+        split = !zones[0].looksLike(zones[1])
         reversing = prefs().getBoolean("reversing", false)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("licht", "Vigo LED", NotificationManager.IMPORTANCE_LOW))
@@ -502,7 +502,7 @@ class LightService : Service() {
         val br = p[2].toIntOrNull() ?: 100; val mode = p[3].toIntOrNull() ?: -1; val sp = p[4].toIntOrNull() ?: 50
         // Speicherplatz mit verschieden eingestellten Leisten
         val za = LampState.zone(s, "A")?.second; val zb = LampState.zone(s, "B")?.second
-        if (zone == 3 && za != null && zb != null && za != zb) {
+        if (zone == 3 && za != null && zb != null && !za.looksLike(zb)) {
             stopAlt()
             setZones(1) { za }; setZones(2) { zb }
             applyState(za.text(), 1); applyState(zb.text(), 2)

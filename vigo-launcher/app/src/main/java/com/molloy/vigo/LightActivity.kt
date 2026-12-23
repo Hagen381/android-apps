@@ -341,7 +341,7 @@ class LightActivity : Activity() {
         // Knöpfe und Regler zeigen die gewählte Leiste, bei „Beide“ nur das, was für beide gilt
         val za = a.second; val zb = b.second
         altActive = za.mode == LampState.ALT
-        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za == zb) za else null }
+        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za.looksLike(zb)) za else null }
         if (altActive) lastColor = all.color else if (sel != null) lastColor = sel.color
         curMode = sel?.mode ?: -1
         applyStateImpl(sel, sel?.on ?: (za.on && zb.on), sel?.let { !it.on } ?: (!za.on && !zb.on), btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)

@@ -15,6 +15,9 @@ data class LampState(val on: Boolean, val color: Int, val bright: Int, val mode:
         else -> this
     }
 
+    /** Sieht am Auto gleich aus: bei Effekten zählt die gemerkte Farbe nicht, bei fester Farbe das Tempo nicht. */
+    fun looksLike(o: LampState) = on == o.on && bright == o.bright && mode == o.mode && (if (mode in 0..28) speed == o.speed else color == o.color)
+
     /** Farben für die Anzeige: eine bei fester Farbe, mehrere bei bunten Effekten. */
     fun colors(): List<Int> = when (mode) {
         7, 9 -> BASE.take(3)

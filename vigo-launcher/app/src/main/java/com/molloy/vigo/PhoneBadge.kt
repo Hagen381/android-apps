@@ -49,7 +49,7 @@ class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val 
     fun refresh() {
         val n = PhoneInfo.shownName()
         val b = PhoneInfo.shownBattery(); val t = PhoneInfo.temp()
-        name.text = n ?: "Kein Handy"
+        name.text = n?.substringBefore(" von ") ?: "Kein Handy"
         val c = if (n != null) color else Sport.OFF
         name.setTextColor(c); ic.setColorFilter(c)
         sym.level = b; sym.visibility = if (b >= 0) View.VISIBLE else View.GONE
@@ -70,7 +70,7 @@ class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val 
 class ZoneCard(ctx: Context, title: String, onClick: () -> Unit) : LinearLayout(ctx) {
     private val dot = LampDot(ctx)
     private val line = ctx.sportLabel("…", 22f, Sport.PALE, ctx.exo(true))
-    private val sub = ctx.sportLabel("", 16f, Sport.OFF, ctx.exo())
+    private val sub = ctx.sportLabel("", 16f, Sport.RED_TEXT, ctx.exo())
     val bg = ChamferBg(ctx, 16f, true)
     init {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
