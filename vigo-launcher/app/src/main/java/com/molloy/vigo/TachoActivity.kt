@@ -34,6 +34,8 @@ class TachoActivity : Activity() {
     private var alt = Double.NaN
     private var dist = 0.0
     private var prev: Location? = null
+    private var prevSrc = ""
+    private val speedFilter = SpeedFilter()
     private val samples = ArrayDeque<Pair<Double, Double>>()   // (Strecke, Höhe)
     private var slopePct = 0.0
     private var sAlt = Double.NaN
@@ -137,10 +139,15 @@ class TachoActivity : Activity() {
 
     private fun onFix(l: Location) {
         lastFix = android.os.SystemClock.elapsedRealtime()
+        // Beim Wechsel Handy ↔ Radio springt die Position: keine Strecke und kein Tempo daraus rechnen
+        if (src != prevSrc) { prevSrc = src; prev = null }
         val p = prev
+        // Das Handy schickt dieselbe Ortung mehrmals – sie darf einen Ausreißer nicht bestätigen
+        if (p != null && kotlin.math.abs(l.time - p.time) < 150) return
+        val acc = if (l.hasAccuracy()) l.accuracy else 20f
         val kmh = if (l.hasSpeed()) l.speed * 3.6f
             else if (p != null && l.time > p.time) p.distanceTo(l) / ((l.time - p.time) / 1000f) * 3.6f else 0f
-        val v = if (kmh < 3f) 0f else kmh
+        val v = speedFilter.add(kmh, lastFix, acc)
         if (v >= 6f && l.hasBearing()) heading = l.bearing
         page.heading = heading; page.value("speed", v)
 
