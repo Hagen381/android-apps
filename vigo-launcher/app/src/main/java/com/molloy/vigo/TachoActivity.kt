@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.FrameLayout
 import android.widget.TextView
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -24,7 +25,11 @@ import kotlin.math.*
 class TachoActivity : Activity() {
     private lateinit var page: TachoPage
     private lateinit var gpsTx: TextView
-    private var trip = 0.0
+    private val log = SpeedLog.now
+    private lateinit var root: FrameLayout
+    private var speed: DetailUi? = null
+    private lateinit var speedPage: DetailPage
+    private var speedOpen = false
     private val h = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var lm: LocationManager? = null
@@ -51,13 +56,36 @@ class TachoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = TachoPage(this)
-        val root = pageRoot(page)
+        root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
         place(root, plateButton("Motor Telemetrie ›") { startActivity(android.content.Intent(this, TelemetryActivity::class.java)) }, 530, 12, 220, 52)
         // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
         gpsTx = plateButton("suche GPS …") { refreshGps() }.apply { textSize = 16f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, dp(10), 0) }
         place(root, gpsTx, 900, 12, 356, 46)
+        page.taps { d, key, title -> dialTap(root, d, title) { if (key == "speed") showSpeed() else openDetail(key) } }
+        page.trip = log.meters
         setContentView(root)
+    }
+
+    /** Tempo-Seite: liegt in derselben Activity, damit das GPS ohne Unterbrechung weiterläuft. */
+    private fun showSpeed() {
+        val u = speed ?: run {
+            speedPage = DetailPage(this, Gauges.of("speed"))
+            DetailUi(this, speedPage) { hideSpeed() }.also {
+                speed = it
+                place(it.root, plateButton("Fahrt neu starten") { log.reset(); page.trip = 0.0; speedPage.refresh() }, 1034, 12, 220, 46)
+            }
+        }
+        speedOpen = true; speedPage.value("speed", shownSpeed); speedInfo(); speedPage.refresh(); setContentView(u.root)
+    }
+    private fun hideSpeed() { speedOpen = false; setContentView(root) }
+    @Deprecated("") override fun onBackPressed() { if (speedOpen) hideSpeed() else @Suppress("DEPRECATION") super.onBackPressed() }
+    private var shownSpeed = 0f
+    private fun setSpeed(v: Float) { shownSpeed = v; page.value("speed", v); if (speedOpen) speedPage.value("speed", v) }
+    private fun speedInfo() {
+        val ok = lastFix > 0 && android.os.SystemClock.elapsedRealtime() - lastFix < 5000
+        speedPage.extra = listOf("Quelle" to if (ok) src else "kein Empfang", "Genauigkeit" to (prev?.takeIf { ok && it.hasAccuracy() }?.let { "${it.accuracy.roundToInt()} m" } ?: "–"),
+            "Richtung" to page.direction(), "Steigung" to page.slope, "Höhe" to page.alt)
     }
 
     // ---------- GPS ----------
@@ -149,9 +177,12 @@ class TachoActivity : Activity() {
             else if (p != null && l.time > p.time) p.distanceTo(l) / ((l.time - p.time) / 1000f) * 3.6f else 0f
         val v = speedFilter.add(kmh, lastFix, acc)
         if (v >= 6f && l.hasBearing()) heading = l.bearing
-        page.heading = heading; page.value("speed", v)
+        page.heading = heading; setSpeed(v)
+        Alarms.check(this, Gauges.of("speed"), v, true)
 
-        if (p != null) { val m = p.distanceTo(l).toDouble(); dist += m; if (v >= 3f && m < 500) { trip += m; page.trip = trip } }
+        val m = if (p != null) p.distanceTo(l).toDouble() else 0.0
+        dist += m
+        log.add(v, kmh, if (m < 500) m else 0.0, lastFix); page.trip = log.meters
         prev = l
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0
@@ -205,8 +236,9 @@ class TachoActivity : Activity() {
             val age = android.os.SystemClock.elapsedRealtime() - lastFix
             gpsTx.text = if (lastFix > 0 && age < 5000) (if (src == "Radio" && phoneNote.isNotEmpty()) "GPS ● Radio · Handy: $phoneNote" else "GPS ● $src") else "suche GPS …"
             gpsTx.setTextColor(if (lastFix > 0 && age < 5000) Dc.WHITE else Dc.DIM)
-            if (lastFix > 0 && age > 5000) page.value("speed", 0f)
+            if (lastFix > 0 && age > 5000) setSpeed(0f)
             page.refreshObd()
+            if (speedOpen) { speedInfo(); speedPage.refresh() }
             if (n++ % 2 == 0) askNav()
             h.postDelayed(this, 1000)
         }
@@ -269,7 +301,10 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
     private val arrow = ctx.getDrawable(R.drawable.ic_nav)!!.mutate()
 
     fun nav(b: Bitmap?, t: String, x: String, e: String, s: String) { icon = b; title = t; text = x; eta = e; etaSub = s; invalidate() }
-    fun refreshObd() { for (k in listOf("rpm", "tank", "cons")) value(k, Obd.get(k)); invalidate() }
+    fun refreshObd() { for (k in listOf("rpm", "tank", "cons")) { val x = Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, Obd.live) }; invalidate() }
+    fun taps(f: (Dial, String, String) -> Unit) { f(speed, "speed", "Tempo"); f(rpm, "rpm", "Drehzahl"); f(tank, "tank", "Tank"); f(cons, "cons", "Verbrauch") }
+    private val names = arrayOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")
+    fun direction() = if (heading < 0) "–" else "${names[((heading + 22.5f) / 45f).toInt() % 8]} ${heading.roundToInt() % 360}°"
 
     override fun drawBase(c: Canvas) {
         if (!Obd.live) {
@@ -299,14 +334,17 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
 
     override fun drawLive(c: Canvas) {
         // Himmelsrichtung und Strecke
-        val names = arrayOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")
-        val ht = if (heading < 0) "–" else "${names[((heading + 22.5f) / 45f).toInt() % 8]} ${heading.roundToInt() % 360}°"
-        dp.text(c, ht, 1054f, 452f, 27f, Dc.WHITE)
+        dp.text(c, direction(), 1054f, 452f, 27f, Dc.WHITE)
         dp.drum(c, 226f, 426f, String.format(Locale.US, "%04d", (trip / 100).toLong() % 10000), 30f)
         dp.needle(c, speed, v("speed")); dp.needle(c, rpm, v("rpm")); dp.needle(c, tank, v("tank")); dp.needle(c, cons, v("cons"))
         dp.text(c, "${v("speed").roundToInt()}", 226f, 526f, 36f, Dc.WHITE, bold = true)
         dp.text(c, "${v("rpm").toInt() / 10 * 10}", 1054f, 526f, 30f, if (Obd.live) Dc.WHITE else Dc.YELLOW)
         dp.text(c, dp.num(v("cons"), 1), 737f, 484f, 21f, if (Obd.live) Dc.WHITE else Dc.YELLOW)
+        val sp = Gauges.of("speed")
+        if (Alarms.image(context, sp) && Alarms.active(context, sp, v("speed"))) {
+            dp.box(c, 452f, 554f, 376f, 42f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
+            dp.text(c, "Tempo über ${Alarms.limit(context, sp).roundToInt()} km/h", 640f, 583f, 23f, Dc.WHITE)
+        }
         // Navigation
         val b = icon
         if (b != null) c.drawBitmap(b, null, RectF(472f, 100f, 584f, 212f), dp.p.apply { style = Paint.Style.FILL; color = Color.WHITE })

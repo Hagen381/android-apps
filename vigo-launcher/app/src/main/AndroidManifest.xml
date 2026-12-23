@@ -54,6 +54,7 @@
         <activity android:name=".PlayerActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
         <activity android:name=".LightActivity" android:screenOrientation="landscape" />
+        <activity android:name=".DetailActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TelemetryActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TachoActivity" android:screenOrientation="landscape" android:exported="false" />
         <service android:name=".KeysService" android:exported="false"

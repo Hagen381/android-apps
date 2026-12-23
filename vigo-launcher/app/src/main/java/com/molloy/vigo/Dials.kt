@@ -68,6 +68,16 @@ class DialPainter(ctx: Context) {
         text(c, b, x, y + size * 1.2f, size, color, Paint.Align.LEFT)
     }
 
+    /** Fließtext mit Umbruch. */
+    fun para(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, maxW: Float, lines: Int) {
+        var a = ""; var k = 0
+        for (w in s.split(' ')) {
+            if (a.isNotEmpty() && width("$a $w", size) > maxW) { text(c, a, x, y + k * size * 1.45f, size, color, Paint.Align.LEFT); a = w; if (++k >= lines) return }
+            else a = if (a.isEmpty()) w else "$a $w"
+        }
+        text(c, a, x, y + k * size * 1.45f, size, color, Paint.Align.LEFT)
+    }
+
     fun box(c: Canvas, x: Float, y: Float, w: Float, h: Float, top: Int = 0xE01E1E21.toInt(), bottom: Int = 0xEB080809.toInt(), line: Int = 0xFF5C5C60.toInt()) {
         val r = RectF(x, y, x + w, y + h)
         p.style = Paint.Style.FILL
@@ -160,6 +170,8 @@ class DialPainter(ctx: Context) {
 abstract class DialPage(ctx: Context) : View(ctx) {
     protected val dp = DialPainter(ctx)
     private var base: Bitmap? = null
+    /** Feste Ebene neu zeichnen (anderes Manometer). */
+    fun redrawBase() { base?.recycle(); base = null; invalidate() }
     protected abstract fun drawBase(c: Canvas)
     protected abstract fun drawLive(c: Canvas)
 
@@ -211,6 +223,11 @@ fun Activity.place(root: FrameLayout, v: View, x: Int, y: Int, w: Int, h: Int) {
 
 private fun Context.sportPlate() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE02A2A2E.toInt(), 0xEB0C0C0D.toInt())).apply {
     cornerRadius = dpf(12f); setStroke(dp(1), 0xFF77777B.toInt())
+}
+
+/** Knopfhintergrund; [on] = eingeschaltet (rot). */
+fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFD8141C.toInt(), 0xFF96090F.toInt())).apply {
+    cornerRadius = dpf(12f); setStroke(dp(1), Color.WHITE)
 }
 
 fun Activity.whiteHome(): ImageView = ImageView(this).apply {

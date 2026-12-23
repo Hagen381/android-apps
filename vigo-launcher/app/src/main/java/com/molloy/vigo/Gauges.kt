@@ -1,0 +1,74 @@
+package com.molloy.vigo
+
+/** Warnung eines Manometers: Startwert, Schrittweite, Grenzen; [below] = warnt beim Unterschreiten, [abs] = ± */
+class AlarmDef(val limit: Float, val step: Float, val lo: Float, val hi: Float, val below: Boolean = false, val abs: Boolean = false)
+
+/** Alles, was über einen Messwert bekannt ist – eine Stelle für Telemetrie, Tacho und Detailseite. */
+class GaugeDef(
+    val key: String, val title: String, val unit: String, val dec: Int,
+    val min: Float, val max: Float, val step: Float, val sub: Int,
+    val zones: List<Zone> = emptyList(), val div: Float = 1f, val labelDec: Int = 0, val labels: List<String>? = null,
+    val mul: Float = 1f, val info: String, val related: List<String>, val alarm: AlarmDef? = null,
+) {
+    fun dial(x: Float, y: Float, r: Float, fs: Float, rt: Float, bezel: Float, step: Float = this.step, sub: Int = this.sub) =
+        Dial(x, y, r, min, max, step, sub, zones, labels, div, labelDec, fs = fs, rt = rt, bezel = bezel)
+}
+
+/**
+ * Angaben mit „laut Handbuch“ stammen aus dem Hilux-Werkstatthandbuch (1KD-FTV, DR201E, Datenliste).
+ * Alle anderen Farbgrenzen sind Platzhalter, bis echte Werte vom Auto vorliegen.
+ */
+object Gauges {
+    private val g = Dc.GREEN; private val y = Dc.YELLOW; private val r = Dc.RED
+    private const val PH = "Die Farbgrenzen sind noch Platzhalter."
+
+    private fun zyl(n: Int) = GaugeDef("zyl$n", "ZYLINDER $n", "mm³", 1, -6f, 6f, 3f, 3,
+        listOf(Zone(-99f, -4.9f, r), Zone(-4.9f, -3f, y), Zone(-3f, 3.001f, g), Zone(3.001f, 4.901f, y), Zone(4.901f, 99f, r)),
+        labels = listOf("−6", "−3", "0", "+3", "+6"),
+        info = "So viel Diesel gleicht das Steuergerät an dieser Düse aus. Laut Handbuch im Leerlauf üblich: bis ±3,0. Über ±4,9 ist die Einspritzdüse zu prüfen.",
+        related = (1..4).filter { it != n }.map { "zyl$it" } + "inj", alarm = AlarmDef(4.9f, 0.1f, 2f, 6f, abs = true))
+
+    val all: List<GaugeDef> = listOf(
+        GaugeDef("boost", "LADEDRUCK", "bar", 2, 0f, 1.6f, 0.4f, 4, listOf(Zone(0f, 1.2f, g), Zone(1.2f, 1.4f, y), Zone(1.4f, 9f, r)), labelDec = 1,
+            info = "Druck, den der Turbo aufbaut. Laut Handbuch ohne Last: im Leerlauf etwa 0, bei 3000 U/min 0,1 bis 0,35 bar. $PH",
+            related = listOf("pedal", "rpm", "vnt", "maf"), alarm = AlarmDef(1.4f, 0.05f, 0.5f, 1.6f)),
+        GaugeDef("cool", "KÜHLMITTEL", "°C", 0, 40f, 130f, 15f, 3, listOf(Zone(75f, 95f, g), Zone(95f, 105f, y), Zone(105f, 999f, r)),
+            info = "Laut Handbuch bei warmem Motor 75 bis 90 °C. Steigt es weiter: Klima aus, Last wegnehmen, bei Rot anhalten und abkühlen lassen. Gelb und Rot sind Platzhalter.",
+            related = listOf("iat", "load", "rpm", "atf"), alarm = AlarmDef(105f, 1f, 80f, 125f)),
+        GaugeDef("atf", "GETRIEBEÖL", "°C", 0, 40f, 140f, 20f, 4, listOf(Zone(60f, 100f, g), Zone(100f, 120f, y), Zone(120f, 999f, r)),
+            info = "Temperatur im Automatikgetriebe, steigt vor allem am Berg und mit Anhänger. Ob der Vigo den Wert ausgibt, zeigt erst der Adapter. $PH",
+            related = listOf("cool", "load", "rpm"), alarm = AlarmDef(120f, 1f, 80f, 140f)),
+        GaugeDef("rail", "RAILDRUCK", "bar", 0, 0f, 1800f, 300f, 3,
+            info = "Druck in der Einspritzleitung. Laut Handbuch im Leerlauf 300 bis 400 bar, bei 3000 U/min ohne Last 500 bis 700 bar. Wichtig ist, dass Soll und Ist dicht beieinander liegen.",
+            related = listOf("railSoll", "inj", "rpm", "load")),
+        GaugeDef("bat", "BATTERIE", "Volt", 1, 10f, 16f, 1f, 2, listOf(Zone(0f, 11.8f, r), Zone(11.8f, 13f, y), Zone(13f, 14.8f, g), Zone(14.8f, 99f, r)),
+            info = "Bordspannung bei laufendem Motor. Bleibt sie während der Fahrt niedrig, lädt die Lichtmaschine nicht richtig. $PH",
+            related = listOf("alt", "rpm"), alarm = AlarmDef(11.8f, 0.1f, 11f, 13.5f, below = true)),
+        GaugeDef("load", "MOTORLAST", "%", 0, 0f, 100f, 20f, 4, info = "Wie stark der Motor gerade arbeitet. Laut Handbuch im Leerlauf 11 bis 16 %, bei 2500 U/min ohne Last 13 bis 19 %.",
+            related = listOf("pedal", "rpm", "boost", "cons")),
+        GaugeDef("inj", "EINSPRITZMENGE", "mm³", 1, 0f, 80f, 20f, 4, info = "Diesel je Einspritzung. Laut Handbuch im Leerlauf 5 bis 12 mm³. Daraus und aus der Drehzahl wird der Verbrauch berechnet.",
+            related = listOf("cons", "rpm", "rail", "load")),
+        GaugeDef("maf", "LUFTMASSE", "g/s", 0, 0f, 140f, 20f, 4, info = "Angesaugte Luft. Laut Handbuch im Leerlauf 5 bis 12 g/s, bei 2000 U/min ohne Last 28 bis 46 g/s. Dauerhaft weniger kann auf einen verschmutzten Luftfilter hinweisen.",
+            related = listOf("boost", "rpm", "iat", "egr")),
+        GaugeDef("iat", "ANSAUGLUFT", "°C", 0, 0f, 100f, 20f, 4, listOf(Zone(0f, 60f, g), Zone(60f, 75f, y), Zone(75f, 999f, r)),
+            info = "Temperatur der Luft am Ansaugrohr. Heiße Luft kostet Leistung. $PH", related = listOf("cool", "boost", "maf"), alarm = AlarmDef(75f, 1f, 40f, 100f)),
+        GaugeDef("pedal", "GASPEDAL", "%", 0, 0f, 100f, 20f, 4, info = "Stellung des Gaspedals. Laut Handbuch zeigt der Sensor auch losgelassen etwa 8 bis 28 % an.", related = listOf("load", "boost", "rpm")),
+        GaugeDef("egr", "AGR-VENTIL", "%", 0, 0f, 100f, 20f, 4, info = "Öffnung der Abgasrückführung. Laut Handbuch im Leerlauf mit warmem Motor 0 bis 65 %. Bewegt es sich nie, kann es klemmen.", related = listOf("maf", "load", "rpm")),
+        GaugeDef("vnt", "TURBOSTEUERUNG", "%", 0, 0f, 100f, 20f, 4, info = "Stellung der verstellbaren Turboschaufeln. Sie arbeitet laut Handbuch im ganzen Bereich von 0 bis 100 %, eine feste Grenze gibt es nicht.", related = listOf("boost", "rpm", "pedal")),
+        GaugeDef("alt", "LICHTMASCHINE", "%", 0, 0f, 100f, 20f, 4, listOf(Zone(0f, 85f, g), Zone(85f, 101f, y)),
+            info = "Auslastung der Lichtmaschine. Laut Handbuch ohne große Verbraucher 20 bis 60 %, mit vielen Verbrauchern bis 100 %. $PH", related = listOf("bat", "rpm")),
+        zyl(1), zyl(2), zyl(3), zyl(4),
+        GaugeDef("rpm", "DREHZAHL", "U/min", 0, 0f, 5000f, 1000f, 10, listOf(Zone(4300f, 5000f, r)), div = 1000f,
+            info = "Laut Handbuch im Leerlauf 700 bis 800 U/min. Der rote Bereich ist noch ein Platzhalter.", related = listOf("cons", "load", "boost"), alarm = AlarmDef(4300f, 100f, 2000f, 5000f)),
+        GaugeDef("cons", "VERBRAUCH", "l/100 km", 1, 0f, 20f, 5f, 5, info = "Wird aus Einspritzmenge, Drehzahl und Tempo berechnet und später an deine echten Tankfüllungen angepasst.",
+            related = listOf("inj", "load", "rpm", "tank")),
+        GaugeDef("tank", "TANK", "%", 0, 0f, 4f, 1f, 2, listOf(Zone(0f, 0.5f, r)), labels = listOf("E", "¼", "½", "¾", "F"), mul = 25f,
+            info = "Wird aus dem Verbrauch seit dem Volltanken berechnet. Ob der echte Füllstand lesbar ist, zeigt erst der Adapter.", related = listOf("cons"),
+            alarm = AlarmDef(0.6f, 0.2f, 0.2f, 2f, below = true)),
+        GaugeDef("speed", "TEMPO", "km/h", 0, 0f, 180f, 20f, 4, info = "", related = emptyList(), alarm = AlarmDef(120f, 5f, 30f, 160f)),
+    )
+    private val byKey = all.associateBy { it.key }
+    fun of(key: String): GaugeDef = byKey.getValue(key)
+    /** Reihenfolge beim Blättern: alles außer dem Tempo, das eine eigene Seite im Tacho hat. */
+    val pages = all.filter { it.key != "speed" }
+}

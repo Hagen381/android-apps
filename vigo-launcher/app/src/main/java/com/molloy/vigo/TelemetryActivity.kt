@@ -20,6 +20,7 @@ class TelemetryActivity : Activity() {
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
         place(root, plateButton("‹ Tacho") { finish() }, 1132, 12, 124, 46)
+        page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
         setContentView(root)
     }
     override fun onResume() { super.onResume(); h.post(tick) }
@@ -35,36 +36,21 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     private class G(val key: String, val title: String, val unit: String, val dec: Int, val d: Dial)
     private val gr = Dc.GREEN; private val ye = Dc.YELLOW; private val rd = Dc.RED
 
-    private fun big(i: Int, min: Float, max: Float, step: Float, sub: Int, z: List<Zone>, div: Float = 1f, dec: Int = 0) =
-        Dial(136f + i * 252f, 172f, 106f, min, max, step, sub, z, div = div, dec = dec, fs = 0.145f, rt = 0.69f, bezel = 0.06f)
-    private fun small(i: Int, max: Float, sub: Int, z: List<Zone> = emptyList()) =
-        Dial(103f + i * 153.4f, 356f, 68f, 0f, max, max / 2, sub, z, fs = 0.18f, rt = 0.64f, bezel = 0.075f)
+    private fun big(i: Int, key: String, title: String? = null, div: Float = 1f): G { val g = Gauges.of(key)
+        return G(key, title ?: g.title, g.unit, g.dec, Dial(136f + i * 252f, 172f, 106f, g.min, g.max, g.step, g.sub, g.zones, g.labels, div, g.labelDec, fs = 0.145f, rt = 0.69f, bezel = 0.06f)) }
+    private fun small(i: Int, key: String, title: String, sub: Int): G { val g = Gauges.of(key)
+        return G(key, title, g.unit, g.dec, g.dial(103f + i * 153.4f, 356f, 68f, 0.18f, 0.64f, 0.075f, g.max / 2, sub)) }
 
-    private val gTop = listOf(
-        G("boost", "LADEDRUCK", "bar", 2, big(0, 0f, 1.6f, 0.4f, 4, listOf(Zone(0f, 1.2f, gr), Zone(1.2f, 1.4f, ye), Zone(1.4f, 9f, rd)), dec = 1)),
-        G("cool", "KÜHLMITTEL", "°C", 0, big(1, 40f, 130f, 15f, 3, listOf(Zone(75f, 95f, gr), Zone(95f, 105f, ye), Zone(105f, 999f, rd)))),
-        G("atf", "GETRIEBEÖL", "°C", 0, big(2, 40f, 140f, 20f, 4, listOf(Zone(60f, 100f, gr), Zone(100f, 120f, ye), Zone(120f, 999f, rd)))),
-        G("rail", "RAILDRUCK × 100", "bar", 0, big(3, 0f, 1800f, 300f, 3, emptyList(), div = 100f)),
-        G("bat", "BATTERIE", "Volt", 1, big(4, 10f, 16f, 1f, 2, listOf(Zone(0f, 11.8f, rd), Zone(11.8f, 13f, ye), Zone(13f, 14.8f, gr), Zone(14.8f, 99f, rd)))),
-    )
-    private val gMid = listOf(
-        G("load", "Motorlast", "%", 0, small(0, 100f, 5)),
-        G("inj", "Einspritzmenge", "mm³", 1, small(1, 80f, 4)),
-        G("maf", "Luftmasse", "g/s", 0, small(2, 140f, 7)),
-        G("iat", "Ansaugluft", "°C", 0, small(3, 100f, 5, listOf(Zone(0f, 60f, gr), Zone(60f, 75f, ye), Zone(75f, 999f, rd)))),
-        G("pedal", "Gaspedal", "%", 0, small(4, 100f, 5)),
-        G("egr", "AGR-Ventil", "%", 0, small(5, 100f, 5)),
-        G("vnt", "Turbosteuerung", "%", 0, small(6, 100f, 5)),
-        G("alt", "Lichtmaschine", "%", 0, small(7, 100f, 5, listOf(Zone(0f, 85f, gr), Zone(85f, 101f, ye)))),
-    )
+    private val gTop = listOf(big(0, "boost"), big(1, "cool"), big(2, "atf"), big(3, "rail", "RAILDRUCK × 100", 100f), big(4, "bat"))
+    private val gMid = listOf(small(0, "load", "Motorlast", 5), small(1, "inj", "Einspritzmenge", 4), small(2, "maf", "Luftmasse", 7), small(3, "iat", "Ansaugluft", 5),
+        small(4, "pedal", "Gaspedal", 5), small(5, "egr", "AGR-Ventil", 5), small(6, "vnt", "Turbosteuerung", 5), small(7, "alt", "Lichtmaschine", 5))
     /** Einspritzkorrektur: üblich ±3,0, zulässig ±4,9 mm³ (Werkstatthandbuch 1KD-FTV). */
-    private val zyl = (1..4).map { n ->
-        G("zyl$n", "$n", "", 1, Dial(148f + (n - 1) * 168f, 560f, 58f, -6f, 6f, 6f, 6,
-            listOf(Zone(-99f, -4.9f, rd), Zone(-4.9f, -3f, ye), Zone(-3f, 3.001f, gr), Zone(3.001f, 4.901f, ye), Zone(4.901f, 99f, rd)),
-            labels = listOf("−6", "0", "+6"), fs = 0.19f, rt = 0.62f, bezel = 0.075f))
-    }
+    private val zyl = (1..4).map { n -> G("zyl$n", "$n", "", 1, Dial(148f + (n - 1) * 168f, 560f, 58f, -6f, 6f, 6f, 6, Gauges.of("zyl$n").zones,
+        labels = listOf("−6", "0", "+6"), fs = 0.19f, rt = 0.62f, bezel = 0.075f)) }
 
-    fun refresh() { for (g in gTop + gMid + zyl) value(g.key, Obd.get(g.key)); value("railSoll", Obd.get("railSoll")); value("rpm", Obd.get("rpm")) }
+    fun taps(f: (Dial, String, String) -> Unit) { for (g in gTop + gMid + zyl) f(g.d, g.key, Gauges.of(g.key).title) }
+
+    fun refresh() { for (g in gTop + gMid + zyl) { val x = Obd.get(g.key); value(g.key, x); Alarms.check(context, Gauges.of(g.key), x, Obd.live) }; value("railSoll", Obd.get("railSoll")); value("rpm", Obd.get("rpm")) }
 
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT
@@ -119,11 +105,15 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     }
     private val mark = android.graphics.Path()
 
-    /** Der erste schlechte Wert im Klartext. */
+    /** Die erste Warnung im Klartext; Grenze und „Bild“ sind auf der Detailseite einstellbar. */
     private fun warning(): String? {
-        zyl.firstOrNull { it.d.colorOf(v(it.key)) == rd }?.let { val x = v(it.key)
-            return "Zylinder ${it.title}: Korrektur ${if (x > 0) "+" else "−"}${dp.num(abs(x), 1)} mm³ außerhalb ±4,9 – Einspritzdüse prüfen lassen" }
-        (gTop + gMid).firstOrNull { it.d.colorOf(v(it.key)) == rd }?.let { return "${it.title}: ${dp.num(v(it.key), it.dec)} ${it.unit} – außerhalb des Bereichs" }
+        for (g in zyl + gTop + gMid) {
+            val d = Gauges.of(g.key); val x = v(g.key); val a = d.alarm ?: continue
+            if (!Alarms.image(context, d) || !Alarms.active(context, d, x)) continue
+            val lim = dp.num(Alarms.limit(context, d), d.dec)
+            return if (a.abs) "Zylinder ${g.title}: Korrektur ${if (x > 0) "+" else "−"}${dp.num(abs(x), 1)} mm³ außerhalb ±$lim – Einspritzdüse prüfen lassen"
+                else "${d.title}: ${dp.num(x, d.dec)} ${d.unit} – Warnung ${if (a.below) "unter" else "über"} $lim ${d.unit}"
+        }
         return null
     }
 }
