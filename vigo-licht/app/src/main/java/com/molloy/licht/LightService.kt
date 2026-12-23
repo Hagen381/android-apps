@@ -68,6 +68,9 @@ class LightService : Service() {
         @Volatile var connecting = false
         @Volatile var tries = 0
         @Volatile var noResponse = true
+        /** Befehle gingen verloren, solange die Leiste getrennt war: nach dem Verbinden nachholen. */
+        @Volatile var missed = false
+        @Volatile var lastSent = 0L
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -112,6 +115,7 @@ class LightService : Service() {
         // Vom Handy gerechnete Effekte laufen nach einem Neustart nicht weiter
         zones = listOf("A", "B").map { n -> (zt?.let { LampState.zone(it, n)?.second } ?: overall()).let { if (it.mode >= 100) it.copy(mode = -1) else it } }
         split = zones[0] != zones[1]
+        reversing = prefs().getBoolean("reversing", false)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("licht", "Vigo LED", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -269,6 +273,7 @@ class LightService : Service() {
                 if (c == null) lastError = "${l.name}: kein Schreibkanal"
                 else { l.tries = 0; l.noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 }
                 updateStatus()
+                if (c != null) h.postDelayed({ catchUp(l) }, 300)
                 // Beide Leisten wieder da: Effekt gleichzeitig neu starten
                 if (c != null && devices.size >= 2 && devices.values.all { it.connected }) h.postDelayed({ resyncNow() }, 600)
                 h.postDelayed({ connectNext() }, 150)
@@ -277,6 +282,8 @@ class LightService : Service() {
     }
 
     private fun drop(l: Lamp, g: BluetoothGatt? = l.gatt) {
+        // Kurz vor dem Abriss gesendete Befehle kamen womöglich nicht mehr an
+        if (l.connected && l.lastSent > 0 && android.os.SystemClock.elapsedRealtime() - l.lastSent < 10_000) l.missed = true
         l.connected = false; l.connecting = false; l.chr = null
         try { g?.disconnect() } catch (_: Exception) { }
         try { g?.close() } catch (_: Exception) { }
@@ -333,8 +340,11 @@ class LightService : Service() {
         for (l in devices.values) {
             if (zone and zoneOf(l) == 0) continue
             val g = l.gatt; val c = l.chr
-            if (!l.connected || g == null || c == null) continue
-            val res: Any = try {
+            if (!l.connected || g == null || c == null) { l.missed = true; continue }
+            var res: Any = false
+            // Bluetooth noch beschäftigt: kurz warten und wiederholen (nicht bei den laufenden Bildern der Handy-Effekte)
+            for (n in 1..(if (gapMs >= 15) 4 else 1)) {
+            res = try {
                 if (Build.VERSION.SDK_INT >= 33) {
                     g.writeCharacteristic(c, data, if (l.noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
                 } else {
@@ -343,6 +353,10 @@ class LightService : Service() {
                     g.writeCharacteristic(c)
                 }
             } catch (e: Exception) { e.javaClass.simpleName }
+                if (res == true || res == 0) break
+                if (gapMs >= 15) Thread.sleep(30)
+            }
+            if (res == true || res == 0) l.lastSent = android.os.SystemClock.elapsedRealtime() else if (gapMs >= 15) l.missed = true
             lastWrite[l.name] = "${data.joinToString(" ") { "%02X".format(it) }} → $res"
             Thread.sleep(gapMs)
         }
@@ -358,31 +372,59 @@ class LightService : Service() {
     /** Text-Befehl: on | off | color r g b | bright 0-100 | mode n | speed 0-100 */
     fun rescan() { devices.values.forEach { drop(it) }; devices.clear(); getSharedPreferences("licht", MODE_PRIVATE).edit().remove("lamps").apply(); h.postDelayed({ scan() }, 800) }
 
-    // Rangierlicht: vorherigen Zustand merken, weiß und hell; danach zurück zum gemerkten Zustand
+    // Rangierlicht: weiß und hell, danach jede Leiste zurück auf ihren eigenen Stand.
+    // Wird dauerhaft gemerkt, damit das Zurückschalten auch nach einem Neustart der App noch klappt.
     @Volatile private var reversing = false
-    private fun rangier(on: Boolean): String {
-        fun raw(vararg b: Int) = out(pkt(*b))
+        set(v) { field = v; prefs().edit().putBoolean("reversing", v).apply() }
+    private var revId = 0L
+    private var restoreGen = 0
+    private fun rangier(on: Boolean, id: Long): String {
+        if (id > 0) {
+            // Rundruf kommt mehrfach und manchmal verspätet an: Doppeltes und Überholtes nicht ausführen
+            if (RevOrder.skip(id, revId)) return "OK $status|${replyText()}"
+            revId = id
+        }
+        val gen = ++restoreGen
         if (on) {
-            if (!reversing) { reversing = true; stopSync(); raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
+            reversing = true; stopSync(); white(3)
+            h.postDelayed({ if (reversing && gen == restoreGen) white(3) }, 500)
         } else if (reversing) {
             reversing = false
-            if (split && !altOn) { applyState(zones[0].text(), 1); applyState(zones[1].text(), 2) }
-            else if (stOn == 0) raw(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
-            else {
-                if (stMode in 0..99) raw(0x03, 0x80 + stMode, 0x03, 0, 0, 0)
-                else raw(0x05, 0x03, stColor shr 16 and 255, stColor shr 8 and 255, stColor and 255, 0x00)
-                raw(0x01, stBright, 0, 0, 0, 0); raw(0x02, stSpeed, 0, 0, 0, 0)
-                if (stMode >= 100) startSync(stMode - 100)
-            }
+            restoreAll()
+            // Die Leisten bestätigen nichts: sicherheitshalber noch einmal schicken, falls ein Befehl verloren ging
+            if (stMode < 100) for (t in longArrayOf(600, 1800)) h.postDelayed({ if (!reversing && gen == restoreGen) restoreAll() }, t)
         }
         return "OK $status|${replyText()}"
+    }
+    private fun white(z: Int) { out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), z); out(colorPkt(0xFFFFFF), z); out(pkt(0x01, 100, 0, 0, 0, 0), z) }
+
+    /** Vollständigen Stand senden. Auch bei „aus“ erst Farbe und Helligkeit, sonst käme beim nächsten Einschalten die alte Farbe. */
+    private fun sendState(s: LampState, z: Int) {
+        if (s.on) out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), z)
+        val fx = s.mode in 0..99
+        out(if (fx) pkt(0x03, 0x80 + s.mode, 0x03, 0, 0, 0) else colorPkt(s.color), z)
+        out(pkt(0x01, s.bright, 0, 0, 0, 0), z)
+        if (fx) out(pkt(0x02, s.speed, 0, 0, 0, 0), z)
+        if (!s.on) { out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00), z); out(byteArrayOf(0x7E, 0x04, 0x04, 0, 0, 0, 0xFF.toByte(), 0, 0xEF.toByte()), z) }
+    }
+    private fun restoreAll() {
+        if (altOn) { out(pkt(0x01, stBright, 0, 0, 0, 0)); return }   // Wechselspiel läuft von selbst weiter
+        if (split) { sendState(zones[0], 1); sendState(zones[1], 2); return }
+        sendState(zones[0], 3)
+        if (stMode >= 100 && stOn == 1) startSync(stMode - 100)
+    }
+    /** Leiste ist wieder verbunden und hat zwischendurch Befehle verpasst. */
+    private fun catchUp(l: Lamp) {
+        if (!l.missed || !l.connected) return
+        l.missed = false
+        val z = zoneOf(l)
+        if (reversing) white(z) else if (altOn) out(pkt(0x01, stBright, 0, 0, 0, 0), z) else sendState(zones[z - 1], z)
     }
 
     fun command(line: String): String {
         // mehrere Befehle mit ";" getrennt (z. B. Speicherplätze)
         if (line.contains(";")) { var r = ""; for (part in line.split(";")) if (part.isNotBlank()) r = command(part); return r }
-        if (line.trim() == "rangier an") return rangier(true)
-        if (line.trim() == "rangier aus") return rangier(false)
+        line.trim().split(Regex("\\s+")).let { r -> if (r[0] == "rangier") return rangier(r.getOrNull(1) == "an", r.getOrNull(2)?.toLongOrNull() ?: 0L) }
         lastContact = android.os.SystemClock.elapsedRealtime()
         // Nur eine Leiste: „a:color 255 0 0“ bzw. „b:…“ – ändert den gemerkten Gesamtzustand nicht
         var t = line.trim()
@@ -427,6 +469,7 @@ class LightService : Service() {
             else -> null
         }
         if (data != null) {
+            restoreGen++   // neuer Wunsch: kein Nachsenden des alten Stands mehr
             out(data, zone)
             // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
             if (p[0].lowercase() == "on" || p[0].lowercase() == "off") out(data.copyOf().also { it[1] = 0x04 }, zone)
@@ -482,7 +525,7 @@ class LightService : Service() {
         override fun run() {
             if (!altOn) return
             altFlip = !altFlip
-            out(colorPkt(if (altFlip) altA else altB), 1); out(colorPkt(if (altFlip) altB else altA), 2)
+            if (!reversing) { out(colorPkt(if (altFlip) altA else altB), 1); out(colorPkt(if (altFlip) altB else altA), 2) }
             h.postDelayed(this, altMs.toLong())
         }
     }
@@ -559,7 +602,7 @@ class LightService : Service() {
             h.postDelayed({ out(colorPkt(0xFFFFFF), z); out(pkt(0x01, 100, 0, 0, 0, 0), z) }, i * 700L)
             h.postDelayed({ out(colorPkt(0x000000), z) }, i * 700L + 350)
         }
-        h.postDelayed({ applyState(zones[z - 1].text(), z) }, 2200)
+        h.postDelayed({ if (!reversing) sendState(zones[z - 1], z) }, 2200)
     }
 
     // Schlaf-Timer

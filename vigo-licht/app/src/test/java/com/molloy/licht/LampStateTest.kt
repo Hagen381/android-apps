@@ -21,5 +21,9 @@ class LampStateTest {
         assertEquals(false to LampState(false, 0x0000FF, 30, 13, 70), LampState.zone(s, "B"))
     }
     @Test fun alteAntwortOhneLeisten() { assertNull(LampState.zone("1,FF0000,100,-1,50", "A")); assertNull(LampState.parse(listOf("1", "x"))) }
+    @Test fun rueckwaertsReihenfolge() {
+        assertFalse(RevOrder.skip(5000, 0)); assertTrue(RevOrder.skip(5000, 5000)); assertTrue(RevOrder.skip(4000, 5000))
+        assertFalse(RevOrder.skip(6000, 5000)); assertFalse(RevOrder.skip(20_000, 900_000))
+    }
     @Test fun farbnamen() { assertEquals("Weiß", LampState.colorName(0xFFFFFF)); assertEquals("Pink", LampState.colorName(0xFF00C0)); assertEquals("Rot", LampState.colorName(0xF80505)) }
 }

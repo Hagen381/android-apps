@@ -64,3 +64,9 @@ data class LampState(val on: Boolean, val color: Int, val bright: Int, val mode:
         }
     }
 }
+
+/** Reihenfolge der Rückwärtsgang-Meldungen (Nummer = Laufzeit des Radios in ms). */
+object RevOrder {
+    /** true = schon ausgeführt oder von einer neueren Meldung überholt. Viel kleinere Nummer = Radio neu gestartet, gilt also. */
+    fun skip(id: Long, last: Long) = id == last || (id < last && last - id < 60_000)
+}
