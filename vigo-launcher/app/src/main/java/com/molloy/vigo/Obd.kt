@@ -17,6 +17,13 @@ object Obd {
     /** [n] Werte über die letzten [sec] Sekunden, ältester zuerst. */
     fun series(key: String, sec: Int, n: Int): FloatArray { val t = now(); return FloatArray(n) { demo(key, t - sec.toDouble() * (n - 1 - it) / (n - 1)) } }
 
+    // Fehlerspeicher – Beispiele, bis der Adapter liest
+    val stored = listOf("P0299")
+    val pending = listOf("P0110")
+    const val frameCode = "P0299"
+    val frame = listOf("Drehzahl" to "2450 U/min", "Tempo" to "86 km/h", "Motorlast" to "71 %", "Kühlmittel" to "88 °C", "Ansaugluft" to "46 °C", "Ladedruck" to "0,42 bar", "Raildruck" to "980 bar", "Gaspedal" to "64 %")
+    val status = listOf("Motorlampe" to "an", "Gespeicherte Codes" to "1", "Vorläufige Codes" to "1", "Strecke seit dem letzten Löschen" to "1240 km", "Motorlaufzeit" to "42 min")
+
     private fun demo(key: String, t: Double): Float {
         fun s(period: Double) = sin(t * 6.283185 / period).toFloat()
         // schnelle Bewegung (Gas geben) mit langsamer Schwankung (Strecke)

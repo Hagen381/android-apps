@@ -21,6 +21,13 @@ class TelemetryActivity : Activity() {
         place(root, whiteHome(), 24, 12, 60, 46)
         place(root, plateButton("‹ Tacho") { finish() }, 1132, 12, 124, 46)
         page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
+        val faults = android.view.View(this).apply {
+            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x80FFFFFF.toInt()), null,
+                android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(12f); setColor(android.graphics.Color.WHITE) })
+            contentDescription = "Fehlercodes"; isClickable = true
+            setOnClickListener { postDelayed({ if (!isFinishing) startActivity(android.content.Intent(this@TelemetryActivity, FaultActivity::class.java)) }, 120) }
+        }
+        place(root, faults, 728, 460, 258, 170)
         setContentView(root)
     }
     override fun onResume() { super.onResume(); h.post(tick) }
@@ -68,6 +75,7 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
         dp.box(c, 728f, 460f, 258f, 170f); dp.text(c, "FEHLERCODES", 748f, 484f, 15f, Dc.DIM, left)
         dp.text(c, "nicht gelesen", 748f, 536f, 30f, Dc.WHITE, left)
         dp.text(c, "erst mit OBD-Adapter", 748f, 574f, 17f, 0xFFDDDDDD.toInt(), left)
+        dp.text(c, "Menü öffnen ›", 748f, 610f, 18f, Dc.WHITE, left)
         dp.box(c, 998f, 460f, 256f, 170f)
         listOf("Drehzahl", "Motor läuft seit", "Klimaanlage", "Luftdruck außen").forEachIndexed { i, s ->
             val y = 494f + i * 39f
