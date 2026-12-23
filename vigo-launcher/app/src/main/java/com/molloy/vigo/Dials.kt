@@ -179,11 +179,12 @@ abstract class DialPage(ctx: Context) : View(ctx) {
     }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); base?.recycle(); base = null }
 
-    /** Zeiger laufen weich auf den neuen Wert zu; höchstens 25 Bilder pro Sekunde. */
+    /** Zeiger laufen weich auf den neuen Wert zu; Bildabstand [frameMs]. */
     private val target = HashMap<String, Float>()
     private val shown = HashMap<String, Float>()
     private var running = false
-    fun value(key: String, v: Float) { target[key] = v; if (key !in shown) shown[key] = v; if (!running) { running = true; postDelayed(step, 40) } }
+    protected open val frameMs = 40L
+    fun value(key: String, v: Float) { target[key] = v; if (key !in shown) shown[key] = v; if (!running) { running = true; postDelayed(step, frameMs) } }
     protected fun v(key: String) = shown[key] ?: 0f
     private val step = object : Runnable {
         override fun run() {
@@ -194,7 +195,7 @@ abstract class DialPage(ctx: Context) : View(ctx) {
             }
             invalidate()
             running = more
-            if (more && isAttachedToWindow) postDelayed(this, 40) else running = false
+            if (more && isAttachedToWindow) postDelayed(this, frameMs) else running = false
         }
     }
 }

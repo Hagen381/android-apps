@@ -274,7 +274,7 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         dp.text(c, "U/min × 1000", 1054f, 342f - rpm.f * 0.28f, 17f, Dc.SUB)
         dp.text(c, "STRECKE KM", 226f, 474f, 14f, Dc.SUB)
         dp.text(c, "TANK", 543f, 449f, 15f, Dc.SUB); dp.text(c, "l/100 km", 737f, 460f, 13f, Dc.SUB)
-        dp.text(c, if (Obd.live) "Reichweite" else "Reichweite 540 km", 543f, 540f, 18f, 0xFFDDDDDD.toInt()); dp.text(c, "Verbrauch", 737f, 540f, 18f, 0xFFDDDDDD.toInt())
+        dp.text(c, if (Obd.live) "Reichweite" else "Reichweite 540 km", 543f, 540f, 18f, if (Obd.live) 0xFFDDDDDD.toInt() else Dc.YELLOW); dp.text(c, "Verbrauch", 737f, 540f, 18f, 0xFFDDDDDD.toInt())
         dp.box(c, 452f, 84f, 376f, 206f)
         dp.p.style = Paint.Style.FILL; dp.p.color = Dc.RED; c.drawRect(472f, 222f, 808f, 224f, dp.p)
         dp.text(c, "Ankunft", 474f, 251f, 20f, Dc.DIM, Paint.Align.LEFT)

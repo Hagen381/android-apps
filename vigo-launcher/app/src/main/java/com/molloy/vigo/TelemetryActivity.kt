@@ -30,6 +30,8 @@ class TelemetryActivity : Activity() {
 }
 
 class TelemetryPage(ctx: Context) : DialPage(ctx) {
+    // 17 Zeiger: weniger Bilder pro Sekunde, damit das Radio Luft hat
+    override val frameMs = 80L
     private class G(val key: String, val title: String, val unit: String, val dec: Int, val d: Dial)
     private val gr = Dc.GREEN; private val ye = Dc.YELLOW; private val rd = Dc.RED
 
