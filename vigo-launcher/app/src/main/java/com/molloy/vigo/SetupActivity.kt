@@ -46,7 +46,11 @@ class SetupActivity : Activity() {
             text = s; textSize = 22f; isAllCaps = false; setOnClickListener { f() }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
 
-        col.addView(label("Vigo Einrichtung", 38f, Col.WHITE))
+        col.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(label("Vigo Einrichtung", 38f, Col.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(PhoneBadge(this@SetupActivity))
+        })
 
         head("1 · Rechte")
         rights = label("", 22f, Col.TEXT).apply { setSingleLine(false) }

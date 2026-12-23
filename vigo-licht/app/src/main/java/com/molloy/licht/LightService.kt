@@ -50,6 +50,9 @@ class LightService : Service() {
         // Zuletzt gesetzter Zustand. Die Steuergeräte melden nichts zurück, deshalb merkt sich die App selbst, was eingestellt ist.
         @Volatile var stOn = 1; @Volatile var stColor = 0xFF0000; @Volatile var stBright = 100; @Volatile var stMode = -1; @Volatile var stSpeed = 50
         fun stateText() = "$stOn,${"%06X".format(stColor)},$stBright,$stMode,$stSpeed"
+        fun overall() = LampState(stOn == 1, stColor, stBright, stMode, stSpeed)
+        /** Stand je Leiste: 0 = Motor, 1 = Unterboden. */
+        @Volatile var zones: List<LampState> = List(2) { LampState(true, 0xFF0000, 100, -1, 50) }
         val devices = ConcurrentHashMap<String, Lamp>()
         private val NAMES = listOf("BLEDDM", "ELK-", "BLEDOM", "MELK", "LEDBLE", "ELK_")
         fun isLamp(name: String?) = name != null && NAMES.any { name.uppercase().startsWith(it) }
@@ -73,6 +76,24 @@ class LightService : Service() {
     private fun out(b: ByteArray, zone: Int = 3) { queue.offer(zone to b) }
     /** Zone 1 = Motor (ELK-BLEDDM BF, höhere Adresse), Zone 2 = Unterboden (ELK-BLEDDM 82) – so am Auto geprüft. */
     fun zoneOf(l: Lamp): Int = if (devices.keys.sorted().indexOf(l.address) == 1) 1 else 2
+    fun zoneConnected(z: Int) = devices.values.any { it.connected && zoneOf(it) == z }
+    private fun zonesText() = "A=${if (zoneConnected(1)) 1 else 0}/${zones[0].text("/")},B=${if (zoneConnected(2)) 1 else 0}/${zones[1].text("/")}"
+    /** Antwort ans Radio: gemeinsamer Stand wie bisher, dahinter jede Leiste einzeln. */
+    private fun replyText() = stateText() + "," + zonesText()
+    /** Stand der Leisten ändern (Bit 1 = Motor, Bit 2 = Unterboden) und merken; sind beide gleich, ist das auch der gemeinsame Stand. */
+    private fun setZones(zone: Int, f: (LampState) -> LampState) {
+        zones = zones.mapIndexed { i, s -> if (zone and (i + 1) != 0) f(s) else s }
+        split = zones[0] != zones[1]
+        if (!split) zones[0].let { stOn = if (it.on) 1 else 0; stColor = it.color; stBright = it.bright; stMode = it.mode; stSpeed = it.speed }
+        prefs().edit().putString("state", stateText()).putString("zones", zonesText()).apply()
+    }
+    /** Ein laufendes Wechselspiel (oder ein vom Handy gerechneter Effekt) hört auf: die Leisten bleiben auf ihrer letzten Farbe stehen. */
+    private fun freeze() {
+        if (altOn) { val a = if (altFlip) altA else altB; val b = if (altFlip) altB else altA
+            zones = listOf(zones[0].copy(color = a, mode = -1), zones[1].copy(color = b, mode = -1)) }
+        else if (stMode >= 100) { val c = if (syncLast >= 0) syncLast else stColor
+            stMode = -1; stColor = c; zones = zones.map { it.copy(color = c, mode = -1) } }
+    }
     private var udp: DatagramSocket? = null
     private var lock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
@@ -87,6 +108,10 @@ class LightService : Service() {
         getSharedPreferences("licht", MODE_PRIVATE).getString("state", null)?.split(",")?.let { s ->
             try { stOn = s[0].toInt(); stColor = s[1].toInt(16); stBright = s[2].toInt(); stMode = s[3].toInt(); stSpeed = s[4].toInt() } catch (_: Exception) { }
         }
+        val zt = prefs().getString("zones", null)
+        // Vom Handy gerechnete Effekte laufen nach einem Neustart nicht weiter
+        zones = listOf("A", "B").map { n -> (zt?.let { LampState.zone(it, n)?.second } ?: overall()).let { if (it.mode >= 100) it.copy(mode = -1) else it } }
+        split = zones[0] != zones[1]
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("licht", "Vigo LED", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -341,7 +366,8 @@ class LightService : Service() {
             if (!reversing) { reversing = true; stopSync(); raw(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00); raw(0x05, 0x03, 255, 255, 255, 0x00); raw(0x01, 100, 0, 0, 0, 0) }
         } else if (reversing) {
             reversing = false
-            if (stOn == 0) raw(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
+            if (split && !altOn) { applyState(zones[0].text(), 1); applyState(zones[1].text(), 2) }
+            else if (stOn == 0) raw(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
             else {
                 if (stMode in 0..99) raw(0x03, 0x80 + stMode, 0x03, 0, 0, 0)
                 else raw(0x05, 0x03, stColor shr 16 and 255, stColor shr 8 and 255, stColor and 255, 0x00)
@@ -349,7 +375,7 @@ class LightService : Service() {
                 if (stMode >= 100) startSync(stMode - 100)
             }
         }
-        return "OK $status|${stateText()}"
+        return "OK $status|${replyText()}"
     }
 
     fun command(line: String): String {
@@ -366,31 +392,31 @@ class LightService : Service() {
         fun n(i: Int) = p.getOrNull(i)?.toIntOrNull()?.coerceIn(0, 255) ?: 0
         when (p.firstOrNull()?.lowercase()) {
             // App-eigene Effekte und Einstellungen (die Steuergeräte können das nicht selbst)
-            "alt" -> { startAlt((n(1) shl 16) or (n(2) shl 8) or n(3), (n(4) shl 16) or (n(5) shl 8) or n(6), p.getOrNull(7)?.toIntOrNull() ?: 800); return "OK $status|${stateText()}" }
+            "alt" -> { startAlt((n(1) shl 16) or (n(2) shl 8) or n(3), (n(4) shl 16) or (n(5) shl 8) or n(6), p.getOrNull(7)?.toIntOrNull() ?: 800); return "OK $status|${replyText()}" }
             "sync" -> {
                 // sync N R G B: Effekt vom Handy für beide Leisten im Gleichtakt
                 if (p.size >= 5) stColor = (n(2) shl 16) or (n(3) shl 8) or n(4)
                 out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); out(pkt(0x01, stBright, 0, 0, 0, 0))
-                startSync(n(1).coerceIn(0, SYNC_N - 1))
+                startSync(n(1).coerceIn(0, SYNC_N - 1)); overall().let { o -> setZones(3) { o } }
                 lastCmd = line.trim()
                 prefs().edit().putString("state", stateText()).apply()
-                return "OK $status|${stateText()}"
+                return "OK $status|${replyText()}"
             }
-            "blink" -> { blinkZone(if (p.getOrNull(1)?.lowercase() == "b") 2 else 1); return "OK $status|${stateText()}" }
-            "sleep" -> { setSleep(p.getOrNull(1)?.toIntOrNull() ?: 0); return "OK $status|${stateText()}" }
+            "blink" -> { blinkZone(if (p.getOrNull(1)?.lowercase() == "b") 2 else 1); return "OK $status|${replyText()}" }
+            "sleep" -> { setSleep(p.getOrNull(1)?.toIntOrNull() ?: 0); return "OK $status|${replyText()}" }
             "opts" -> return "OK " + optsText()
             "fav" -> {
                 // fav save N | fav del N | fav N
                 if (p.getOrNull(1) == "del") { prefs().edit().remove("fav" + (p.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 7) ?: 0)).apply(); return "OK " + favsText() }
                 val save = p.getOrNull(1) == "save"
                 val i = (if (save) p.getOrNull(2) else p.getOrNull(1))?.toIntOrNull()?.coerceIn(0, 7) ?: 0
-                if (save) { prefs().edit().putString("fav$i", stateText()).apply(); return "OK " + favsText() }
+                if (save) { prefs().edit().putString("fav$i", if (split && !altOn) replyText() else stateText()).apply(); return "OK " + favsText() }
                 prefs().getString("fav$i", null)?.let { applyState(it) }
-                return "OK $status|${stateText()}"
+                return "OK $status|${replyText()}"
             }
             "favs" -> return "OK " + favsText()
         }
-        if (p.firstOrNull()?.lowercase() in listOf("on", "off", "color", "mode")) stopAlt()
+        if (p.firstOrNull()?.lowercase() in listOf("on", "off", "color", "mode")) { freeze(); stopAlt() }
         val data: ByteArray? = when (p.firstOrNull()?.lowercase()) {
             "on" -> pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)
             "off" -> pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00)
@@ -405,9 +431,9 @@ class LightService : Service() {
             // manche BLEDDM-Varianten erwarten beim Ein/Aus 0x04 statt 0x00 an Stelle 2
             if (p[0].lowercase() == "on" || p[0].lowercase() == "off") out(data.copyOf().also { it[1] = 0x04 }, zone)
             lastCmd = line.trim()
-            if (zone != 3) { split = true; return "OK $status|${stateText()}" }
-            split = false
-            when (p[0].lowercase()) {
+            val cmd = p[0].lowercase()
+            if (zone != 3) { setZones(zone) { it.after(cmd, n(1), n(2), n(3)) }; return "OK $status|${replyText()}" }
+            when (cmd) {
                 "on" -> stOn = 1
                 "off" -> stOn = 0
                 "color" -> { stColor = (n(1) shl 16) or (n(2) shl 8) or n(3); stMode = -1; stOn = 1 }
@@ -415,9 +441,9 @@ class LightService : Service() {
                 "mode" -> { stMode = n(1).coerceIn(0, 28); stOn = 1 }
                 "speed" -> stSpeed = n(1).coerceIn(0, 100)
             }
-            getSharedPreferences("licht", MODE_PRIVATE).edit().putString("state", stateText()).apply()
+            setZones(3) { it.after(cmd, n(1), n(2), n(3)) }
         }
-        return "OK $status|${stateText()}"
+        return "OK $status|${replyText()}"
     }
 
     // ---------- App-eigene Funktionen ----------
@@ -431,7 +457,15 @@ class LightService : Service() {
         if (p.size < 5) return
         val on = p[0] == "1"; val col = p[1].toIntOrNull(16) ?: return
         val br = p[2].toIntOrNull() ?: 100; val mode = p[3].toIntOrNull() ?: -1; val sp = p[4].toIntOrNull() ?: 50
-        if (zone == 3) { stopAlt(); split = false; stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; prefs().edit().putString("state", stateText()).apply() }
+        // Speicherplatz mit verschieden eingestellten Leisten
+        val za = LampState.zone(s, "A")?.second; val zb = LampState.zone(s, "B")?.second
+        if (zone == 3 && za != null && zb != null && za != zb) {
+            stopAlt()
+            setZones(1) { za }; setZones(2) { zb }
+            applyState(za.text(), 1); applyState(zb.text(), 2)
+            return
+        }
+        if (zone == 3) { stopAlt(); stOn = if (on) 1 else 0; stColor = col; stBright = br; stMode = mode; stSpeed = sp; overall().let { o -> setZones(3) { o } } }
         if (!on) { out(pkt(0x04, 0x00, 0x00, 0x00, 0xFF, 0x00), zone); return }
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00), zone)
         if (mode in 0..99) out(pkt(0x03, 0x80 + mode, 0x03, 0, 0, 0), zone)
@@ -455,6 +489,8 @@ class LightService : Service() {
     private fun startAlt(a: Int, b: Int, ms: Int) {
         stopAlt(); altA = a; altB = b; altMs = ms.coerceIn(150, 5000); altOn = true
         stOn = 1; stMode = -1; stColor = a
+        zones = listOf(a, b).map { LampState(true, it, stBright, LampState.ALT, stSpeed) }; split = true
+        prefs().edit().putString("state", stateText()).putString("zones", zonesText()).apply()
         out(pkt(0x04, 0xF0, 0x00, 0x01, 0xFF, 0x00)); h.post(altRun)
     }
     // Eingebaute Effekte laufen je Steuergerät mit eigener Uhr und driften auseinander:
@@ -479,6 +515,7 @@ class LightService : Service() {
     private val SYNC_N = 7
     private val PAL7 = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
     @Volatile private var syncGen = 0
+    @Volatile private var syncLast = -1
     private fun startSync(k: Int) {
         altOn = false; h.removeCallbacks(altRun)
         val gen = ++syncGen
@@ -489,7 +526,7 @@ class LightService : Service() {
             while (running && syncGen == gen) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val c = syncColor(k, now - t0)
-                if (c != last || now - lastSent > 1000) { frame.set(colorPkt(c)); last = c; lastSent = now }
+                if (c != last || now - lastSent > 1000) { frame.set(colorPkt(c)); last = c; syncLast = c; lastSent = now }
                 try { Thread.sleep(50) } catch (_: InterruptedException) { break }
             }
         }
@@ -522,7 +559,7 @@ class LightService : Service() {
             h.postDelayed({ out(colorPkt(0xFFFFFF), z); out(pkt(0x01, 100, 0, 0, 0, 0), z) }, i * 700L)
             h.postDelayed({ out(colorPkt(0x000000), z) }, i * 700L + 350)
         }
-        h.postDelayed({ applyState(stateText(), z) }, 2200)
+        h.postDelayed({ applyState(zones[z - 1].text(), z) }, 2200)
     }
 
     // Schlaf-Timer
@@ -549,7 +586,7 @@ class LightService : Service() {
                 if (!msg.startsWith("VIGOLICHT ")) continue
                 val body = msg.removePrefix("VIGOLICHT ")
                 lastContact = android.os.SystemClock.elapsedRealtime()
-                val reply = when (body.trim()) { "status" -> "OK $status|${stateText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Schreiben: " + lastWrite.entries.joinToString(", ") { "${it.key}: ${it.value}" } + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { out(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> { pinged(); "OK ping" }; else -> command(body) }
+                val reply = when (body.trim()) { "status" -> "OK $status|${replyText()}"; "diag" -> "OK " + diag.values.joinToString(" // ") + " // Schreiben: " + lastWrite.entries.joinToString(", ") { "${it.key}: ${it.value}" } + " // Meldungen: " + (if (heardLog.isEmpty()) "keine" else heardLog.joinToString(", ")); "query" -> { out(byteArrayOf(0xEF.toByte(), 0x01, 0x77)); "OK Abfrage gesendet" }; "lesen" -> readAll(); "ping" -> { pinged(); "OK ping" }; else -> command(body) }
                 val out = "VIGOLICHT-ANTWORT $reply".toByteArray()
                 try { s.send(DatagramPacket(out, out.size, pk.address, pk.port)) } catch (_: Exception) { }
             }

@@ -60,8 +60,9 @@ class TachoActivity : Activity() {
         place(root, whiteHome(), 24, 12, 60, 46)
         place(root, plateButton("Motor Telemetrie ›") { startActivity(android.content.Intent(this, TelemetryActivity::class.java)) }, 530, 12, 220, 52)
         // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
-        gpsTx = plateButton("suche GPS …") { refreshGps() }.apply { textSize = 16f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, dp(10), 0) }
-        place(root, gpsTx, 900, 12, 356, 46)
+        gpsTx = plateButton("suche GPS …") { refreshGps() }.apply { textSize = 15f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(8), 0) }
+        place(root, gpsTx, 762, 12, 292, 46)
+        placeBadge(root)
         page.taps { d, key, title -> dialTap(root, d, title) { if (key == "speed") showSpeed() else openDetail(key) } }
         page.trip = log.meters
         setContentView(root)
@@ -73,7 +74,7 @@ class TachoActivity : Activity() {
             speedPage = DetailPage(this, Gauges.of("speed"))
             DetailUi(this, speedPage) { hideSpeed() }.also {
                 speed = it
-                place(it.root, plateButton("Fahrt neu starten") { log.reset(); page.trip = 0.0; speedPage.refresh() }, 1034, 12, 220, 46)
+                place(it.root, plateButton("Fahrt neu starten") { log.reset(); page.trip = 0.0; speedPage.refresh() }, 834, 12, 220, 46)
             }
         }
         speedOpen = true; speedPage.value("speed", shownSpeed); speedInfo(); speedPage.refresh(); setContentView(u.root)

@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private lateinit var phoneName: TextView
     private lateinit var phoneIcon: ImageView
     private lateinit var batText: TextView
+    private lateinit var tempText: TextView
     private var ticks = 0
     private val tick = object : Runnable {
         override fun run() {
@@ -132,6 +133,8 @@ class MainActivity : Activity() {
         info.addView(phoneName)
         batText = sportLabel("", 19f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
         info.addView(batText)
+        tempText = sportLabel("", 19f, Sport.PALE, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
+        info.addView(tempText)
         root.addView(info, FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP or Gravity.END).apply { topMargin = dp(66) })
 
         // Links oben: Uhr und Datum
@@ -283,19 +286,22 @@ class MainActivity : Activity() {
         pBt.set(R.drawable.ic_bt, "Bluetooth", btOn)
         if (isNight()) pNight.set(R.drawable.ic_moon, "Nacht", true) else pNight.set(R.drawable.ic_sun, "Tag", true)
 
-        val name = PhoneInfo.name() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
+        val name = PhoneInfo.shownName() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
         phoneName.text = name ?: "Kein Handy"
         phoneName.setTextColor(if (name != null) Sport.PALE else Sport.OFF)
         phoneIcon.setColorFilter(if (name != null) Sport.PALE else Sport.OFF)
         stBt.setColorFilter(if (name != null) Sport.RED else ST_OFF)
         stWifi.setColorFilter(if (wifiOn) Sport.RED else ST_OFF)
         stGps.setColorFilter(if (gpsOn && android.os.SystemClock.elapsedRealtime() - lastFix < 20_000) Sport.RED else ST_OFF)
-        val bat = if (name != null) PhoneInfo.battery() else -1
+        val bat = if (name != null) PhoneInfo.shownBattery() else -1
         if (bat >= 0) {
             batText.visibility = View.VISIBLE
             batText.text = "▮ $bat %"
             batText.setTextColor(batColor(bat))
         } else batText.visibility = View.GONE
+        val t = PhoneInfo.temp()
+        tempText.visibility = if (t > 0) View.VISIBLE else View.GONE
+        tempText.text = "$t °C"; tempText.setTextColor(heatColor(PhoneInfo.heatLevel, Sport.PALE))
     }
 }
 
@@ -331,6 +337,7 @@ object PhoneInfo {
     /** Fragt die Brücke nach dem genauen Akkustand; meldet sich danach über [listener]. */
     fun askBridge(ctx: Context) {
         val app = ctx.applicationContext
+        lastAsk = android.os.SystemClock.elapsedRealtime()
         pool.execute {
             try {
                 java.net.DatagramSocket().use { s ->
@@ -349,6 +356,17 @@ object PhoneInfo {
         }
     }
     var listener: (() -> Unit)? = null
+
+    // ---------- Anzeige „verbundenes Handy“ auf allen Seiten ----------
+    @Volatile private var lastAsk = 0L
+    /** Brücke nur fragen, wenn die Startseite es nicht gerade getan hat. */
+    fun askIfOld(ctx: Context) { if (lastAsk == 0L || android.os.SystemClock.elapsedRealtime() - lastAsk > 35_000) askBridge(ctx) }
+    private fun fresh() = bridgeTime > 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000
+    /** Name über Bluetooth, sonst das Handy, dessen Vigo-Connector über WLAN antwortet. */
+    fun shownName(): String? = name() ?: bridgeName.takeIf { fresh() && it.isNotEmpty() }
+    fun shownBattery(): Int = if (device() != null) battery() else if (fresh() && bridgeName.isNotEmpty()) bridgeBattery else -1
+    /** Akkutemperatur in °C, 0 = unbekannt; nur vom Handy, das auch angezeigt wird. */
+    fun temp(): Int = if (fresh() && bridgeName.isNotEmpty() && bridgeName == shownName()) heatTemp else 0
     private var started = false
 
     /** Hitzeschutz des Handys (vom Vigo-Connector): 0 normal, 1 warm, 2 zu heiß (Mirror aus). */

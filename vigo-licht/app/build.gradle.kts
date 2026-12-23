@@ -11,8 +11,8 @@ android {
         applicationId = "com.molloy.licht"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.7"
+        versionCode = 19
+        versionName = "2.8"
     }
 
     // Fester Schlüssel aus dem GitHub-Secret SIGNING_KEYSTORE_B64 (der Workflow legt ihn als Datei ab).
@@ -44,4 +44,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    testImplementation("junit:junit:4.13.2")
 }
+
+// Jeder APK-Bau prüft vorher die Tests
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn("testDebugUnitTest") }

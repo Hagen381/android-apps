@@ -97,6 +97,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             b(R.drawable.ic_apps, "Apps") { showPicker(true) }
             b(R.drawable.ic_close, "App beenden") { killApp() }
         } else b(R.drawable.ic_nav, "Maps") { sendStartApp(PKG_MAPS) }
+        bar.addView(PhoneBadge(this, tall = true), LinearLayout.LayoutParams(dp(60), -2).apply { topMargin = dp(4) })
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         picker = FrameLayout(this).apply {

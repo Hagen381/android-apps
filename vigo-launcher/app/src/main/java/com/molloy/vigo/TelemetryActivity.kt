@@ -19,7 +19,8 @@ class TelemetryActivity : Activity() {
         page = TelemetryPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        place(root, plateButton("‹ Tacho") { finish() }, 1132, 12, 124, 46)
+        place(root, plateButton("‹ Tacho") { finish() }, 932, 12, 122, 46)
+        placeBadge(root)
         page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
         val faults = android.view.View(this).apply {
             background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x80FFFFFF.toInt()), null,
@@ -67,7 +68,7 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(x, 37f, 7f, dp.p)
             dp.text(c, s, x + 14f, 43f, 18f, 0xFFDDDDDD.toInt(), left); x += dp.width(s, 18f) + 40f
         }
-        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte – kein OBD", 1112f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
+        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte", 918f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         for (g in gTop) { dp.face(c, g.d); dp.text(c, g.title, g.d.x, g.d.y + g.d.f * 0.36f, 10.5f, Dc.SUB) }
         for (g in gMid) { dp.face(c, g.d); dp.text(c, g.title, g.d.x, 446f, 17f, Dc.WHITE) }
         dp.box(c, 26f, 460f, 690f, 170f); dp.text(c, "EINSPRITZKORREKTUR JE ZYLINDER (mm³)", 46f, 484f, 15f, Dc.DIM, left)

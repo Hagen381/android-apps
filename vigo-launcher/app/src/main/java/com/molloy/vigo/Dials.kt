@@ -230,6 +230,9 @@ fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else Gr
     cornerRadius = dpf(12f); setStroke(dp(1), Color.WHITE)
 }
 
+/** Handyanzeige oben rechts auf den gezeichneten Seiten. */
+fun Activity.placeBadge(root: FrameLayout) = place(root, PhoneBadge(this, Color.WHITE), 1064, 12, 190, 46)
+
 fun Activity.whiteHome(): ImageView = ImageView(this).apply {
     setImageResource(R.drawable.ic_home); setColorFilter(Color.WHITE); scaleType = ImageView.ScaleType.FIT_CENTER
     val q = dp(9); setPadding(q, q, q, q); background = sportPlate(); contentDescription = "Startbildschirm"

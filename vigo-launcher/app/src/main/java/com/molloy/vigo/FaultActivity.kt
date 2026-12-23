@@ -25,6 +25,7 @@ class FaultActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = pageRoot(FaultPage(this))
         place(root, whiteHome(), 24, 12, 60, 46)
+        placeBadge(root)
         place(root, plateButton("‹ Zurück") { back() }, 96, 12, 120, 46)
         tabs = listOf(
             Tab("Gespeichert (${Obd.stored.size})") { list(Obd.stored, "Diese Fehler hat das Steuergerät fest gespeichert.", "Kein Fehler gespeichert.") },
@@ -154,7 +155,7 @@ class FaultActivity : Activity() {
 private class FaultPage(ctx: Context) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         dp.text(c, "FEHLERCODES", 236f, 46f, 27f, Dc.WHITE, Paint.Align.LEFT, true)
-        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte – kein OBD", 1254f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
+        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte – kein OBD", 1040f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         dp.box(c, 274f, 78f, 980f, 620f)
     }
     override fun drawLive(c: Canvas) {}

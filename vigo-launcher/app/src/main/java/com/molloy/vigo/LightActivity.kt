@@ -93,6 +93,9 @@ class LightActivity : Activity() {
         return base.indices.minByOrNull { d(c, base[it]) } ?: 0
     }
 
+    private val cardA by lazy { ZoneCard(this, "MOTOR") { setZone(1) } }
+    private val cardB by lazy { ZoneCard(this, "UNTERBODEN") { setZone(2) } }
+    private var lastState: String? = null
     private lateinit var status: TextView
     private lateinit var btnOn: View
     private lateinit var btnOff: View
@@ -164,6 +167,12 @@ class LightActivity : Activity() {
             addView(zA, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(10) })
             addView(zB, LinearLayout.LayoutParams(0, -1, 1f))
         }, LinearLayout.LayoutParams(-1, dp(86)).apply { topMargin = dp(14) })
+        // Zustand jeder Leiste einzeln; Antippen wählt sie aus
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(cardA, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(14) })
+            addView(cardB, LinearLayout.LayoutParams(0, -1, 1f))
+        }, LinearLayout.LayoutParams(-1, dp(92)).apply { topMargin = dp(14) })
         root.addView(sportLabel("Motor oder Unterboden lange drücken: die Leiste blinkt weiß, damit du siehst, welche es ist", 15f, Sport.OFF, exo()),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
@@ -246,6 +255,7 @@ class LightActivity : Activity() {
     private fun setZone(z: Int) {
         zone = z
         zoneViews.forEachIndexed { i, v -> v.mark(i == when (z) { 1 -> 1; 2 -> 2; else -> 0 }) }
+        lastState?.let { applyState(it) }
     }
     private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
 
@@ -312,16 +322,29 @@ class LightActivity : Activity() {
     private fun showReply(raw: String?) {
         val r = raw?.substringBefore("|")
         raw?.substringAfter("|", "")?.takeIf { it.isNotEmpty() }?.let { applyState(it) }
+        if (raw == null) { lastState = null; for (c in listOf(cardA, cardB)) c.show(null, "Handy nicht erreichbar") }
         status.text = r ?: "Handy nicht erreichbar"
         status.setTextColor(if (r == null) 0xFFFF5A4A.toInt() else Sport.GREEN)
     }
 
     private fun applyState(s: String) {
-        if (zone != 3) return  // Anzeige zeigt den Stand beider Leisten
-        s.split(",").getOrNull(1)?.toIntOrNull(16)?.let { lastColor = it }
-        applyStateImpl(s, btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)
-        val pp = s.trim().split(",")
-        curMode = pp.getOrNull(3)?.toIntOrNull() ?: -1
+        val all = LampState.parse(s.trim().split(",")) ?: return
+        lastState = s
+        val a = LampState.zone(s, "A"); val b = LampState.zone(s, "B")
+        cardA.show(a, "Vigo LED auf dem Handy aktualisieren"); cardB.show(b, "Vigo LED auf dem Handy aktualisieren")
+        if (a == null || b == null) {   // ältere Handy-App: nur ein gemeinsamer Stand
+            if (zone != 3) return
+            lastColor = all.color; curMode = all.mode
+            applyStateImpl(all, all.on, !all.on, btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)
+            return
+        }
+        // Knöpfe und Regler zeigen die gewählte Leiste, bei „Beide“ nur das, was für beide gilt
+        val za = a.second; val zb = b.second
+        altActive = za.mode == LampState.ALT
+        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za == zb) za else null }
+        if (altActive) lastColor = all.color else if (sel != null) lastColor = sel.color
+        curMode = sel?.mode ?: -1
+        applyStateImpl(sel, sel?.on ?: (za.on && zb.on), sel?.let { !it.on } ?: (!za.on && !zb.on), btnOn, btnOff, colorViews, fxViews, brBar, spBar, touching, altActive)
     }
 }
 
@@ -361,14 +384,11 @@ private fun View.mark(sel: Boolean) {
     invalidate()
 }
 
-/** Zustand vom Handy: an,FARBE,helligkeit,effekt,tempo – zeigt ihn auf der Seite an. */
-private fun LightActivity.applyStateImpl(s: String, on: View, off: View, colors: List<Pair<Int, View>>, fx: List<View>, br: SeekBar, sp: SeekBar, touching: Boolean, alt: Boolean) {
-    val p = s.trim().split(",")
-    if (p.size < 5) return
-    val isOn = p[0] == "1"
-    val col = p[1].toIntOrNull(16) ?: return
-    val mode = p[3].toIntOrNull() ?: -1
-    on.mark(isOn); off.mark(!isOn)
+/** Zeigt einen Zustand auf Knöpfen und Reglern an; null = Motor und Unterboden sind verschieden eingestellt. */
+private fun LightActivity.applyStateImpl(s: LampState?, isOn: Boolean, isOff: Boolean, on: View, off: View, colors: List<Pair<Int, View>>, fx: List<View>, br: SeekBar, sp: SeekBar, touching: Boolean, alt: Boolean) {
+    val col = s?.color ?: -1
+    val mode = s?.mode ?: -1
+    on.mark(isOn); off.mark(isOff)
     val d = resources.displayMetrics.density
     for ((c, v) in colors) {
         val sel = isOn && mode < 0 && !alt && c == col
@@ -377,5 +397,5 @@ private fun LightActivity.applyStateImpl(s: String, on: View, off: View, colors:
     }
     val fi = if (alt) fx.size - 1 else when (mode) { 7 -> 0; 8 -> 1; 9 -> 2; 10 -> 3; in 11..17 -> 4; in 22..28 -> 5; 21 -> 6; 18 -> 7; 19 -> 8; 20 -> 9; else -> -1 }
     fx.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
-    if (!touching) { p[2].toIntOrNull()?.let { br.progress = it }; if (!alt) p[4].toIntOrNull()?.let { sp.progress = it } }
+    if (!touching && s != null) { br.progress = s.bright; if (!alt) sp.progress = s.speed }
 }

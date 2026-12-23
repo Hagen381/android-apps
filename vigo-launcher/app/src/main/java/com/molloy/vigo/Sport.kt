@@ -161,6 +161,7 @@ fun android.app.Activity.sportHeader(title: String, right: android.view.View?): 
             setPadding(dp(26), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (right != null) addView(right)
+        addView(PhoneBadge(this@sportHeader), LinearLayout.LayoutParams(-2, -1).apply { leftMargin = dp(24) })
     }
 
 /** Großer Knopf mit abgeschrägten Ecken und Orbitron-Schrift. */

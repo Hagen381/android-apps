@@ -29,7 +29,8 @@ class AppsActivity : Activity() {
             background = pressable(0x00000000, 12); isClickable = true
             setOnClickListener { finish() }
             addView(icon(R.drawable.ic_home, Col.DIM, 30))
-            addView(label("Zurück zum Start", 26f, Col.DIM).apply { setPadding(dp(12), 0, 0, 0) })
+            addView(label("Zurück zum Start", 26f, Col.DIM).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(PhoneBadge(this@AppsActivity))
         }
         col.addView(head)
 

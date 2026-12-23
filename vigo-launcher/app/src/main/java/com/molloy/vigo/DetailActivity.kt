@@ -30,7 +30,7 @@ class DetailActivity : Activity() {
         ui = DetailUi(this, page) { finish() }
         prevB = plateButton("") { go(-1) }.apply { textSize = 16f }
         nextB = plateButton("") { go(1) }.apply { textSize = 16f }
-        place(ui.root, prevB, 850, 12, 196, 46); place(ui.root, nextB, 1058, 12, 196, 46)
+        place(ui.root, prevB, 742, 12, 150, 46); place(ui.root, nextB, 904, 12, 150, 46)
         setContentView(ui.root); names()
     }
     private fun at(k: Int) = Gauges.pages.let { it[(k + it.size) % it.size] }
@@ -69,6 +69,7 @@ class DetailUi(private val a: Activity, private val page: DetailPage, onBack: ()
 
     init {
         a.place(root, a.whiteHome(), 24, 12, 60, 46)
+        a.placeBadge(root)
         a.place(root, a.plateButton("‹ Zurück") { onBack() }, 96, 12, 120, 46)
         spans.forEachIndexed { i, (b, _) -> a.place(root, b, 880 + i * 120, 86, 112, 42) }
         a.place(root, minus, 694, 536, 66, 62); a.place(root, plus, 880, 536, 66, 62)
@@ -121,7 +122,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT; val p = dp.p
         dp.text(c, def.title, 236f, 46f, 27f, Dc.WHITE, left, true)
-        if (!real) dp.text(c, "nur Beispielwerte", 690f, 44f, 18f, Dc.YELLOW)
+        if (!real) dp.text(c, "nur Beispielwerte", 612f, 44f, 18f, Dc.YELLOW)
         dp.face(c, dial)
         dp.box(c, 468f, 78f, 786f, 296f); dp.text(c, "VERLAUF", 488f, 113f, 16f, Dc.DIM, left)
         p.style = Paint.Style.FILL

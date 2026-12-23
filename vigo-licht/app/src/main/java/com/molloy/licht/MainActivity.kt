@@ -70,8 +70,8 @@ class MainActivity : Activity() {
             status.text = if (s == null) "Dienst aus – tippe einen Knopf" else LightService.status
             status.setTextColor(if (s != null && n > 0) C.GREEN else if (s == null) C.OFF else C.PALE)
             lamps.text = LightService.devices.values.sortedBy { it.address }.mapIndexed { i, l ->
-                "${if (i == 1) "Motor" else "Unterboden"}: ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
-            }.joinToString("   ·   ").ifEmpty { "noch keine Leiste gefunden" } +
+                "${if (i == 1) "Motor" else "Unterboden"}: ${LightService.zones[if (i == 1) 0 else 1].let { z -> listOf(z.words(), z.detail()).filter { it.isNotEmpty() }.joinToString(", ") }} – ${if (l.connected) "verbunden" else if (l.connecting) "verbinde …" else "getrennt"}"
+            }.joinToString("\n").ifEmpty { "noch keine Leiste gefunden" } +
                 (s?.lastError?.takeIf { it.isNotEmpty() && n < 2 }?.let { "\nLetzter Fehler: $it" } ?: "")
             showState()
             if (s != null && tickN++ % 5 == 0) showSleep(s.command("opts"))
@@ -237,18 +237,22 @@ class MainActivity : Activity() {
     private fun setZone(z: Int) { zone = z; zoneViews.forEachIndexed { i, v -> v.mark(i == when (z) { 1 -> 1; 2 -> 2; else -> 0 }) } }
 
     private fun showState() {
-        val isOn = LightService.stOn == 1
-        val col = LightService.stColor; val mode = LightService.stMode
-        if (zone == 3) lastColor = col
-        btnOn.mark(isOn); btnOff.mark(!isOn)
+        val (za, zb) = LightService.zones
+        // Gezeigt wird die gewählte Leiste; bei „Beide“ nur, was für beide gilt
+        altActive = za.mode == LampState.ALT
+        val sel = when (zone) { 1 -> za; 2 -> zb; else -> if (za == zb) za else null }
+        val isOn = sel?.on ?: (za.on && zb.on)
+        val col = sel?.color ?: -1; val mode = sel?.mode ?: -1
+        if (altActive) lastColor = LightService.stColor else if (sel != null) lastColor = col
+        btnOn.mark(isOn); btnOff.mark(sel?.let { !it.on } ?: (!za.on && !zb.on))
         for ((c, v) in colorViews) {
-            val sel = isOn && mode < 0 && !altActive && c == col
-            (v.background as? GradientDrawable)?.setStroke(dp(if (sel) 4 else 2), if (sel) Color.WHITE else 0x40FFFFFF)
-            v.scaleX = if (sel) 1.15f else 1f; v.scaleY = v.scaleX
+            val hit = isOn && mode < 0 && !altActive && c == col
+            (v.background as? GradientDrawable)?.setStroke(dp(if (hit) 4 else 2), if (hit) Color.WHITE else 0x40FFFFFF)
+            v.scaleX = if (hit) 1.15f else 1f; v.scaleY = v.scaleX
         }
         val fi = if (altActive) fxViews.size - 1 else when (mode) { 7 -> 0; 8 -> 1; 9 -> 2; 10 -> 3; in 11..17 -> 4; in 22..28 -> 5; 21 -> 6; 18 -> 7; 19 -> 8; 20 -> 9; else -> -1 }
         fxViews.forEachIndexed { i, v -> v.mark(isOn && i == fi) }
-        if (!touching && zone == 3) { brBar.progress = LightService.stBright; if (!altActive) spBar.progress = LightService.stSpeed }
+        if (!touching && sel != null) { brBar.progress = sel.bright; if (!altActive) spBar.progress = sel.speed }
     }
 
     private fun showSleep(r: String?) {
