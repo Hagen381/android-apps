@@ -77,6 +77,7 @@ class FaultActivity : Activity() {
         }
         r.addView(TextView(this).apply { text = d.code; textSize = 24f; setTextColor(if (d.lamp) Dc.RED_HI else Dc.YELLOW); typeface = exo(true) }, LinearLayout.LayoutParams(dp(110), -2))
         r.addView(TextView(this).apply { text = d.title; textSize = 19f; setTextColor(Dc.WHITE); typeface = exo(true) }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (d.blink.isNotEmpty()) r.addView(TextView(this).apply { text = "blinkt ${d.blink}"; textSize = 17f; setTextColor(Dc.DIM); typeface = exo(false); setPadding(0, 0, dp(18), 0) })
         r.addView(TextView(this).apply { text = "›"; textSize = 26f; setTextColor(Dc.DIM) })
         box.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
@@ -132,11 +133,11 @@ class FaultActivity : Activity() {
     private fun blink() {
         text("Fehlercodes ohne Adapter auslesen", 25f, Dc.WHITE, true)
         text("Laut Handbuch zeigt die Motorlampe die Codes auch als Blinkzeichen.", 19f, 0xFFDDDDDD.toInt(), top = 4)
-        listOf("Zündung aus. Am Diagnosestecker Kontakt 13 (TC) mit Kontakt 4 (CG) verbinden.", "Zündung einschalten, Motor nicht starten.",
+        listOf("Zündung einschalten, Motor nicht starten.", "Am Diagnosestecker Kontakt 13 (TC) mit Kontakt 4 (CG) verbinden.",
             "Blinkt die Motorlampe ganz gleichmäßig und schnell, ist kein Fehler gespeichert.",
             "Sonst Blinkzeichen zählen: erste Ziffer, kurze Pause, zweite Ziffer. Einmal und dann zweimal heißt 12.",
             "Mehrere Codes kommen nacheinander, dann beginnt es von vorn.",
-            "Zündung aus, Verbindung entfernen. Den Blinkcode unter „Alle Codes“ in der Einzelansicht vergleichen.").forEachIndexed { i, s -> text("${i + 1}.  $s", 20f, top = 9) }
+            "Verbindung entfernen. Die Zahl steht unter „Alle Codes“ rechts in jeder Zeile.").forEachIndexed { i, s -> text("${i + 1}.  $s", 20f, top = 9) }
         text("Achtung: Kontakt 16 führt immer Batteriespannung. Wer ihn versehentlich mit 4 oder 5 verbindet, macht einen Kurzschluss. Im Zweifel auf den Adapter warten.", 19f, Dc.YELLOW, true, 16)
         text("An deinem Auto noch nicht ausprobiert.", 17f, Dc.DIM, top = 10)
     }
