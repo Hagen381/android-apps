@@ -1,0 +1,229 @@
+package com.molloy.vigo
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import kotlin.math.*
+
+/**
+ * Analoger Stil „Sport“ (Wunsch Hagen 23.12.2026): schwarze Zifferblätter, Chromringe, weiße Skalen, rote Zeiger.
+ * Gezeichnet wird in einem gedachten Feld von 1280 × 720 Punkten.
+ */
+object Dc {
+    const val RED = 0xFFE2131B.toInt()
+    const val RED_HI = 0xFFFF3A3F.toInt()
+    const val GREEN = 0xFF35A853.toInt()
+    const val YELLOW = 0xFFF2B632.toInt()
+    const val WHITE = 0xFFFFFFFF.toInt()
+    const val SUB = 0xFFC9C9C9.toInt()
+    const val DIM = 0xFFB0B0B0.toInt()
+}
+
+class Zone(val from: Float, val to: Float, val color: Int)
+
+/** Eine Rundanzeige: Lage, Skala und Farbbereiche. */
+class Dial(
+    val x: Float, val y: Float, val r: Float,
+    val min: Float, val max: Float, val step: Float, val sub: Int,
+    val zones: List<Zone> = emptyList(),
+    val labels: List<String>? = null,
+    val div: Float = 1f, val dec: Int = 0,
+    val a0: Float = 135f, val sweep: Float = 270f,
+    val fs: Float = 0.13f, val rt: Float = 0.68f, val bezel: Float = 0.055f,
+) {
+    val f = r - r * bezel
+    fun angle(v: Float) = a0 + sweep * ((v - min) / (max - min)).coerceIn(0f, 1f)
+    fun colorOf(v: Float): Int = zones.firstOrNull { v >= it.from && v < it.to }?.color ?: 0
+}
+
+/** Zeichenwerkzeug für beide Seiten. */
+class DialPainter(ctx: Context) {
+    private val semi = ctx.exo(true)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi }
+    private val path = Path()
+    private fun rad(a: Float) = Math.toRadians(a.toDouble())
+
+    fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, al: Paint.Align = Paint.Align.CENTER, bold: Boolean = false, maxW: Float = 0f) {
+        tp.textAlign = al; tp.color = color; tp.isFakeBoldText = bold; tp.textSize = size
+        if (maxW > 0f) { val w = tp.measureText(s); if (w > maxW) tp.textSize = size * maxW / w }
+        c.drawText(s, x, y, tp)
+    }
+    fun width(s: String, size: Float): Float { tp.textSize = size; tp.isFakeBoldText = false; return tp.measureText(s) }
+
+    /** Text auf höchstens zwei Zeilen; was nicht passt, wird gekürzt. */
+    fun twoLines(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, maxW: Float) {
+        val words = s.split(' '); var a = ""; var i = 0
+        while (i < words.size && (a.isEmpty() || width("$a ${words[i]}", size) <= maxW)) { a = (a + " " + words[i]).trim(); i++ }
+        text(c, a, x, y, size, color, Paint.Align.LEFT, maxW = maxW)
+        var b = words.drop(i).joinToString(" ")
+        if (b.isEmpty()) return
+        if (width(b, size) > maxW) { while (b.length > 1 && width("$b…", size) > maxW) b = b.dropLast(1); b = b.trim() + "…" }
+        text(c, b, x, y + size * 1.2f, size, color, Paint.Align.LEFT)
+    }
+
+    fun box(c: Canvas, x: Float, y: Float, w: Float, h: Float, top: Int = 0xE01E1E21.toInt(), bottom: Int = 0xEB080809.toInt(), line: Int = 0xFF5C5C60.toInt()) {
+        val r = RectF(x, y, x + w, y + h)
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(0f, y, 0f, y + h, top, bottom, Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, 12f, 12f, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = line
+        c.drawRoundRect(r, 12f, 12f, p); p.style = Paint.Style.FILL
+    }
+
+    /** Zifferblatt mit Chromring, Skala und Glas – nur für die feste Ebene (Bitmap). */
+    fun face(c: Canvas, d: Dial) {
+        val x = d.x; val y = d.y; val r = d.r; val f = d.f; val w = r - f
+        p.style = Paint.Style.FILL
+        p.color = 0xD0000000.toInt(); p.maskFilter = BlurMaskFilter(r * 0.12f, BlurMaskFilter.Blur.NORMAL)
+        c.drawCircle(x, y + r * 0.05f, r, p); p.maskFilter = null
+        p.color = Color.BLACK
+        p.shader = SweepGradient(x, y, intArrayOf(0xFFFFFFFF.toInt(), 0xFF777777.toInt(), 0xFFE8E8E8.toInt(), 0xFF444444.toInt(), 0xFFDDDDDD.toInt(), 0xFF666666.toInt(), 0xFFFFFFFF.toInt()), null)
+            .apply { setLocalMatrix(Matrix().apply { setRotate(-60f, x, y) }) }
+        c.drawCircle(x, y, r, p); p.shader = null
+        p.color = 0x8C000000.toInt(); c.drawCircle(x, y, r - w * 0.62f, p)
+        p.color = Color.BLACK; c.drawCircle(x, y, f, p)
+        p.shader = RadialGradient(x, y - f * 0.2f, f * 1.15f, 0xFF262629.toInt(), 0xFF060607.toInt(), Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, f, p); p.shader = null
+        // Farbbereiche
+        p.style = Paint.Style.STROKE; p.strokeWidth = f * 0.05f
+        val o = RectF(x - f * 0.93f, y - f * 0.93f, x + f * 0.93f, y + f * 0.93f)
+        for (z in d.zones) { p.color = z.color; val a = d.angle(z.from); c.drawArc(o, a, d.angle(z.to) - a, false, p) }
+        // Skala
+        val n = ((d.max - d.min) / d.step * d.sub).roundToInt()
+        for (i in 0..n) {
+            val v = d.min + i * d.step / d.sub
+            val a = rad(d.angle(v)); val major = i % d.sub == 0
+            val half = !major && d.sub % 2 == 0 && i % (d.sub / 2) == 0
+            val hot = d.zones.lastOrNull()?.let { it.color == Dc.RED && d.zones.size == 1 && v >= it.from - 0.001f && v <= it.to + 0.001f } ?: false
+            val ro = f * 0.95f; val ri = f * (if (major) 0.82f else if (half) 0.86f else 0.895f)
+            p.strokeWidth = f * (if (major) 0.022f else 0.009f)
+            p.color = if (hot) Dc.RED_HI else if (major) Dc.WHITE else 0xFFCFCFCF.toInt()
+            c.drawLine(x + ro * cos(a).toFloat(), y + ro * sin(a).toFloat(), x + ri * cos(a).toFloat(), y + ri * sin(a).toFloat(), p)
+            if (major) {
+                val s = d.labels?.getOrNull(i / d.sub) ?: num(v / d.div, if (v == 0f) 0 else d.dec)
+                if (s.isNotEmpty()) text(c, s, x + d.rt * f * cos(a).toFloat(), y + d.rt * f * sin(a).toFloat() + d.fs * f * 0.36f, d.fs * f, if (hot) Dc.RED_HI else Dc.WHITE)
+            }
+        }
+        // Glasreflex
+        p.style = Paint.Style.FILL
+        c.save(); path.reset(); path.addCircle(x, y, f, Path.Direction.CW); c.clipPath(path)
+        p.shader = LinearGradient(0f, y - f, 0f, y, 0x21FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        c.rotate(-14f, x, y)
+        c.drawOval(RectF(x - f * 1.2f, y - f * 1.24f, x + f * 0.9f, y), p); p.shader = null
+        c.restore()
+    }
+
+    /** Roter Zeiger mit versetztem Schatten (ohne Weichzeichner, damit das Radio flüssig bleibt). */
+    fun needle(c: Canvas, d: Dial, v: Float) {
+        val f = d.f; val a = d.angle(v); val l = f * 0.86f; val b = f * 0.22f; val w = max(f * 0.028f, 1.8f)
+        p.style = Paint.Style.FILL
+        for (k in 0..2) {
+            c.save()
+            if (k == 0) c.translate(f * 0.02f, f * 0.035f)
+            c.translate(d.x, d.y); c.rotate(a)
+            path.reset()
+            val lo = if (k == 2) 0f else -1f
+            path.moveTo(-b, w * 1.3f * lo); path.lineTo(l * 0.96f, w * 0.28f * lo); path.lineTo(l, 0f)
+            path.lineTo(l * 0.96f, w * 0.28f); path.lineTo(-b, w * 1.3f); path.close()
+            p.color = when (k) { 0 -> 0x80000000.toInt(); 1 -> 0xFFFF3036.toInt(); else -> 0xFFB80C12.toInt() }
+            c.drawPath(path, p); c.restore()
+        }
+        p.color = 0xFF0C0C0C.toInt(); c.drawCircle(d.x, d.y, f * 0.095f, p)
+        p.color = 0xFF2E2E30.toInt(); c.drawCircle(d.x - f * 0.012f, d.y - f * 0.016f, f * 0.07f, p)
+        p.color = 0xFF48484A.toInt(); c.drawCircle(d.x - f * 0.025f, d.y - f * 0.03f, f * 0.03f, p)
+    }
+
+    /** Mechanisches Zählwerk; die letzte Rolle ist rot (Zehntel). */
+    fun drum(c: Canvas, x: Float, y: Float, s: String, h: Float) {
+        val w = h * 0.68f; val x0 = x - w * s.length / 2
+        p.style = Paint.Style.FILL; p.color = Color.BLACK; c.drawRect(x0 - 3, y - 3, x0 + w * s.length + 3, y + h + 3, p)
+        s.forEachIndexed { i, ch ->
+            p.color = if (i == s.length - 1) 0xFFC3161C.toInt() else 0xFF1A1A1A.toInt()
+            c.drawRect(x0 + i * w + 0.7f, y, x0 + (i + 1) * w - 0.7f, y + h, p)
+            text(c, ch.toString(), x0 + i * w + w / 2, y + h * 0.79f, h * 0.8f, 0xFFF4F4F0.toInt())
+        }
+        p.shader = LinearGradient(0f, y, 0f, y + h, intArrayOf(0xB0000000.toInt(), 0x12FFFFFF, 0x0EFFFFFF, 0xB8000000.toInt()), floatArrayOf(0f, 0.3f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(x0, y, x0 + w * s.length, y + h, p); p.shader = null
+    }
+
+    fun num(v: Float, dec: Int): String = String.format(java.util.Locale.GERMANY, "%.${dec}f", v).let { if (it.trimStart('-').all { ch -> ch == '0' || ch == ',' }) it.trimStart('-') else it }.replace('-', '−')
+}
+
+/** Seite mit fester Ebene (einmal als Bild gezeichnet) und beweglicher Ebene (Zeiger, Zahlen). */
+abstract class DialPage(ctx: Context) : View(ctx) {
+    protected val dp = DialPainter(ctx)
+    private var base: Bitmap? = null
+    protected abstract fun drawBase(c: Canvas)
+    protected abstract fun drawLive(c: Canvas)
+
+    private fun virtual(c: Canvas) { c.scale(width / 1280f, height / 720f) }
+
+    override fun onDraw(c: Canvas) {
+        if (width == 0 || height == 0) return
+        val b = base?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+            base?.recycle(); base = it
+            val bc = Canvas(it)
+            GrillBg(context, 0.5f, true).apply { setBounds(0, 0, width, height) }.draw(bc)
+            bc.drawColor(0x40000000)   // Toyota-Bild ganz dezent
+            virtual(bc); drawBase(bc)
+        }
+        c.drawBitmap(b, 0f, 0f, null)
+        c.save(); virtual(c); drawLive(c); c.restore()
+    }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); base?.recycle(); base = null }
+
+    /** Zeiger laufen weich auf den neuen Wert zu; höchstens 25 Bilder pro Sekunde. */
+    private val target = HashMap<String, Float>()
+    private val shown = HashMap<String, Float>()
+    private var running = false
+    fun value(key: String, v: Float) { target[key] = v; if (key !in shown) shown[key] = v; if (!running) { running = true; postDelayed(step, 40) } }
+    protected fun v(key: String) = shown[key] ?: 0f
+    private val step = object : Runnable {
+        override fun run() {
+            var more = false
+            for ((k, t) in target) {
+                val s = shown[k] ?: t; val diff = t - s
+                if (abs(diff) > max(abs(t) * 0.002f, 0.004f)) { shown[k] = s + diff * 0.22f; more = true } else shown[k] = t
+            }
+            invalidate()
+            running = more
+            if (more && isAttachedToWindow) postDelayed(this, 40) else running = false
+        }
+    }
+}
+
+/** Knopf über der gezeichneten Seite (Lage im gedachten Feld 1280 × 720). */
+fun Activity.pageRoot(page: DialPage): FrameLayout = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(page, FrameLayout.LayoutParams(-1, -1)) }
+
+fun Activity.place(root: FrameLayout, v: View, x: Int, y: Int, w: Int, h: Int) {
+    val m = resources.displayMetrics
+    val sx = m.widthPixels / 1280f; val sy = m.heightPixels / 720f
+    root.addView(v, FrameLayout.LayoutParams((w * sx).toInt(), (h * sy).toInt()).apply { leftMargin = (x * sx).toInt(); topMargin = (y * sy).toInt() })
+}
+
+private fun Context.sportPlate() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE02A2A2E.toInt(), 0xEB0C0C0D.toInt())).apply {
+    cornerRadius = dpf(12f); setStroke(dp(1), 0xFF77777B.toInt())
+}
+
+fun Activity.whiteHome(): ImageView = ImageView(this).apply {
+    setImageResource(R.drawable.ic_home); setColorFilter(Color.WHITE); scaleType = ImageView.ScaleType.FIT_CENTER
+    val q = dp(9); setPadding(q, q, q, q); background = sportPlate(); contentDescription = "Startbildschirm"
+    isClickable = true; setOnClickListener { goHome() }
+}
+
+private fun Activity.goHome() {
+    startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    finish()
+}
+
+fun Activity.plateButton(s: String, onClick: () -> Unit): TextView = TextView(this).apply {
+    text = s; textSize = 17f; typeface = exo(true); setTextColor(Color.WHITE); gravity = Gravity.CENTER; setSingleLine(true)
+    background = sportPlate(); isClickable = true; setOnClickListener { onClick() }
+}

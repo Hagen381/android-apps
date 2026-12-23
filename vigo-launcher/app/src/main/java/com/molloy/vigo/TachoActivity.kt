@@ -10,35 +10,21 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.*
 
 /**
- * Tacho im Race-Stil (Entwurf C): Rundinstrument 0–180 km/h vom GPS des Radios,
- * Himmelsrichtung, links der Navi-Hinweis aus Google Maps (über die Brücke auf dem Handy),
- * rechts Steigung und Höhe mit Verlauf.
+ * Tacho im analogen Sport-Stil: Tempo vom GPS (Handy vor Radio), Navi-Hinweis aus Google Maps über die Brücke,
+ * Steigung und Höhe. Drehzahl, Tank und Verbrauch kommen aus [Obd] – bis zum Adapter nur Beispielwerte.
  */
 class TachoActivity : Activity() {
-    private lateinit var gauge: GaugeView
-    private lateinit var slope: SlopeView
-    private lateinit var slopeTx: TextView
-    private lateinit var altTx: TextView
-    private lateinit var spark: SparkView
-    private lateinit var etaTx: TextView
-    private lateinit var etaSub: TextView
+    private lateinit var page: TachoPage
     private lateinit var gpsTx: TextView
-    private lateinit var navIcon: ImageView
-    private lateinit var navTitle: TextView
-    private lateinit var navText: TextView
-    private lateinit var navSub: TextView
+    private var trip = 0.0
     private val h = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var lm: LocationManager? = null
@@ -49,8 +35,6 @@ class TachoActivity : Activity() {
     private var dist = 0.0
     private var prev: Location? = null
     private val samples = ArrayDeque<Pair<Double, Double>>()   // (Strecke, Höhe)
-    private val profile = ArrayList<Float>()
-    private var lastProfileDist = -999.0
     private var slopePct = 0.0
     private var sAlt = Double.NaN
     private val geoidOff0 by lazy { getSharedPreferences("tacho", MODE_PRIVATE).getFloat("geoid", 24f).toDouble() }
@@ -64,71 +48,14 @@ class TachoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.background = GrillBg(this, 0.5f, true)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(18), dp(30), dp(20))
-            background = GrillBg(this@TachoActivity, 0.5f, true)
-        }
-        gpsTx = sportLabel("suche GPS …", 19f, Sport.RED_SOFT, exo(true))
+        page = TachoPage(this)
+        val root = pageRoot(page)
+        place(root, whiteHome(), 24, 12, 60, 46)
+        place(root, plateButton("Motor Telemetrie ›") { startActivity(android.content.Intent(this, TelemetryActivity::class.java)) }, 530, 12, 220, 52)
         // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
-        gpsTx.apply {
-            background = pressable(0x22FFFFFF, 10); isClickable = true
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            setOnClickListener { refreshGps() }
-        }
-        root.addView(sportHeader("TACHO", gpsTx), LinearLayout.LayoutParams(-1, dp(48)))
-
-        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) })
-
-        // Links: Navigation
-        val left = column()
-        left.addView(lab("Navigation"))
-        navIcon = ImageView(this).apply { setImageResource(R.drawable.ic_nav); setColorFilter(Sport.OFF) }
-        left.addView(navIcon, LinearLayout.LayoutParams(dp(120), dp(120)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        navTitle = multi("Keine Navigation", 30f, Col.WHITE, orbitron(true), 2)
-        navText = multi("Ziel in Maps auf dem Handy starten", 21f, Sport.PALE, exo(true), 2)
-        navSub = multi("", 18f, Sport.RED_TEXT, exo(false), 2)
-        left.addView(navTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        left.addView(navText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        left.addView(navSub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        // Ankunft direkt unter dem Navi-Hinweis
-        left.addView(View(this).apply { setBackgroundColor(tc(0x80FF3A24.toInt())) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
-        left.addView(lab("Ankunft"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
-        etaTx = sportLabel("–", 36f, Col.WHITE, orbitron(true))
-        left.addView(etaTx)
-        etaSub = multi("", 17f, Sport.RED_TEXT, exo(true), 2)
-        left.addView(etaSub)
-        body.addView(left, LinearLayout.LayoutParams(dp(300), -1))
-
-        // Mitte: Rundinstrument
-        gauge = GaugeView(this)
-        body.addView(gauge, LinearLayout.LayoutParams(0, -1, 1f))
-
-        // Rechts: Steigung, Höhe
-        val right = column()
-        right.addView(lab("Steigung"))
-        slope = SlopeView(this)
-        right.addView(slope, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(6) })
-        slopeTx = sportLabel(zero("0 %"), 44f, Sport.RED, orbitron(true)).apply { setShadowLayer(dpf(14f), 0f, 0f, tc(0xFFFF2A14.toInt())) }
-        right.addView(slopeTx)
-        right.addView(lab("Höhe"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
-        altTx = sportLabel("– m", 38f, Col.WHITE, orbitron(true))
-        right.addView(altTx)
-        spark = SparkView(this)
-        right.addView(spark, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(8) })
-        body.addView(right, LinearLayout.LayoutParams(dp(300), -1))
-
+        gpsTx = plateButton("suche GPS …") { refreshGps() }.apply { textSize = 16f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, dp(10), 0) }
+        place(root, gpsTx, 900, 12, 356, 46)
         setContentView(root)
-    }
-
-    private fun column() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(20))
-        background = ChamferBg(this@TachoActivity, 16f, false)
-    }
-    private fun lab(s: String) = sportLabel(s.uppercase(), 15f, Sport.RED_SOFT, exo(true)).apply { letterSpacing = 0.12f }
-    private fun multi(s: String, sp: Float, c: Int, tf: Typeface, lines: Int) = sportLabel(s, sp, c, tf).apply {
-        setSingleLine(false); maxLines = lines; gravity = Gravity.CENTER_HORIZONTAL
     }
 
     // ---------- GPS ----------
@@ -155,7 +82,7 @@ class TachoActivity : Activity() {
         phoneAddr = null; phoneFix = 0L; phoneNote = "suche …"
         radioHold = android.os.SystemClock.elapsedRealtime() + 5000
         lastFix = 0L; src = ""
-        gpsTx.text = "suche Handy-GPS …"; gpsTx.setTextColor(Sport.RED_SOFT)
+        gpsTx.text = "suche Handy-GPS …"; gpsTx.setTextColor(Dc.WHITE)
         if (polling) pollPhone()
     }
 
@@ -215,9 +142,9 @@ class TachoActivity : Activity() {
             else if (p != null && l.time > p.time) p.distanceTo(l) / ((l.time - p.time) / 1000f) * 3.6f else 0f
         val v = if (kmh < 3f) 0f else kmh
         if (v >= 6f && l.hasBearing()) heading = l.bearing
-        gauge.set(v, heading)
+        page.heading = heading; page.value("speed", v)
 
-        if (p != null) dist += p.distanceTo(l).toDouble()
+        if (p != null) { val m = p.distanceTo(l).toDouble(); dist += m; if (v >= 3f && m < 500) { trip += m; page.trip = trip } }
         prev = l
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0
@@ -230,7 +157,7 @@ class TachoActivity : Activity() {
         val raw = if (msl > -9000) msl else if (l.hasAltitude()) l.altitude + geoidOff else Double.NaN
         if (!raw.isNaN()) {
             alt = if (alt.isNaN()) raw else alt * 0.8 + raw * 0.2
-            altTx.text = zero("${alt.roundToInt()} m")
+            page.alt = "${alt.roundToInt()} m"
             val baro = pr > 0f
             if (baro != slopeBaro) { slopeBaro = baro; samples.clear(); sAlt = Double.NaN }
             val sRaw = if (baro) android.hardware.SensorManager.getAltitude(1013.25f, pr).toDouble() else raw
@@ -244,13 +171,7 @@ class TachoActivity : Activity() {
                 slopePct = slopePct * 0.6 + s * 0.4
             } else if (v < 3f) slopePct *= 0.9
             val r = slopePct.roundToInt()
-            slopeTx.text = zero((if (r > 0) "+" else "") + "$r %")
-            slope.set(slopePct.toFloat())
-            if (dist - lastProfileDist >= 50.0 || profile.isEmpty()) {
-                lastProfileDist = dist; profile += alt.toFloat()
-                while (profile.size > 40) profile.removeAt(0)
-                spark.set(profile)
-            }
+            page.slope = (if (r > 0) "+" else "") + "$r %"
         }
     }
 
@@ -276,8 +197,9 @@ class TachoActivity : Activity() {
         override fun run() {
             val age = android.os.SystemClock.elapsedRealtime() - lastFix
             gpsTx.text = if (lastFix > 0 && age < 5000) (if (src == "Radio" && phoneNote.isNotEmpty()) "GPS ● Radio · Handy: $phoneNote" else "GPS ● $src") else "suche GPS …"
-            gpsTx.setTextColor(if (lastFix > 0 && age < 5000) Sport.RED_SOFT else Sport.OFF)
-            if (lastFix > 0 && age > 5000) gauge.set(0f, heading)
+            gpsTx.setTextColor(if (lastFix > 0 && age < 5000) Dc.WHITE else Dc.DIM)
+            if (lastFix > 0 && age > 5000) page.value("speed", 0f)
+            page.refreshObd()
             if (n++ % 2 == 0) askNav()
             h.postDelayed(this, 1000)
         }
@@ -305,172 +227,87 @@ class TachoActivity : Activity() {
 
     private fun showNav(r: String?) {
         if (r == null || !r.startsWith("VIGONAVI-NAV\t")) {
-            navIcon.setImageResource(R.drawable.ic_nav); navIcon.setColorFilter(Sport.OFF); navIconKey = ""
-            navTitle.text = if (r == null) "Handy nicht erreichbar" else "Keine Navigation"
-            navText.text = if (r == null) "Vigo-Connector auf dem Handy an?" else "Ziel in Maps auf dem Handy starten"
-            navSub.text = ""; etaTx.text = "–"; etaSub.text = ""
+            navIconKey = ""
+            page.nav(null, if (r == null) "Handy nicht erreichbar" else "Keine Navigation",
+                if (r == null) "Vigo-Connector auf dem Handy an?" else "Ziel in Maps auf dem Handy starten", "–", "")
             return
         }
         val f = r.split('\t')
         val title = f.getOrElse(1) { "" }; val text = f.getOrElse(2) { "" }; val sub = f.getOrElse(3) { "" }; val ic = f.getOrElse(4) { "" }
-        navTitle.text = title
-        navTitle.textSize = if (title.length > 14) 22f else 30f
-        navText.text = text
         // Ankunftszeit: erste Uhrzeit in den Feldern; der Rest des Untertitels als Zusatz (Dauer, Strecke)
-        val all = "$sub · $text · $title"
-        val eta = Regex("""\b(\d{1,2}:\d{2})\b""").find(all)?.groupValues?.get(1)
-        etaTx.text = eta?.let { zero(it) } ?: "–"
-        etaSub.text = sub
-        navSub.text = ""
-        if (ic.isNotEmpty() && ic.hashCode().toString() != navIconKey) {
+        val eta = Regex("""\b(\d{1,2}:\d{2})\b""").find("$sub · $text · $title")?.groupValues?.get(1)
+        if (ic.isEmpty()) { navIconKey = ""; navBmp = null }
+        else if (ic.hashCode().toString() != navIconKey) {
             navIconKey = ic.hashCode().toString()
-            try {
-                val b = android.util.Base64.decode(ic, android.util.Base64.DEFAULT)
-                navIcon.setImageBitmap(BitmapFactory.decodeByteArray(b, 0, b.size)); navIcon.colorFilter = null
-            } catch (_: Exception) { }
-        } else if (ic.isEmpty()) {
-            navIcon.setImageResource(R.drawable.ic_nav); navIcon.setColorFilter(Sport.RED); navIconKey = ""
+            navBmp = try { android.util.Base64.decode(ic, android.util.Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } } catch (_: Exception) { null }
         }
+        page.nav(navBmp, title, text, eta ?: "–", sub)
     }
+    private var navBmp: Bitmap? = null
 }
 
-/** Rundinstrument 0–180 km/h mit Leuchtbogen, Zahl in der Mitte und Himmelsrichtung. */
-class GaugeView(ctx: Context) : View(ctx) {
-    private var speed = 0f
-    private var shown = 0f
-    private var heading = -1f
-    private val d = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = tc(0x2EFF3A24); strokeCap = Paint.Cap.BUTT }
-    private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; maskFilter = BlurMaskFilter(14 * d, BlurMaskFilter.Blur.NORMAL) }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.BUTT }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(false); color = tc(0xFFFFD0C8.toInt()) }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = Color.WHITE }
-    private val bigGlow = Paint(big).apply { color = tc(0xFFFF2A14.toInt()); maskFilter = BlurMaskFilter(18 * d, BlurMaskFilter.Blur.NORMAL) }
-    private val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.exo(true); color = tc(0xFFFF8F80.toInt()); letterSpacing = 0.15f }
-    private val dir = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = ctx.orbitron(true); color = tc(0xFFFF3A24.toInt()) }
-    private val arc = RectF()
-    private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); strokeCap = Paint.Cap.ROUND }
-    private val needleGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xAAFF2A14.toInt()); strokeCap = Paint.Cap.ROUND; maskFilter = BlurMaskFilter(10 * d, BlurMaskFilter.Blur.NORMAL) }
-    private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFF1A0404.toInt()) }
-    private val hubRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); style = Paint.Style.STROKE; strokeWidth = 3 * d }
+/** Die gezeichnete Tacho-Seite. */
+class TachoPage(ctx: Context) : DialPage(ctx) {
+    private val red = listOf(Zone(4300f, 5000f, Dc.RED))
+    private val speed = Dial(226f, 342f, 212f, 0f, 180f, 20f, 4)
+    private val rpm = Dial(1054f, 342f, 212f, 0f, 5000f, 1000f, 10, red, div = 1000f, fs = 0.17f)
+    private val tank = Dial(543f, 414f, 95f, 0f, 4f, 1f, 2, listOf(Zone(0f, 0.5f, Dc.RED)), labels = listOf("E", "", "½", "", "F"), a0 = 200f, sweep = 140f, fs = 0.24f, rt = 0.62f)
+    private val cons = Dial(737f, 414f, 95f, 0f, 20f, 5f, 5, fs = 0.17f, rt = 0.63f)
+    var heading = -1f
+    var trip = 0.0
+    var slope = "0 %"
+    var alt = "– m"
+    private var icon: Bitmap? = null
+    private var title = "Keine Navigation"; private var text = ""; private var eta = "–"; private var etaSub = ""
+    private val arrow = ctx.getDrawable(R.drawable.ic_nav)!!.mutate()
 
-    init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
+    fun nav(b: Bitmap?, t: String, x: String, e: String, s: String) { icon = b; title = t; text = x; eta = e; etaSub = s; invalidate() }
+    fun refreshObd() { for (k in listOf("rpm", "tank", "cons")) value(k, Obd.get(k)); invalidate() }
 
-    fun set(kmh: Float, head: Float) { speed = kmh; heading = head; post(anim) }
-    private val anim = object : Runnable {
-        override fun run() {
-            val diff = speed - shown
-            shown += diff * 0.35f
-            if (abs(diff) > 0.2f) postOnAnimation(this) else shown = speed
-            invalidate()
+    override fun drawBase(c: Canvas) {
+        if (!Obd.live) {
+            dp.text(c, "Drehzahl, Tank, Verbrauch:", 102f, 32f, 16f, Dc.YELLOW, Paint.Align.LEFT)
+            dp.text(c, "nur Beispielwerte (kein OBD)", 102f, 53f, 16f, Dc.YELLOW, Paint.Align.LEFT)
+        }
+        for (d in listOf(speed, rpm, tank, cons)) dp.face(c, d)
+        dp.text(c, "km/h", 226f, 342f - speed.f * 0.28f, 21f, Dc.SUB)
+        dp.text(c, "U/min × 1000", 1054f, 342f - rpm.f * 0.28f, 17f, Dc.SUB)
+        dp.text(c, "STRECKE KM", 226f, 474f, 14f, Dc.SUB)
+        dp.text(c, "TANK", 543f, 449f, 15f, Dc.SUB); dp.text(c, "l/100 km", 737f, 460f, 13f, Dc.SUB)
+        dp.text(c, if (Obd.live) "Reichweite" else "Reichweite 540 km", 543f, 540f, 18f, 0xFFDDDDDD.toInt()); dp.text(c, "Verbrauch", 737f, 540f, 18f, 0xFFDDDDDD.toInt())
+        dp.box(c, 452f, 84f, 376f, 206f)
+        dp.p.style = Paint.Style.FILL; dp.p.color = Dc.RED; c.drawRect(472f, 222f, 808f, 224f, dp.p)
+        dp.text(c, "Ankunft", 474f, 251f, 20f, Dc.DIM, Paint.Align.LEFT)
+        dp.box(c, 26f, 604f, 1228f, 90f)
+        val names = listOf("Ø FAHRT", "Ø SEIT TANKEN", "VERBRAUCHT", "SPRITKOSTEN", "STEIGUNG", "HÖHE")
+        val demo = listOf("8,9 l/100", "9,3 l/100", "4,2 l", "135 THB")
+        names.forEachIndexed { i, s ->
+            val m = 36f + 1208f / 6 * (i + 0.5f)
+            dp.text(c, s, m, 638f, 15f, Dc.DIM)
+            // Beispielwerte gelb, echte Werte weiß
+            if (i < 4) dp.text(c, demo[i], m, 672f, 26f, if (Obd.live) Dc.WHITE else Dc.YELLOW)
+            if (i > 0) { dp.p.color = 0x40FFFFFF; val x = 36f + 1208f / 6 * i; c.drawRect(x, 626f, x + 1f, 674f, dp.p) }
         }
     }
 
-    override fun onDraw(c: Canvas) {
-        val cx = width / 2f; val cy = height * 0.53f
-        val r = min(width / 2f, height * 0.5f) - 18 * d
-        val w = 22 * d
-        val a0 = 135f; val sweep = 270f; val max = 180f
-        arc.set(cx - r, cy - r, cx + r, cy + r)
-        track.strokeWidth = w
-        c.drawArc(arc, a0, sweep, false, track)
-        val frac = (shown / max).coerceIn(0f, 1f)
-        if (frac > 0.002f) {
-            bar.strokeWidth = w
-            bar.shader = SweepGradient(cx, cy, intArrayOf(tc(0xFF8A0C04.toInt()), tc(0xFFFF2A14.toInt()), tc(0xFFFF7A50.toInt()), tc(0xFF8A0C04.toInt())), floatArrayOf(0f, 0.5f, 0.74f, 1f))
-                .also { m -> Matrix().apply { setRotate(a0 - 10, cx, cy); m.setLocalMatrix(this) } }
-            glow.strokeWidth = w; glow.color = tc(0xCCFF2A14.toInt())
-            c.drawArc(arc, a0, sweep * frac, false, glow)
-            c.drawArc(arc, a0, sweep * frac, false, bar)
-        }
-        num.textSize = 20 * d
-        var v = 0
-        while (v <= max) {
-            val ang = Math.toRadians((a0 + sweep * v / max).toDouble())
-            val major = v % 20 == 0
-            val rin = r - w / 2 - (if (major) 30 else 16) * d; val rout = r - w / 2 - 6 * d
-            tick.strokeWidth = (if (major) 4 else 2) * d
-            tick.color = if (v <= shown) tc(0xFFFF5A40.toInt()) else tc(0x8CFFBEB4.toInt())
-            c.drawLine(cx + rout * cos(ang).toFloat(), cy + rout * sin(ang).toFloat(), cx + rin * cos(ang).toFloat(), cy + rin * sin(ang).toFloat(), tick)
-            if (major) {
-                val rt = r - w / 2 - 52 * d
-                c.drawText("$v", cx + rt * cos(ang).toFloat(), cy + rt * sin(ang).toFloat() + 8 * d, num)
-            }
-            v += 10
-        }
-        // Nadel mit Leuchten, Drehpunkt in der Mitte
-        val na = Math.toRadians((a0 + sweep * frac).toDouble())
-        val nl = r - w / 2 - 12 * d
-        val nx = cx + nl * cos(na).toFloat(); val ny = cy + nl * sin(na).toFloat()
-        val tx0 = cx - 26 * d * cos(na).toFloat(); val ty0 = cy - 26 * d * sin(na).toFloat()
-        needleGlow.strokeWidth = 10 * d; c.drawLine(tx0, ty0, nx, ny, needleGlow)
-        needle.strokeWidth = 5 * d; c.drawLine(tx0, ty0, nx, ny, needle)
-        c.drawCircle(cx, cy, 20 * d, hub); c.drawCircle(cx, cy, 20 * d, hubRing); c.drawCircle(cx, cy, 6 * d, needle)
-        // Zahl unter dem Drehpunkt
-        val s = zero(shown.roundToInt().toString())
-        big.textSize = r * 0.34f; bigGlow.textSize = big.textSize
-        val by2 = cy + r * 0.50f
-        c.drawText(s, cx, by2, bigGlow)
-        c.drawText(s, cx, by2, big)
-        unit.textSize = 20 * d
-        c.drawText("KM/H", cx, by2 + 30 * d, unit)
-        dir.textSize = 28 * d
+    override fun drawLive(c: Canvas) {
+        // Himmelsrichtung und Strecke
         val names = arrayOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")
         val ht = if (heading < 0) "–" else "${names[((heading + 22.5f) / 45f).toInt() % 8]} ${heading.roundToInt() % 360}°"
-        c.drawText(zero(ht), cx, cy - r * 0.42f, dir)
+        dp.text(c, ht, 1054f, 452f, 27f, Dc.WHITE)
+        dp.drum(c, 226f, 426f, String.format(Locale.US, "%04d", (trip / 100).toLong() % 10000), 30f)
+        dp.needle(c, speed, v("speed")); dp.needle(c, rpm, v("rpm")); dp.needle(c, tank, v("tank")); dp.needle(c, cons, v("cons"))
+        dp.text(c, "${v("speed").roundToInt()}", 226f, 526f, 36f, Dc.WHITE, bold = true)
+        dp.text(c, "${v("rpm").toInt() / 10 * 10}", 1054f, 526f, 30f, if (Obd.live) Dc.WHITE else Dc.YELLOW)
+        dp.text(c, dp.num(v("cons"), 1), 737f, 484f, 21f, if (Obd.live) Dc.WHITE else Dc.YELLOW)
+        // Navigation
+        val b = icon
+        if (b != null) c.drawBitmap(b, null, RectF(472f, 100f, 584f, 212f), dp.p.apply { style = Paint.Style.FILL; color = Color.WHITE })
+        else { arrow.setTint(Dc.DIM); arrow.setBounds(488, 112, 572, 196); arrow.draw(c) }
+        dp.text(c, title, 602f, 144f, 40f, Dc.WHITE, Paint.Align.LEFT, maxW = 208f)
+        dp.twoLines(c, text, 602f, 176f, 20f, 0xFFDDDDDD.toInt(), 208f)
+        dp.text(c, eta, 806f, 266f, 34f, Dc.WHITE, Paint.Align.RIGHT)
+        dp.text(c, etaSub, 474f, 276f, 17f, Dc.DIM, Paint.Align.LEFT, maxW = 220f)
+        dp.text(c, slope, 36f + 1208f / 6 * 4.5f, 672f, 26f, Dc.WHITE); dp.text(c, alt, 36f + 1208f / 6 * 5.5f, 672f, 26f, Dc.WHITE)
     }
 }
-
-/** Steigung als schräge Linie mit kleinem Auto. */
-class SlopeView(ctx: Context) : View(ctx) {
-    private var pct = 0f
-    private val d = resources.displayMetrics.density
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()); strokeWidth = 4 * d; style = Paint.Style.STROKE }
-    private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0x4DFFB4AA); strokeWidth = 2 * d; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(6 * d, 6 * d), 0f) }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0x59FF2A14) }
-    private val car = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val wheel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF3A24.toInt()) }
-    fun set(p: Float) { pct = p; invalidate() }
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val hh = height.toFloat()
-        val mid = hh * 0.62f
-        val ang = atan(pct / 100f) * 2.2f   // etwas übertrieben, damit man es sieht
-        val dy = tan(ang) * w / 2
-        c.drawLine(0f, mid, w, mid, dash)
-        val p = Path().apply { moveTo(0f, mid + dy); lineTo(w, mid - dy); lineTo(w, hh); lineTo(0f, hh); close() }
-        c.drawPath(p, fill)
-        c.drawLine(0f, mid + dy, w, mid - dy, line)
-        c.save()
-        c.translate(w / 2, mid)
-        c.rotate(-Math.toDegrees(ang.toDouble()).toFloat())
-        val cw = 70 * d
-        c.drawRoundRect(RectF(-cw / 2, -26 * d, cw / 2, -8 * d), 4 * d, 4 * d, car)
-        c.drawRoundRect(RectF(-cw / 2 + 12 * d, -40 * d, cw / 2 - 26 * d, -22 * d), 4 * d, 4 * d, car)
-        c.drawCircle(-cw / 2 + 14 * d, -7 * d, 7 * d, wheel)
-        c.drawCircle(cw / 2 - 14 * d, -7 * d, 7 * d, wheel)
-        c.restore()
-    }
-}
-
-/** Höhenverlauf der letzten Strecke als Linie. */
-class SparkView(ctx: Context) : View(ctx) {
-    private var pts: List<Float> = emptyList()
-    private val d = resources.displayMetrics.density
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tc(0xFFFF5A40.toInt()); strokeWidth = 3 * d; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
-    fun set(v: List<Float>) { pts = v.toList(); invalidate() }
-    override fun onDraw(c: Canvas) {
-        if (pts.size < 2) return
-        val lo = pts.min(); val hi = max(pts.max(), lo + 10f)
-        val path = Path()
-        pts.forEachIndexed { i, v ->
-            val x = width * i / (pts.size - 1f)
-            val y = height - 4 * d - (v - lo) / (hi - lo) * (height - 8 * d)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        c.drawPath(path, p)
-    }
-}
-
-/** Orbitron fett zeichnet die Null durchgestrichen – das runde „O“ sieht im Race-Stil sauberer aus. */
-fun zero(s: String) = s.replace('0', 'O')
