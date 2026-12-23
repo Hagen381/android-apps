@@ -167,7 +167,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
         }
         def.alarm?.let { dp.text(c, "${dp.num(Alarms.limit(context, def) * def.mul, def.dec)}${if (def.unit.length <= 4) " " + def.unit else ""}", 820f, 576f, 26f, if (Alarms.active(context, def, cur)) Dc.RED_HI else Dc.WHITE, maxW = 112f) }
         val rel = if (isSpeed) extra else def.related.map { k -> if (k == "railSoll") "Raildruck Soll" to "${dp.num(v(k), 0)} bar" else Gauges.of(k).let { nice(it.title) to "${show(v(k), it)} ${it.unit}" } }
-        rel.forEachIndexed { i, (a, b) -> val y = 556f + i * 34f; dp.text(c, a, 994f, y, 17f, Dc.DIM, left); dp.text(c, b, 1236f, y, 18f, Dc.WHITE, right, maxW = 118f) }
+        rel.forEachIndexed { i, (a, b) -> val y = if (rel.size > 4) 548f + i * 32f else 556f + i * 34f; dp.text(c, a, 994f, y, 17f, Dc.DIM, left); dp.text(c, b, 1236f, y, 18f, Dc.WHITE, right, maxW = 118f) }
     }
     private fun nice(s: String) = if (s.startsWith("AGR")) "AGR-Ventil" else s.take(1) + s.drop(1).lowercase(java.util.Locale.GERMANY)
     private fun sec(v: Float) = if (v == 0f) "–" else "ca. ${dp.num(v, 0)} s"
