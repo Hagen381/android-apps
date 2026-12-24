@@ -31,6 +31,10 @@ class MainActivity : Activity() {
     private val heartbeat = object : Runnable {
         override fun run() { LightLink.send(this@MainActivity, "ping"); PhoneInfo.autoConnect(this@MainActivity); PhoneInfo.askBridge(this@MainActivity); AudioSwitch.refresh(this@MainActivity); h.postDelayed(this, 30_000) }
     }
+    // Ladestand und Ladekabel öfter abfragen, damit der Blitz bald nach dem Einstecken erscheint
+    private val akkuTick = object : Runnable {
+        override fun run() { PhoneInfo.askIfOld(this@MainActivity); h.postDelayed(this, 10_000) }
+    }
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var card: MusicCard
@@ -70,7 +74,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        h.post(heartbeat)
+        h.post(heartbeat); h.postDelayed(akkuTick, 10_000)
         TapGlow.register(application)
         window.decorView.background = GrillBg(this, 0.735f, true)
         ReverseService.start(this)
@@ -296,7 +300,7 @@ class MainActivity : Activity() {
         val name = PhoneInfo.shownName() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
         phoneName.text = name ?: "Kein Handy"
         phoneName.setTextColor(if (name != null) Sport.PALE else Sport.OFF)
-        phoneIcon.setColorFilter(if (name != null) Sport.PALE else Sport.OFF)
+        phoneIcon.showPhone(PhoneInfo.charging(), if (name != null) Sport.PALE else Sport.OFF)
         stBt.setColorFilter(if (name != null) Sport.RED else ST_OFF)
         stWifi.setColorFilter(if (wifiOn) Sport.RED else ST_OFF)
         stGps.setColorFilter(if (gpsOn && android.os.SystemClock.elapsedRealtime() - lastFix < 20_000) Sport.RED else ST_OFF)
@@ -324,6 +328,7 @@ object PhoneInfo {
     // Genauer Wert von der Brücke in „Vigo Navi“ (Bluetooth liefert nur 5 Stufen)
     @Volatile private var bridgeBattery = -1
     @Volatile private var bridgeTime = 0L
+    @Volatile private var bridgeCharging = false
     /** Bluetooth-Name des Handys, von dem der Brücken-Akku stammt (nur diesem Gerät zuordnen). */
     @Volatile private var bridgeName = ""
     private val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -354,8 +359,8 @@ object PhoneInfo {
                     val buf = ByteArray(256); val pk = java.net.DatagramPacket(buf, buf.size)
                     s.receive(pk)
                     val parts = String(pk.data, 0, pk.length).removePrefix("AKKU ").split("\t")
-                    val v = parts[0].trim().split(" ")[0].toIntOrNull() ?: -1
-                    if (v in 0..100) { bridgeBattery = v; bridgeName = parts.getOrNull(1)?.trim() ?: ""; bridgeTime = android.os.SystemClock.elapsedRealtime() }
+                    val a = parseAkku(parts[0]); val v = a.first
+                    if (v in 0..100) { bridgeBattery = v; bridgeCharging = a.second; bridgeName = parts.getOrNull(1)?.trim() ?: ""; bridgeTime = android.os.SystemClock.elapsedRealtime() }
                     parts.getOrNull(2)?.trim()?.split(" ")?.let { hp -> heat(app, hp[0].toIntOrNull() ?: 0, hp.getOrNull(1)?.toIntOrNull() ?: 0) }
                 }
             } catch (_: Exception) { }
@@ -367,13 +372,15 @@ object PhoneInfo {
     // ---------- Anzeige „verbundenes Handy“ auf allen Seiten ----------
     @Volatile private var lastAsk = 0L
     /** Brücke nur fragen, wenn die Startseite es nicht gerade getan hat. */
-    fun askIfOld(ctx: Context) { if (lastAsk == 0L || android.os.SystemClock.elapsedRealtime() - lastAsk > 35_000) askBridge(ctx) }
+    fun askIfOld(ctx: Context) { if (lastAsk == 0L || android.os.SystemClock.elapsedRealtime() - lastAsk > 9_000) askBridge(ctx) }
     private fun fresh() = bridgeTime > 0 && android.os.SystemClock.elapsedRealtime() - bridgeTime < 3 * 60_000
     /** Name über Bluetooth, sonst das Handy, dessen Vigo-Connector über WLAN antwortet. */
     fun shownName(): String? = name() ?: bridgeName.takeIf { fresh() && it.isNotEmpty() }
     fun shownBattery(): Int = if (device() != null) battery() else if (fresh() && bridgeName.isNotEmpty()) bridgeBattery else -1
     /** Akkutemperatur in °C, 0 = unbekannt; nur vom Handy, das auch angezeigt wird. */
     fun temp(): Int = if (fresh() && bridgeName.isNotEmpty() && bridgeName == shownName()) heatTemp else 0
+    /** Hängt das angezeigte Handy am Strom? Weiß nur der Vigo-Connector, Bluetooth meldet es nicht. */
+    fun charging(): Boolean = bridgeCharging && fresh() && bridgeName.isNotEmpty() && bridgeName == shownName()
     private var started = false
 
     /** Hitzeschutz des Handys (vom Vigo-Connector): 0 normal, 1 warm, 2 zu heiß (Mirror aus). */

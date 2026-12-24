@@ -12,6 +12,21 @@ import android.widget.TextView
 /** Farbe der Handytemperatur: gleiche Stufen wie die Hitzewarnung des Vigo-Connectors (ab 42 °C gelb, ab 45 °C rot). */
 fun heatColor(level: Int, normal: Int) = when { level >= 2 -> 0xFFFF5A4A.toInt(); level == 1 -> Sport.YELLOW; else -> normal }
 
+/** Leuchtend blau: Handy wird geladen (in beiden Farbschemas gleich). */
+const val CHARGE_BLUE = 0xFF1EA7FF.toInt()
+
+/** Akku-Antwort der Brücke „51“ oder „51 L“ (lädt) → Prozent (-1 = unbekannt) und Laden ja/nein */
+fun parseAkku(s: String): Pair<Int, Boolean> {
+    val p = s.trim().split(" ")
+    return (p[0].toIntOrNull()?.takeIf { it in 0..100 } ?: -1) to (p.getOrNull(1) == "L")
+}
+
+/** Handysymbol: beim Laden mit Blitz und leuchtend blau, sonst in [normal]. */
+fun android.widget.ImageView.showPhone(charging: Boolean, normal: Int) {
+    setImageResource(if (charging) R.drawable.ic_smartphone_charge else R.drawable.ic_smartphone)
+    setColorFilter(if (charging) CHARGE_BLUE else normal)
+}
+
 /**
  * Verbundenes Handy oben rechts auf jeder Seite: Name, darunter Ladestand und Temperatur des Akkus.
  * [tall] = schmale Form ohne Namen für die Knopfleiste im Mirror. Aktualisiert sich selbst, solange die Seite sichtbar ist.
@@ -51,7 +66,7 @@ class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val 
         val b = PhoneInfo.shownBattery(); val t = PhoneInfo.temp()
         name.text = n?.substringBefore(" von ") ?: "Kein Handy"
         val c = if (n != null) color else Sport.OFF
-        name.setTextColor(c); ic.setColorFilter(c)
+        name.setTextColor(c); ic.showPhone(PhoneInfo.charging(), c)
         sym.level = b; sym.visibility = if (b >= 0) View.VISIBLE else View.GONE
         bat.visibility = if (b >= 0) View.VISIBLE else View.GONE
         bat.text = "$b %"; if (b >= 0) bat.setTextColor(batColor(b))
