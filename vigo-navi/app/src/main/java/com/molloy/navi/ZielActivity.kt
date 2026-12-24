@@ -39,7 +39,7 @@ class ZielActivity : Activity() {
         fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { f() } }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
         text("Ziele fürs Auto", 26f, Color.WHITE)
         saved = text("", 16f, 0xFFFFD7D0.toInt())
-        text("In Google Maps einen Ort öffnen, auf „Teilen“ tippen und „Ziel fürs Auto“ wählen. Oder hier Adresse bzw. Maps-Link eintragen.", 14f, 0xFFBBBBBB.toInt())
+        text("Nur nötig, wenn ein anderes Ziel als das in Maps gespeicherte gelten soll: In Google Maps einen Ort öffnen, auf „Teilen“ tippen und „Ziel fürs Auto“ wählen. Oder hier Adresse bzw. Maps-Link eintragen.", 14f, 0xFFBBBBBB.toInt())
         edit = EditText(this).apply { hint = "Name, Adresse oder Maps-Link"; setTextColor(Color.WHITE); setHintTextColor(0xFF888888.toInt()); maxLines = 4 }
         edit.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { if (!own) { coord = null; state.text = "" } }
@@ -61,7 +61,7 @@ class ZielActivity : Activity() {
     }
 
     private fun showSaved() {
-        saved.text = Ziele.NAMEN.mapIndexed { i, n -> "$n: " + Ziele.text(this, i + 1).ifEmpty { "noch nicht festgelegt" } }.joinToString("\n")
+        saved.text = Ziele.NAMEN.mapIndexed { i, n -> "$n: " + Ziele.text(this, i + 1).ifEmpty { "automatisch aus Google Maps" } }.joinToString("\n")
     }
 
     private fun put(t: String, c: String?) { own = true; edit.setText(t); own = false; coord = c; state.text = if (c != null) "✓ Genaue Position erkannt" else "" }

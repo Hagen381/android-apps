@@ -388,19 +388,21 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     // Schnellziele: nur im Speicher; die App liefert sie bei jedem Verbinden neu. Inhalt nie ins Protokoll schreiben (das ist im WLAN abrufbar).
     private val ziele = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val STANDARD = listOf("q=Fitnessstudio", "place=home")
     override fun ziel(nr: Int, ziel: String?) { if (nr in 1..2) ziele[nr] = (ziel ?: "").filter { !it.isISOControl() }.take(300) }
 
     /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
-     *  Antwort: "ZIEL OK", "ZIEL LEER" (nicht festgelegt), "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
+     *  Antwort: "ZIEL OK", "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
     private fun startZiel(nr: Int): String {
-        val z = ziele[nr].orEmpty()
-        if (z.isEmpty()) { log("Schnellziel $nr: nicht festgelegt"); return "ZIEL LEER" }
+        // Ohne eigenen Eintrag gelten die in Google Maps gespeicherten Orte („Fitnessstudio“ und „Zuhause“)
+        val eigen = ziele[nr].orEmpty()
+        val uri = "google.navigation:" + if (eigen.isEmpty()) STANDARD[nr - 1] else "q=" + android.net.Uri.encode(eigen, ",")
         val vd = vdId
         if (vd < 0) return "ZIEL KEINBILD"
         val maps = "com.google.android.apps.maps"
         return try {
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
-            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-a", "android.intent.action.VIEW", "-d", "google.navigation:q=" + android.net.Uri.encode(z, ","), "-p", maps).redirectErrorStream(true).start()
+            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
             val bad = pr.inputStream.bufferedReader().readText().contains("Error"); pr.waitFor()
             if (bad) { log("Schnellziel $nr: Maps startet nicht"); return "ZIEL FEHLER" }
             thread(name = "zielholen") {
