@@ -74,7 +74,7 @@ class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val 
         } else {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
             val col = LinearLayout(ctx).apply { orientation = VERTICAL }
-            col.addView(name)
+            col.addView(name, LayoutParams(-2, -2))   // sonst nur so breit wie die Prozentzeile
             col.addView(LinearLayout(ctx).apply {
                 orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(bat, LayoutParams(-2, -2).apply { rightMargin = ctx.dp(12) })
