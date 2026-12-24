@@ -26,7 +26,7 @@ object AudioSwitch {
 
     private var misses = 0
 
-    private fun ask(ctx: Context, m: String, quiet: Boolean = false) {
+    private fun ask(ctx: Context, m: String, quiet: Boolean = false, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         pool.execute {
             var reply: String? = null
@@ -50,7 +50,7 @@ object AudioSwitch {
                     mode = p.getOrNull(0) ?: "?"; headphones = p.getOrNull(1) == "1"; lastError = ""
                 }
             }
-            main.post { listeners.toList().forEach { it() } }
+            main.post { listeners.toList().forEach { it() }; done?.invoke() }
         }
     }
 
@@ -84,7 +84,14 @@ object AudioSwitch {
             main.post { done(res) }
         }
     }
-    fun toggle(ctx: Context) = ask(ctx, if (mode == "kopf") "auto" else "kopf")
+    fun toggle(ctx: Context) {
+        val toAuto = mode == "kopf"
+        val wasPlaying = MediaHub.playing
+        ask(ctx, if (toAuto) "auto" else "kopf") {
+            // Nach dem Rückwechsel gibt das Radio der Bluetooth-Musik erst wieder Ton, wenn seine Musik-App kurz offen war
+            if (toAuto && wasPlaying && mode == "auto" && lastError.isEmpty()) MediaHub.resumeOnRadio(ctx, 2000)
+        }
+    }
 
     /** Anzeige für den Schalter: Symbol, Text, aktiv */
     fun look(): Triple<Int, String, Boolean> = when {

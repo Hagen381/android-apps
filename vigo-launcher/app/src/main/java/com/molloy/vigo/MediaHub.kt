@@ -127,13 +127,33 @@ object MediaHub {
     }
 
     fun playPause(ctx: Context) {
-        if (fromPhone) { PhoneMedia.send(ctx, "toggle"); return }
+        if (fromPhone) {
+            val start = !playing
+            PhoneMedia.send(ctx, "toggle")
+            // Ton liegt auf dem Radio, aber das Radio pausiert sofort wieder → Lautsprecher zurückholen
+            if (start && AudioSwitch.mode == "auto") main.postDelayed({ if (!playing) resumeOnRadio(ctx, 0) }, 2800)
+            return
+        }
         val c = controller
         val wasPlaying = playing
         if (c != null) {
             if (wasPlaying) c.transportControls.pause() else c.transportControls.play()
         } else key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         if (!wasPlaying) main.postDelayed({ if (!playing) claimBtAudio(ctx) }, 1500)
+    }
+
+    /** Bluetooth-Ton am Radio wieder freischalten und die Handy-Musik weiterlaufen lassen. */
+    fun resumeOnRadio(ctx: Context, delay: Long) {
+        main.postDelayed({
+            // Nur wenn unsere Seite noch vorn ist – nicht über Karte oder Rückfahrkamera springen
+            if (AudioSwitch.mode != "auto" || (ctx as? android.app.Activity)?.hasWindowFocus() == false) return@postDelayed
+            android.util.Log.i("VigoAudio", "Bluetooth-Ton am Radio freischalten")
+            claimBtAudio(ctx)
+            main.postDelayed({
+                android.util.Log.i("VigoAudio", "danach: spielt=$playing")
+                if (!playing && AudioSwitch.mode == "auto") PhoneMedia.send(ctx, "play")
+            }, 4000)
+        }, delay)
     }
 
     /**
