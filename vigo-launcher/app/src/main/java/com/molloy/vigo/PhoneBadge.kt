@@ -2,7 +2,9 @@ package com.molloy.vigo
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
@@ -15,61 +17,83 @@ fun heatColor(level: Int, normal: Int) = when { level >= 2 -> 0xFFFF5A4A.toInt()
 /** Leuchtend blau: Handy wird geladen (in beiden Farbschemas gleich). */
 const val CHARGE_BLUE = 0xFF1EA7FF.toInt()
 
+/** Farbe von Ring und Prozentzahl: lädt = leuchtend blau, sonst nach Ladestand; [none] = Ladestand unbekannt. */
+fun ringColor(level: Int, charging: Boolean, none: Int) = when { charging -> CHARGE_BLUE; level >= 0 -> batColor(level); else -> none }
+
 /** Akku-Antwort der Brücke „51“ oder „51 L“ (lädt) → Prozent (-1 = unbekannt) und Laden ja/nein */
 fun parseAkku(s: String): Pair<Int, Boolean> {
     val p = s.trim().split(" ")
     return (p[0].toIntOrNull()?.takeIf { it in 0..100 } ?: -1) to (p.getOrNull(1) == "L")
 }
 
-/** Handysymbol: beim Laden mit Blitz und leuchtend blau, sonst in [normal]. */
-fun android.widget.ImageView.showPhone(charging: Boolean, normal: Int) {
-    setImageResource(if (charging) R.drawable.ic_smartphone_charge else R.drawable.ic_smartphone)
-    setColorFilter(if (charging) CHARGE_BLUE else normal)
+/** Ladestand als Ring um ein Handysymbol; beim Laden leuchtend blau mit Blitz. */
+class PhoneRing(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    private val bolt = Path().apply { moveTo(5.8f, 0f); lineTo(0f, 8.2f); lineTo(3.5f, 8.2f); lineTo(2.4f, 14.6f); lineTo(8.4f, 6f); lineTo(4.9f, 6f); close() }
+    private var level = -1; private var charging = false; private var color = 0
+    fun set(l: Int, ch: Boolean, c: Int) { if (l != level || ch != charging || c != color) { level = l; charging = ch; color = c; invalidate() } }
+
+    /** Gezeichnet auf einem Raster von 48 × 48. */
+    override fun onDraw(c: Canvas) {
+        val k = minOf(width, height) / 48f
+        c.save(); c.scale(k, k)
+        p.style = Paint.Style.FILL; p.color = 0x99000000.toInt(); c.drawCircle(24f, 24f, 20f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = 0x33FFFFFF; c.drawCircle(24f, 24f, 20f, p)
+        p.color = color
+        if (level > 0) { p.strokeCap = Paint.Cap.ROUND; r.set(4f, 4f, 44f, 44f); c.drawArc(r, -90f, 3.6f * level, false, p); p.strokeCap = Paint.Cap.BUTT }
+        p.strokeWidth = 2f; r.set(17.5f, 13f, 30.5f, 35f); c.drawRoundRect(r, 2.6f, 2.6f, p)
+        p.style = Paint.Style.FILL
+        if (charging) { p.color = Color.WHITE; c.translate(19.6f, 16.3f); c.scale(1.05f, 1.05f); c.drawPath(bolt, p) }
+        else c.drawRect(21.5f, 30.6f, 26.5f, 32.2f, p)
+        c.restore()
+    }
 }
 
 /**
- * Verbundenes Handy oben rechts auf jeder Seite: Name, darunter Ladestand und Temperatur des Akkus.
- * [tall] = schmale Form ohne Namen für die Knopfleiste im Mirror. Aktualisiert sich selbst, solange die Seite sichtbar ist.
+ * Verbundenes Handy oben rechts auf jeder Seite: Ladestand als Ring, daneben der volle Name, darunter Prozent und Temperatur.
+ * [tall] = schmale Form ohne Namen für die Knopfleiste im Mirror, [big] = Startbildschirm.
+ * Aktualisiert sich selbst, solange die Seite sichtbar ist.
  */
-class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val tall: Boolean = false) : LinearLayout(ctx) {
-    private val ic = ctx.icon(R.drawable.ic_smartphone, color, if (tall) 22 else 26)
-    private val name: TextView = ctx.sportLabel("", 14f, color, ctx.exo(true))
-    private val bat: TextView = ctx.sportLabel("", 17f, color, ctx.exo(true))
-    private val temp: TextView = ctx.sportLabel("", 17f, color, ctx.exo(true))
-    private val sym = BatteryIcon(ctx)
+class PhoneBadge(ctx: Context, private val color: Int = Sport.PALE, private val tall: Boolean = false, big: Boolean = false) : LinearLayout(ctx) {
+    private val ring = PhoneRing(ctx)
+    private val name: TextView = ctx.sportLabel("", if (big) 17f else 14f, color, ctx.exo(true)).apply { includeFontPadding = false }
+    private val bat: TextView = ctx.sportLabel("", if (big) 20f else 17f, color, ctx.exo(true)).apply { includeFontPadding = false }
+    private val temp: TextView = ctx.sportLabel("", if (big) 20f else 17f, color, ctx.exo(true)).apply { includeFontPadding = false }
+    /** Ersatzname, wenn Musik vom Handy läuft, sein Name aber noch nicht bekannt ist. */
+    var fallback: String? = null
 
     init {
         contentDescription = "Verbundenes Handy"
+        val q = ctx.dp(if (big) 48 else 40)
+        addView(ring, LayoutParams(q, q))
         if (tall) {
             orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            addView(ic)
             addView(bat, LayoutParams(-2, -2).apply { topMargin = ctx.dp(6) })
             addView(temp, LayoutParams(-2, -2).apply { topMargin = ctx.dp(4) })
         } else {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            addView(ic)
             val col = LinearLayout(ctx).apply { orientation = VERTICAL }
             col.addView(name)
             col.addView(LinearLayout(ctx).apply {
                 orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(sym, LayoutParams(ctx.dp(24), ctx.dp(12)).apply { rightMargin = ctx.dp(5) })
-                addView(bat)
-                addView(temp, LayoutParams(-2, -2).apply { leftMargin = ctx.dp(12) })
-            }, LayoutParams(-2, -2).apply { topMargin = ctx.dp(3) })
-            addView(col, LayoutParams(-2, -2).apply { leftMargin = ctx.dp(6) })
+                addView(bat, LayoutParams(-2, -2).apply { rightMargin = ctx.dp(12) })
+                addView(temp)
+            }, LayoutParams(-2, -2).apply { topMargin = ctx.dp(1) })
+            addView(col, LayoutParams(-2, -2).apply { leftMargin = ctx.dp(if (big) 10 else 8) })
         }
         refresh()
     }
 
     fun refresh() {
-        val n = PhoneInfo.shownName()
-        val b = PhoneInfo.shownBattery(); val t = PhoneInfo.temp()
-        name.text = n?.substringBefore(" von ") ?: "Kein Handy"
+        val n = PhoneInfo.shownName() ?: fallback
+        val b = if (n != null) PhoneInfo.shownBattery() else -1; val t = PhoneInfo.temp(); val ch = PhoneInfo.charging()
         val c = if (n != null) color else Sport.OFF
-        name.setTextColor(c); ic.showPhone(PhoneInfo.charging(), c)
-        sym.level = b; sym.visibility = if (b >= 0) View.VISIBLE else View.GONE
+        name.text = n ?: "Kein Handy"; name.setTextColor(c)
+        val lc = ringColor(b, ch, c)
+        ring.set(b, ch, lc)
         bat.visibility = if (b >= 0) View.VISIBLE else View.GONE
-        bat.text = "$b %"; if (b >= 0) bat.setTextColor(batColor(b))
+        bat.text = "$b %"; bat.setTextColor(lc)
         temp.visibility = if (t > 0) View.VISIBLE else View.GONE
         temp.text = "$t °C"; temp.setTextColor(heatColor(PhoneInfo.heatLevel, color))
     }

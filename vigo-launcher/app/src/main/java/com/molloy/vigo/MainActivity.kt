@@ -57,10 +57,7 @@ class MainActivity : Activity() {
     }
     private lateinit var bright: android.widget.SeekBar
     private val onAudio: () -> Unit = { val (i, t, a) = AudioSwitch.look(); pAudio.set(i, t, a) }
-    private lateinit var phoneName: TextView
-    private lateinit var phoneIcon: ImageView
-    private lateinit var batText: TextView
-    private lateinit var tempText: TextView
+    private lateinit var badge: PhoneBadge
     private lateinit var outText: TextView
     private var ticks = 0
     private val tick = object : Runnable {
@@ -131,16 +128,8 @@ class MainActivity : Activity() {
         root.addView(top, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
 
         // Handy und Akku: eine Zeile tiefer rechts
-        val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
-        phoneIcon = icon(R.drawable.ic_smartphone, Sport.PALE, 22)
-        info.addView(phoneIcon)
-        phoneName = sportLabel("", 19f, Sport.PALE, exo(true)).apply { setPadding(dp(8), 0, 0, 0) }
-        info.addView(phoneName)
-        batText = sportLabel("", 19f, Sport.GREEN, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
-        info.addView(batText)
-        tempText = sportLabel("", 19f, Sport.PALE, exo(true)).apply { setPadding(dp(16), 0, 0, 0) }
-        info.addView(tempText)
-        root.addView(info, FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP or Gravity.END).apply { topMargin = dp(66) })
+        badge = PhoneBadge(this, big = true)
+        root.addView(badge, FrameLayout.LayoutParams(-2, dp(48), Gravity.TOP or Gravity.END).apply { topMargin = dp(60) })
 
         // Links oben: Uhr und Datum
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -298,21 +287,10 @@ class MainActivity : Activity() {
         if (isNight()) pNight.set(R.drawable.ic_moon, "Nacht", true) else pNight.set(R.drawable.ic_sun, "Tag", true)
 
         val name = PhoneInfo.shownName() ?: if (MediaHub.track.title.isNotBlank()) "Handy verbunden" else null
-        phoneName.text = name ?: "Kein Handy"
-        phoneName.setTextColor(if (name != null) Sport.PALE else Sport.OFF)
-        phoneIcon.showPhone(PhoneInfo.charging(), if (name != null) Sport.PALE else Sport.OFF)
+        badge.fallback = name; badge.refresh()
         stBt.setColorFilter(if (name != null) Sport.RED else ST_OFF)
         stWifi.setColorFilter(if (wifiOn) Sport.RED else ST_OFF)
         stGps.setColorFilter(if (gpsOn && android.os.SystemClock.elapsedRealtime() - lastFix < 20_000) Sport.RED else ST_OFF)
-        val bat = if (name != null) PhoneInfo.shownBattery() else -1
-        if (bat >= 0) {
-            batText.visibility = View.VISIBLE
-            batText.text = "▮ $bat %"
-            batText.setTextColor(batColor(bat))
-        } else batText.visibility = View.GONE
-        val t = PhoneInfo.temp()
-        tempText.visibility = if (t > 0) View.VISIBLE else View.GONE
-        tempText.text = "$t °C"; tempText.setTextColor(heatColor(PhoneInfo.heatLevel, Sport.PALE))
     }
 }
 
