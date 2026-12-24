@@ -36,7 +36,9 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
     /** Eigene Mirror-Kachel: Regenradar (TMD Surat Thani) als Vollbild-Ansicht im Vigo-Connector */
     private val RADAR = "vigo.radar"
-    companion object { const val EXTRA_MIRROR = "mirror" }
+    companion object { const val EXTRA_MIRROR = "mirror"; const val EXTRA_ZIEL = "ziel" }
+    /** Schnellziel, das nach dem Verbinden gestartet wird: 1 = Gym, 2 = Zu Hause, 0 = keins. */
+    @Volatile private var ziel = 0
     private var mirror = false
     private lateinit var picker: FrameLayout
     private lateinit var pickerGrid: LinearLayout
@@ -69,6 +71,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             }
         }.apply { isDaemon = true }.start()
         mirror = intent.getBooleanExtra(EXTRA_MIRROR, false)
+        ziel = if (savedInstanceState == null) intent.getIntExtra(EXTRA_ZIEL, 0) else 0
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         surface = SurfaceView(this)
         surface.holder.addCallback(this)
@@ -185,7 +188,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         phoneAddr = phone
         checkHeat(phone)
         if (PhoneInfo.heatLevel >= 2) throw IllegalStateException("Handy zu heiß (${PhoneInfo.heatTemp} °C) – Mirror ist aus, bis es abgekühlt ist")
-        say("Handy gefunden (${phone.hostAddress}), " + (if (mirror) "lade Apps …" else "starte Maps …"))
+        say("Handy gefunden (${phone.hostAddress}), " + (if (ziel > 0) "starte Navigation …" else if (mirror) "lade Apps …" else "starte Maps …"))
         if (mirror) thread { loadApps(phone) }
         val vs = Socket().apply { tcpNoDelay = true; receiveBufferSize = 64 * 1024; connect(InetSocketAddress(phone, 27183), 4000) }
         video = vs
@@ -197,6 +200,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         val codecId = inp.readInt()
         if (codecId == 0 || codecId == 1) throw IllegalStateException("Handy verweigert das Bild (Code $codecId)")
         if (!mirror) main.postDelayed({ sendStartApp(PKG_MAPS) }, 600)
+        if (ziel > 0) thread(name = "ziel") { startZiel(phone, vs) }
         // Neue Sitzung nach einer Unterbrechung: zuletzt gezeigte App wieder aufs Radio holen
         currentPkg?.let { p -> if (mirror) main.postDelayed({ showPicker(false); sendStartApp(p) }, 800) }
         // Selbstheilung: kommt 6 s lang kein Bild (z. B. Handy per Ein/Aus-Taste schlafen gelegt), neu verbinden
@@ -235,6 +239,36 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Schnellziel: Die Brücke startet Maps mit der Navigation. Das Radio kennt nur die Nummer, nicht die Adresse. */
+    private fun startZiel(phone: InetAddress, session: Socket) {
+        val nr = ziel
+        var r = ""; var silent = 0
+        for (i in 1..12) {
+            if (!alive || video !== session) return   // Verbindung weg: nächste Sitzung versucht es neu
+            r = try {
+                DatagramSocket().use { s ->
+                    s.soTimeout = 7000
+                    val q = "VIGONAVI-ZIEL$nr".toByteArray(); s.send(DatagramPacket(q, q.size, phone, 27185))
+                    val p = DatagramPacket(ByteArray(64), 64); s.receive(p); String(p.data, 0, p.length)
+                }
+            } catch (_: Exception) { "" }
+            if (r == "" && ++silent >= 2) break
+            if (r != "" && r != "ZIEL KEINBILD") break
+            Thread.sleep(700)
+        }
+        android.util.Log.i("VigoMirror", "Schnellziel $nr: ${r.ifEmpty { "keine Antwort" }}")
+        main.post {
+            ziel = 0
+            if (r == "ZIEL OK") { currentPkg = PKG_MAPS; showPicker(false); return@post }
+            android.widget.Toast.makeText(this, when (r) {
+                "ZIEL LEER" -> "Ziel noch nicht festgelegt – im Vigo-Connector am Handy unter „Ziele fürs Auto“"
+                "" -> "Handy antwortet nicht – Vigo-Connector aktuell?"
+                else -> "Navigation konnte nicht gestartet werden"
+            }, android.widget.Toast.LENGTH_LONG).show()
+            if (currentPkg == null) showPicker(true)
+        }
+    }
+
     /** Holt die Mirror-Apps von der Brücke (TCP 27186): je Zeile „Name<TAB>Paket“. */
     private fun loadApps(phone: InetAddress) {
         val list = try {
@@ -249,7 +283,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             }
         } catch (_: Exception) { emptyList() }
         apps = list
-        main.post { buildPicker(); if (currentPkg == null) showPicker(true) }
+        main.post { buildPicker(); if (currentPkg == null && ziel == 0) showPicker(true) }
     }
 
     private fun buildPicker() {

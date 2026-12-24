@@ -31,6 +31,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Schnellziele; aus Google Maps über „Teilen“ erreichbar, gespeichert wird erst nach Tipp in der App -->
+        <activity
+            android:name=".ZielActivity"
+            android:exported="true"
+            android:label="Ziel fürs Auto">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Regenradar fürs Autoradio (Mirror); exported, damit die Brücke (Shell) es auf dem Mirror-Display starten kann -->
         <activity
             android:name=".RadarActivity"

@@ -50,6 +50,7 @@ class MainActivity : Activity() {
             Bridge.ensure(this)
             state.text = Bridge.start()
         }
+        btn("Ziele fürs Auto (Gym, Zu Hause)") { startActivity(Intent(this, ZielActivity::class.java)) }
         btn("Brücke ganz beenden") {
             stopService(Intent(this, WatchService::class.java))
             Bridge.destroy()

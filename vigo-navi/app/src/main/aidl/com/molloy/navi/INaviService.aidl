@@ -6,4 +6,6 @@ interface INaviService {
     String start(String apkPath) = 1;
     void stop() = 2;
     String status() = 3;
+    // Schnellziel hinterlegen (nur die eigene App ruft das auf)
+    void ziel(int nr, String ziel) = 4;
 }

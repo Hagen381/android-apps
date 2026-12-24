@@ -172,8 +172,17 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
-                // Feste Aktionen ohne Parameter: Kopfhörer lauter / leiser
                 val cmd = String(p.data, 0, p.length).trim()
+                // Feste Aktionen ohne Parameter: Navigation zu Schnellziel 1 oder 2 auf der Mirror-Anzeige
+                if (cmd == "VIGONAVI-ZIEL1" || cmd == "VIGONAVI-ZIEL2") {
+                    val addr = p.address; val port = p.port
+                    thread(name = "ziel") {
+                        val b = startZiel(if (cmd.endsWith("1")) 1 else 2).toByteArray()
+                        try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                    }
+                    continue
+                }
+                // Feste Aktionen ohne Parameter: Kopfhörer lauter / leiser
                 if (cmd == "VIGONAVI-LAUTER" || cmd == "VIGONAVI-LEISER") {
                     val key = "${p.address.hostAddress}:${p.port}"
                     val now = android.os.SystemClock.elapsedRealtime()
@@ -375,6 +384,32 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val st = when { now == null -> "?"; isRadio(now) -> "auto"; else -> "kopf" }
             "AUDIO $st ${if (kopf != null) 1 else 0} ${kopf?.name ?: ""}".trim()
         } catch (e: Throwable) { "AUDIO FEHLER ${(e.cause ?: e).message}".take(300) }
+    }
+
+    // Schnellziele: nur im Speicher; die App liefert sie bei jedem Verbinden neu. Inhalt nie ins Protokoll schreiben (das ist im WLAN abrufbar).
+    private val ziele = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    override fun ziel(nr: Int, ziel: String?) { if (nr in 1..2) ziele[nr] = (ziel ?: "").filter { !it.isISOControl() }.take(300) }
+
+    /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
+     *  Antwort: "ZIEL OK", "ZIEL LEER" (nicht festgelegt), "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
+    private fun startZiel(nr: Int): String {
+        val z = ziele[nr].orEmpty()
+        if (z.isEmpty()) { log("Schnellziel $nr: nicht festgelegt"); return "ZIEL LEER" }
+        val vd = vdId
+        if (vd < 0) return "ZIEL KEINBILD"
+        val maps = "com.google.android.apps.maps"
+        return try {
+            // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
+            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-a", "android.intent.action.VIEW", "-d", "google.navigation:q=" + android.net.Uri.encode(z, ","), "-p", maps).redirectErrorStream(true).start()
+            val bad = pr.inputStream.bufferedReader().readText().contains("Error"); pr.waitFor()
+            if (bad) { log("Schnellziel $nr: Maps startet nicht"); return "ZIEL FEHLER" }
+            thread(name = "zielholen") {
+                // Lief Maps schon auf dem Handy-Display, landet es manchmal dort: auf die Radio-Anzeige holen
+                Thread.sleep(1500)
+                topTasks()[0]?.takeIf { it.second.startsWith(maps) }?.let { sh2("am display move-stack ${it.first} $vd 2>&1"); log("Maps auf die Radio-Anzeige geholt") }
+            }
+            log("Schnellziel $nr gestartet (Display $vd)"); "ZIEL OK"
+        } catch (e: Exception) { log("Schnellziel $nr: ${e.javaClass.simpleName}"); "ZIEL FEHLER" }
     }
 
     private val volSeen = HashMap<String, Long>()

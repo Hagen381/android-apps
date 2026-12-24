@@ -131,6 +131,18 @@ class MainActivity : Activity() {
         badge = PhoneBadge(this, big = true)
         root.addView(badge, FrameLayout.LayoutParams(-2, dp(48), Gravity.TOP or Gravity.END).apply { topMargin = dp(60) })
 
+        // Schnellziele: kleine Knöpfe rechts unter dem Handy; Maps läuft im Mirror
+        fun ziel(res: Int, text: String, nr: Int, top: Int) = root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = withRipple(ChamferBg(this@MainActivity, 12f, false))
+            contentDescription = "Navigation: $text"; isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true).putExtra(NaviActivity.EXTRA_ZIEL, nr)) }
+            addView(icon(res, Sport.RED, 26))
+            addView(sportLabel(text, 19f, Col.WHITE, exo(true)).apply { setPadding(dp(10), 0, 0, 0) })
+        }, FrameLayout.LayoutParams(dp(154), dp(56), Gravity.TOP or Gravity.END).apply { topMargin = dp(top) })
+        ziel(R.drawable.ic_gym, "Gym", 1, 130)
+        ziel(R.drawable.ic_home, "Zu Hause", 2, 196)
+
         // Links oben: Uhr und Datum
         val cbox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         clock = sportLabel("00:00", 120f, Col.WHITE, orbitron()).apply {

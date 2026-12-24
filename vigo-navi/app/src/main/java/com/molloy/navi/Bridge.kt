@@ -18,6 +18,7 @@ object Bridge {
     @Volatile private var bindingSince = 0L
     private var appDir = ""
     private var pkg = ""
+    private var app: Context? = null
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(pkg, NaviService::class.java.name))
@@ -29,6 +30,7 @@ object Bridge {
             svc = if (b != null && b.pingBinder()) INaviService.Stub.asInterface(b) else null
             bindingSince = 0
             startIfStopped()
+            app?.let { sendZiele(it) }
         }
         override fun onServiceDisconnected(n: ComponentName?) { svc = null; bindingSince = 0 }
     }
@@ -41,7 +43,7 @@ object Bridge {
 
     /** Brücke sicherstellen: verbinden bzw. neu verbinden und starten. */
     fun ensure(ctx: Context) {
-        pkg = ctx.packageName; appDir = ctx.applicationInfo.sourceDir
+        app = ctx.applicationContext; pkg = ctx.packageName; appDir = ctx.applicationInfo.sourceDir
         val s = svc
         if (s != null) {
             val alive = try { s.asBinder().pingBinder() } catch (_: Exception) { false }
@@ -58,6 +60,12 @@ object Bridge {
     private fun startIfStopped() {
         val s = svc ?: return
         try { if (s.status().startsWith("Brücke gestoppt")) s.start(appDir) } catch (_: Exception) { }
+    }
+
+    /** Schnellziele an die Brücke geben – beim Verbinden und nach jeder Änderung. */
+    fun sendZiele(ctx: Context) {
+        val s = svc ?: return
+        for (i in 1..Ziele.NAMEN.size) try { s.ziel(i, Ziele.ziel(ctx, i)) } catch (_: Exception) { }
     }
 
     fun status(): String? = try { svc?.status() } catch (_: Exception) { svc = null; null }
