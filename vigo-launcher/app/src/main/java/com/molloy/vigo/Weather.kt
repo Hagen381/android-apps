@@ -21,7 +21,7 @@ object Weather {
     private const val RETRY = 60_000L
     private const val VALID = 60 * 60_000L
     private val pool = Executors.newSingleThreadExecutor()
-    private val ui = Handler(Looper.getMainLooper())
+    private val ui by lazy { Handler(Looper.getMainLooper()) }  // erst bei Bedarf, Tests laufen ohne Android
     @Volatile private var temp: Int? = null
     @Volatile private var got = 0L
     @Volatile private var next = 0L
