@@ -174,10 +174,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 val cmd = String(p.data, 0, p.length).trim()
                 // Feste Aktionen ohne Parameter: Navigation zu Schnellziel 1 oder 2 auf der Mirror-Anzeige
-                if (cmd == "VIGONAVI-ZIEL1" || cmd == "VIGONAVI-ZIEL2") {
+                if (cmd.startsWith("VIGONAVI-ZIEL") && cmd.length == 14 && cmd.last() in '1'..'6') {
                     val addr = p.address; val port = p.port
                     thread(name = "ziel") {
-                        val b = startZiel(if (cmd.endsWith("1")) 1 else 2).toByteArray()
+                        val b = startZiel(cmd.last() - '0').toByteArray()
                         try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
                     }
                     continue
@@ -388,7 +388,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     // Schnellziele: nur im Speicher; die App liefert sie bei jedem Verbinden neu. Inhalt nie ins Protokoll schreiben (das ist im WLAN abrufbar).
     private val ziele = java.util.concurrent.ConcurrentHashMap<Int, String>()
-    private val STANDARD = listOf("q=Fitnessstudio", "place=home")
+    private val STANDARD = listOf("google.navigation:q=Fitnessstudio", "google.navigation:place=home",
+        // Vergleich der Schreibweisen (nur Test)
+        "google.navigation:q=Zuhause", "https://www.google.com/maps/dir/?api=1&destination=Fitnessstudio&travelmode=driving&dir_action=navigate",
+        "https://www.google.com/maps/dir/?api=1&destination=Zuhause&travelmode=driving&dir_action=navigate", "google.navigation:q=Home")
     override fun ziel(nr: Int, ziel: String?) { if (nr in 1..2) ziele[nr] = (ziel ?: "").filter { !it.isISOControl() }.take(300) }
 
     /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
@@ -396,7 +399,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun startZiel(nr: Int): String {
         // Ohne eigenen Eintrag gelten die in Google Maps gespeicherten Orte („Fitnessstudio“ und „Zuhause“)
         val eigen = ziele[nr].orEmpty()
-        val uri = "google.navigation:" + if (eigen.isEmpty()) STANDARD[nr - 1] else "q=" + android.net.Uri.encode(eigen, ",")
+        val uri = if (eigen.isEmpty()) STANDARD[nr - 1] else "google.navigation:q=" + android.net.Uri.encode(eigen, ",")
         val vd = vdId
         if (vd < 0) return "ZIEL KEINBILD"
         val maps = "com.google.android.apps.maps"
@@ -406,7 +409,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 sh2("cmd location set-location-enabled true"); locByUs = true; log("Schnellziel $nr: Ortung eingeschaltet"); Thread.sleep(1500)
             }
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
-            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
+            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
             val aus = pr.inputStream.bufferedReader().readText(); pr.waitFor()
             aus.lines().filter { it.startsWith("Warning") && "google.navigation" !in it }.forEach { log("Schnellziel $nr: " + it.take(160)) }
             val bad = aus.contains("Error")
