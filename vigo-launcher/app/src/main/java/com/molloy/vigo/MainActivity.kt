@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var phoneIcon: ImageView
     private lateinit var batText: TextView
     private lateinit var tempText: TextView
+    private lateinit var outText: TextView
     private var ticks = 0
     private val tick = object : Runnable {
         override fun run() {
@@ -151,7 +152,11 @@ class MainActivity : Activity() {
             setOnLongClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)); true }
         }
         cbox.addView(clock, LinearLayout.LayoutParams(-2, -2))  // eigene Breite, nicht die der Datumszeile
-        cbox.addView(date, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); leftMargin = dp(6) })
+        // Außentemperatur neben dem Datum (Wetterdienst), leer solange kein aktueller Wert da ist
+        outText = sportLabel("", 21f, Sport.PALE, exo(true)).apply { setPadding(dp(18), 0, 0, 0) }
+        val dateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        dateRow.addView(date); dateRow.addView(outText)
+        cbox.addView(dateRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); leftMargin = dp(6) })
         root.addView(cbox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
             topMargin = dp(88); leftMargin = dp(6)
         })
@@ -234,6 +239,8 @@ class MainActivity : Activity() {
         val now = Date()
         clock.text = SimpleDateFormat("HH:mm", Locale.GERMANY).format(now)
         date.text = SimpleDateFormat("EEEE, d. MMMM", Locale.GERMANY).format(now).uppercase(Locale.GERMANY)
+        Weather.askIfOld(this) { refreshClock() }
+        outText.text = Weather.now()?.let { "$it °C" } ?: ""
     }
 
     private fun openSetting(action: String) {
