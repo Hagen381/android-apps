@@ -401,9 +401,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         if (vd < 0) return "ZIEL KEINBILD"
         val maps = "com.google.android.apps.maps"
         return try {
+            // Ohne Ortung startet Maps keine Navigation. Sie geht mit „Radio aus“ wieder aus.
+            if (sh2("cmd location is-location-enabled").trim() != "true") {
+                sh2("cmd location set-location-enabled true"); locByUs = true; log("Schnellziel $nr: Ortung eingeschaltet"); Thread.sleep(1500)
+            }
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
             val pr = ProcessBuilder("am", "start", "--display", "$vd", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
-            val bad = pr.inputStream.bufferedReader().readText().contains("Error"); pr.waitFor()
+            val aus = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            aus.lines().filter { it.startsWith("Warning") && "google.navigation" !in it }.forEach { log("Schnellziel $nr: " + it.take(160)) }
+            val bad = aus.contains("Error")
             if (bad) { log("Schnellziel $nr: Maps startet nicht"); return "ZIEL FEHLER" }
             thread(name = "zielholen") {
                 // Lief Maps schon auf dem Handy-Display, landet es manchmal dort: auf die Radio-Anzeige holen
