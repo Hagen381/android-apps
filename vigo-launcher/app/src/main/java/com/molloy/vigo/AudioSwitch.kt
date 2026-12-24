@@ -19,11 +19,14 @@ object AudioSwitch {
     @Volatile var lastError = ""
     val listeners = mutableSetOf<() -> Unit>()
     private val pool = Executors.newSingleThreadExecutor()
+    private val volPool = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     private fun radioName(): String = try { BluetoothAdapter.getDefaultAdapter()?.name ?: "" } catch (_: Exception) { "" }
 
-    private fun ask(ctx: Context, m: String) {
+    private var misses = 0
+
+    private fun ask(ctx: Context, m: String, quiet: Boolean = false) {
         val app = ctx.applicationContext
         pool.execute {
             var reply: String? = null
@@ -37,6 +40,8 @@ object AudioSwitch {
                 }
             } catch (_: Exception) { }
             val r = reply
+            // Im Hintergrund zählt eine einzelne verlorene Antwort noch nicht als „nicht erreichbar“
+            if (r != null) misses = 0 else if (quiet && ++misses < 3) return@execute
             when {
                 r == null -> { mode = "?"; lastError = "Handy nicht erreichbar" }
                 r.startsWith("AUDIO FEHLER") -> lastError = r.removePrefix("AUDIO FEHLER").trim()
@@ -50,6 +55,35 @@ object AudioSwitch {
     }
 
     fun refresh(ctx: Context) = ask(ctx, "?")
+    fun quietRefresh(ctx: Context) = ask(ctx, "?", true)
+
+    /** Kopfhörer am Handy lauter (+) oder leiser (−). Rückgabe im Hauptthread: "Stand/Höchstwert" oder null (nicht geklappt). */
+    fun volume(ctx: Context, steps: Int, done: (String?) -> Unit) {
+        val app = ctx.applicationContext
+        volPool.execute {
+            var res: String? = null
+            val q = (if (steps > 0) "VIGONAVI-LAUTER" else "VIGONAVI-LEISER").toByteArray()
+            for (i in 1..kotlin.math.abs(steps)) {
+                var reply: String? = null
+                try {
+                    // Neuer Absender-Port je Schritt: daran erkennt die Brücke doppelt empfangene Pakete
+                    DatagramSocket().use { s ->
+                        s.broadcast = true; s.soTimeout = 1500
+                        for (a in LightLink.targets(app)) try { s.send(DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
+                        val buf = ByteArray(256); val pk = DatagramPacket(buf, buf.size)
+                        s.receive(pk); reply = String(pk.data, 0, pk.length, Charsets.UTF_8)
+                    }
+                } catch (_: Exception) { }
+                val r = reply
+                if (r == null || !r.startsWith("LAUT ")) {
+                    if (r != null && r.startsWith("LAUTNEIN ")) { mode = r.removePrefix("LAUTNEIN ").trim(); main.post { listeners.toList().forEach { it() } } }
+                    break
+                }
+                res = r.removePrefix("LAUT ").trim().replace(' ', '/')
+            }
+            main.post { done(res) }
+        }
+    }
     fun toggle(ctx: Context) = ask(ctx, if (mode == "kopf") "auto" else "kopf")
 
     /** Anzeige für den Schalter: Symbol, Text, aktiv */

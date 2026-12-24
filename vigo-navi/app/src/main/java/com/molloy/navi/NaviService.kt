@@ -172,6 +172,18 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
+                // Feste Aktionen ohne Parameter: Kopfhörer lauter / leiser
+                val cmd = String(p.data, 0, p.length).trim()
+                if (cmd == "VIGONAVI-LAUTER" || cmd == "VIGONAVI-LEISER") {
+                    val key = "${p.address.hostAddress}:${p.port}"
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    // Das Radio schickt jedes Paket an mehrere Adressen – gleicher Absender-Port = derselbe Tastendruck
+                    if (volSeen.put(key, now)?.let { now - it < 3000 } == true) continue
+                    volSeen.values.removeAll { now - it > 3000 }
+                    val b = headVolume(cmd == "VIGONAVI-LAUTER").toByteArray()
+                    try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                    continue
+                }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
                     val b = r.toByteArray()
@@ -363,6 +375,21 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val st = when { now == null -> "?"; isRadio(now) -> "auto"; else -> "kopf" }
             "AUDIO $st ${if (kopf != null) 1 else 0} ${kopf?.name ?: ""}".trim()
         } catch (e: Throwable) { "AUDIO FEHLER ${(e.cause ?: e).message}".take(300) }
+    }
+
+    private val volSeen = HashMap<String, Long>()
+
+    /** Medienlautstärke einen Schritt ändern – nur wenn der Ton wirklich auf den Kopfhörern liegt.
+     *  Antwort: "LAUT <Stand> <Höchstwert>", "LAUTNEIN <auto|?>" oder "LAUTFEHLER …". */
+    private fun headVolume(up: Boolean): String {
+        val name = try { File(File(LOGF).parentFile, "radio_bt").readText().trim() } catch (_: Exception) { "" }
+        if (name.isEmpty()) return "LAUTNEIN ?"
+        val st = audio("? $name")
+        if (!st.startsWith("AUDIO kopf")) return "LAUTNEIN " + (if (st.startsWith("AUDIO auto")) "auto" else "?")
+        val out = sh2("cmd media_session volume --stream 3 --adj ${if (up) "raise" else "lower"} 2>&1; cmd media_session volume --stream 3 --get 2>&1")
+        val m = Regex("""volume is (\d+) in range \[(\d+)\.\.(\d+)]""").findAll(out).lastOrNull()
+        if (m == null) { log("Kopfhörer-Lautstärke: " + out.replace("\n", " | ").take(300)); return "LAUTFEHLER" }
+        return "LAUT ${m.groupValues[1]} ${m.groupValues[3]}"
     }
 
     /** Genauer Akkustand in Prozent (-1 = unbekannt), plus „L“ wenn das Handy lädt. */
