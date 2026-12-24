@@ -174,7 +174,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 val cmd = String(p.data, 0, p.length).trim()
                 // Feste Aktionen ohne Parameter: Navigation zu Schnellziel 1 oder 2 auf der Mirror-Anzeige
-                if (cmd.startsWith("VIGONAVI-ZIEL") && cmd.length == 14 && cmd.last() in '1'..'6') {
+                if (cmd == "VIGONAVI-ZIEL1" || cmd == "VIGONAVI-ZIEL2") {
                     val addr = p.address; val port = p.port
                     thread(name = "ziel") {
                         val b = startZiel(cmd.last() - '0').toByteArray()
@@ -388,18 +388,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     // Schnellziele: nur im Speicher; die App liefert sie bei jedem Verbinden neu. Inhalt nie ins Protokoll schreiben (das ist im WLAN abrufbar).
     private val ziele = java.util.concurrent.ConcurrentHashMap<Int, String>()
-    private val STANDARD = listOf("google.navigation:q=Fitnessstudio", "google.navigation:place=home",
-        // Vergleich der Schreibweisen (nur Test)
-        "google.navigation:q=Zuhause", "https://www.google.com/maps/dir/?api=1&destination=Fitnessstudio&travelmode=driving&dir_action=navigate",
-        "https://www.google.com/maps/dir/?api=1&destination=Zuhause&travelmode=driving&dir_action=navigate", "google.navigation:q=Home")
     override fun ziel(nr: Int, ziel: String?) { if (nr in 1..2) ziele[nr] = (ziel ?: "").filter { !it.isISOControl() }.take(300) }
 
     /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
-     *  Antwort: "ZIEL OK", "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
+     *  Antwort: "ZIEL OK", "ZIEL LEER" (nicht festgelegt), "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
     private fun startZiel(nr: Int): String {
-        // Ohne eigenen Eintrag gelten die in Google Maps gespeicherten Orte („Fitnessstudio“ und „Zuhause“)
-        val eigen = ziele[nr].orEmpty()
-        val uri = if (eigen.isEmpty()) STANDARD[nr - 1] else "google.navigation:q=" + android.net.Uri.encode(eigen, ",")
+        val z = ziele[nr].orEmpty()
+        if (z.isEmpty()) { log("Schnellziel $nr: nicht festgelegt"); return "ZIEL LEER" }
+        // Routen-Link statt google.navigation: Letzteres ignoriert Maps auf der Radio-Anzeige (getestet am 24.12.2026).
+        // Labels wie „Zuhause“ löst Maps im Link nicht auf, es sucht sonst irgendeinen Ort dieses Namens – deshalb genaue Position.
+        val uri = "https://www.google.com/maps/dir/?api=1&destination=" + android.net.Uri.encode(z) + "&travelmode=driving&dir_action=navigate"
         val vd = vdId
         if (vd < 0) return "ZIEL KEINBILD"
         val maps = "com.google.android.apps.maps"
@@ -411,7 +409,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
             val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
             val aus = pr.inputStream.bufferedReader().readText(); pr.waitFor()
-            aus.lines().filter { it.startsWith("Warning") && "google.navigation" !in it }.forEach { log("Schnellziel $nr: " + it.take(160)) }
+            aus.lines().filter { it.startsWith("Warning") && "http" !in it }.forEach { log("Schnellziel $nr: " + it.take(160)) }
             val bad = aus.contains("Error")
             if (bad) { log("Schnellziel $nr: Maps startet nicht"); return "ZIEL FEHLER" }
             thread(name = "zielholen") {
