@@ -961,13 +961,21 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("Kopfhörer nach Radio aus: Wiedergabe ${if (plays(p)) "läuft" else "steht"}")
     }
 
+    // Merker „Auto war eben noch verbunden“: Nach einem Neustart der Brücke (Update) zählt das nicht als neues Verbinden.
+    // Sonst ginge ein von Hand ausgeschalteter Hotspot wieder an.
+    private val btDaFile get() = File(File(LOGF).parentFile, "bt_da")
+    private fun autoWarEbenDa(): Boolean { val f = btDaFile; return !f.exists() || System.currentTimeMillis() - f.lastModified() < 180_000 }
+    private fun merkeAuto(da: Boolean) { try { val f = btDaFile; if (!f.exists()) f.writeText("x"); f.setLastModified(if (da) System.currentTimeMillis() else 1000L) } catch (_: Throwable) { } }
+
     /** Alle 5 s: Ist das Auto-Bluetooth neu verbunden, Hotspot und Ortung einschalten. */
     private fun btWatchLoop() {
+        var erster = true; var gemerkt = 0L
         while (running) {
             try {
                 val d = radioDevice()
                 val c = d != null && isConnected(d)
-                if (c && !radioBtWasConnected) {
+                if (c && erster && autoWarEbenDa()) log("Brücke neu gestartet, Auto war schon verbunden – Hotspot und Ortung bleiben, wie sie sind")
+                else if (c && !radioBtWasConnected) {
                     log("Auto-Bluetooth verbunden (${d!!.name}) – schalte Hotspot und Ortung ein")
                     startHotspot()
                     if (sh2("cmd location is-location-enabled").trim() != "true") { sh2("cmd location set-location-enabled true"); locByUs = true }
@@ -975,6 +983,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (c) btLostAt = 0L
                 else if (radioBtWasConnected) { btLostAt = android.os.SystemClock.elapsedRealtime(); log("Auto-Bluetooth getrennt – Hotspot und Ortung aus, sobald das Radio 1 Minute auch im WLAN still ist") }
                 if (!c && btLostAt != 0L && android.os.SystemClock.elapsedRealtime() - btLostAt > 60_000 && radioQuietMs() > 60_000) { btLostAt = 0L; btHold = false; radioOff() }
+                val jetzt = android.os.SystemClock.elapsedRealtime()
+                if (c && (gemerkt == 0L || jetzt - gemerkt > 60_000)) { merkeAuto(true); gemerkt = jetzt }
+                else if (!c && (radioBtWasConnected || erster)) { merkeAuto(false); gemerkt = 0L }
+                erster = false
                 radioBtWasConnected = c
             } catch (e: Throwable) { log("BT-Wache: ${(e.cause ?: e).message}") }
             Thread.sleep(5000)
