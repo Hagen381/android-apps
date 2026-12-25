@@ -871,6 +871,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     } catch (_: Throwable) { null }
 
     private fun headWatchLoop() {
+        btAdapter() // meldet auch die Mediendienste an, muss zuerst laufen
         try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen)") }
         catch (e: Throwable) { log("Kopfhörer-Wache: kein Medienzugriff – ${(e.cause ?: e).message}") }
         var player: android.media.session.MediaController? = null
