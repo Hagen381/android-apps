@@ -370,6 +370,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice
             } catch (_: Throwable) { null }
             if (mode == "auto" || mode == "kopf") {
+                audioWishAt = android.os.SystemClock.elapsedRealtime()
                 val target = if (mode == "auto") radio else kopf
                 if (target == null) return if (mode == "kopf") "AUDIO FEHLER keine Kopfhörer verbunden" else "AUDIO FEHLER Radio nicht per Bluetooth verbunden"
                 try {
@@ -875,25 +876,64 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         var player: android.media.session.MediaController? = null
         var head: android.bluetooth.BluetoothDevice? = null
         var playedAt = 0L
+        var wasCon: Boolean? = null
         while (running) {
             var pause = 5000L
             try {
                 val ad = btAdapter(); val radio = radioDevice()
-                if (ad != null && radio != null && isConnected(radio)) {
-                    pause = 1000L
+                if (ad != null && radio != null) {
+                    val con = isConnected(radio)
+                    // Nur wenn bis kurz vor dem Wechsel gespielt wurde – eine frühere Pause von Hand bleibt eine Pause
+                    val p0 = player; val h0 = head
+                    if (wasCon != null && con != wasCon && p0 != null && h0 != null && android.os.SystemClock.elapsedRealtime() - playedAt < 8000) {
+                        if (con) keepOnHead(ad, radio, p0, h0) else keepPlaying(ad, p0, h0)
+                    }
+                    wasCon = con
                     val a = activeA2dp(ad)
                     val p = if (a != null && a.address != radio.address) mediaSessions().firstOrNull { plays(it) } else null
                     if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime() }
                     // Ton bewusst aufs Auto gelegt: dann soll er mit dem Radio enden
-                    else if (a != null && a.address == radio.address) player = null
-                } else {
-                    val p = player; val h = head; player = null; head = null
-                    // Nur wenn bis kurz vor dem Ausschalten gespielt wurde – eine frühere Pause von Hand bleibt eine Pause
-                    if (ad != null && p != null && h != null && android.os.SystemClock.elapsedRealtime() - playedAt < 6000) keepPlaying(ad, p, h)
+                    else if (a != null && a.address == radio.address) { player = null; head = null }
+                    if (con || p != null) pause = 1000L
                 }
             } catch (e: Throwable) { log("Kopfhörer-Wache: ${(e.cause ?: e).message}"); pause = 10_000L }
             Thread.sleep(pause)
         }
+    }
+
+    /** Zeitpunkt der letzten Wahl „Auto“ oder „Kopfhörer“ am Radio – sie hat Vorrang vor der Wache. */
+    @Volatile private var audioWishAt = 0L
+
+    /** Radio geht an, während die Kopfhörer spielen: Das Handy legt den Ton dann aufs Auto. Bis 45 s lang zurückholen
+     *  (höchstens dreimal) und eine dadurch ausgelöste Pause aufheben. */
+    private fun keepOnHead(ad: android.bluetooth.BluetoothAdapter, radio: android.bluetooth.BluetoothDevice,
+                           p: android.media.session.MediaController, h: android.bluetooth.BluetoothDevice) {
+        log("Radio an, Kopfhörer spielen gerade – Ton bleibt auf den Kopfhörern")
+        val start = android.os.SystemClock.elapsedRealtime()
+        var event = start; var switches = 0; var resumes = 0; var still = 0
+        while (running && android.os.SystemClock.elapsedRealtime() - start < 45_000) {
+            if (audioWishAt > start) { log("Ausgabe am Radio gewählt – Kopfhörer-Wache endet"); return }
+            if (!isConnected(h)) { log("Kopfhörer nicht mehr verbunden – Wiedergabe bleibt wie sie ist"); return }
+            if (!isConnected(radio)) return
+            if (activeA2dp(ad)?.address == radio.address) {
+                if (switches >= 3) { log("Ton springt immer wieder aufs Auto – aufgegeben"); return }
+                switches++; still = 0
+                ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, h, 0)
+                Thread.sleep(800)
+                event = android.os.SystemClock.elapsedRealtime()
+                log("Ton zurück auf die Kopfhörer (Versuch $switches): ${if (activeA2dp(ad)?.address == h.address) "ok" else "noch nicht"}")
+                continue
+            }
+            still = if (plays(p)) 0 else still + 1
+            // Nur direkt nach Verbinden oder Umschalten fortsetzen – eine spätere Pause kommt von Hand
+            if (still >= 2 && resumes < 3 && activeA2dp(ad)?.address == h.address && android.os.SystemClock.elapsedRealtime() - event < 8000) {
+                resumes++; still = 0
+                p.transportControls.play(); Thread.sleep(1500)
+                log("Wiedergabe war angehalten – fortgesetzt (Versuch $resumes): ${if (plays(p)) "läuft" else "steht noch"}")
+            }
+            Thread.sleep(500)
+        }
+        log("Kopfhörer nach Radio an: Wiedergabe ${if (plays(p)) "läuft" else "steht"}")
     }
 
     /** 10 s nach dem Ausschalten des Radios beobachten und eine dadurch ausgelöste Pause aufheben (höchstens zweimal). */
