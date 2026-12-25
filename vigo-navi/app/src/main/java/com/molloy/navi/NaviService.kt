@@ -106,6 +106,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         thread(name = "apps") { appsLoop() }
         thread(name = "updates") { updateLoop() }
         thread(name = "btwache") { btWatchLoop() }
+        thread(name = "kopfwache", isDaemon = true) { headWatchLoop() }
         thread(name = "hitze") { heatLoop() }
         return "gestartet"
     }
@@ -857,6 +858,67 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     private fun isConnected(d: android.bluetooth.BluetoothDevice) =
         try { d.javaClass.getMethod("isConnected").invoke(d) == true } catch (_: Throwable) { false }
+
+    // ---- Kopfhörer-Wache: Radio geht aus, der Ton liegt auf den Kopfhörern → Wiedergabe läuft weiter ----
+    private fun mediaSessions(): List<android.media.session.MediaController> =
+        (ctx!!.getSystemService(android.content.Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager).getActiveSessions(null)
+    private fun plays(c: android.media.session.MediaController) = c.playbackState?.state.let {
+        it == android.media.session.PlaybackState.STATE_PLAYING || it == android.media.session.PlaybackState.STATE_BUFFERING }
+    /** Gerät, auf dem der Bluetooth-Musikton gerade liegt. */
+    private fun activeA2dp(ad: android.bluetooth.BluetoothAdapter) = try {
+        (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice
+    } catch (_: Throwable) { null }
+
+    private fun headWatchLoop() {
+        try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen)") }
+        catch (e: Throwable) { log("Kopfhörer-Wache: kein Medienzugriff – ${(e.cause ?: e).message}") }
+        var player: android.media.session.MediaController? = null
+        var head: android.bluetooth.BluetoothDevice? = null
+        var playedAt = 0L
+        while (running) {
+            var pause = 5000L
+            try {
+                val ad = btAdapter(); val radio = radioDevice()
+                if (ad != null && radio != null && isConnected(radio)) {
+                    pause = 1000L
+                    val a = activeA2dp(ad)
+                    val p = if (a != null && a.address != radio.address) mediaSessions().firstOrNull { plays(it) } else null
+                    if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime() }
+                    // Ton bewusst aufs Auto gelegt: dann soll er mit dem Radio enden
+                    else if (a != null && a.address == radio.address) player = null
+                } else {
+                    val p = player; val h = head; player = null; head = null
+                    // Nur wenn bis kurz vor dem Ausschalten gespielt wurde – eine frühere Pause von Hand bleibt eine Pause
+                    if (ad != null && p != null && h != null && android.os.SystemClock.elapsedRealtime() - playedAt < 6000) keepPlaying(ad, p, h)
+                }
+            } catch (e: Throwable) { log("Kopfhörer-Wache: ${(e.cause ?: e).message}"); pause = 10_000L }
+            Thread.sleep(pause)
+        }
+    }
+
+    /** 10 s nach dem Ausschalten des Radios beobachten und eine dadurch ausgelöste Pause aufheben (höchstens zweimal). */
+    private fun keepPlaying(ad: android.bluetooth.BluetoothAdapter, p: android.media.session.MediaController, h: android.bluetooth.BluetoothDevice) {
+        log("Radio aus, Ton lag auf den Kopfhörern – Wiedergabe soll weiterlaufen")
+        val end = android.os.SystemClock.elapsedRealtime() + 10_000
+        var tries = 0; var still = 0
+        while (running && android.os.SystemClock.elapsedRealtime() < end) {
+            // Kopfhörer weg: nichts starten, sonst spielt der Handy-Lautsprecher los
+            if (!isConnected(h)) { log("Kopfhörer nicht mehr verbunden – Wiedergabe bleibt aus"); return }
+            still = if (plays(p)) 0 else still + 1
+            if (still >= 2 && tries < 2) {
+                if (activeA2dp(ad)?.address != h.address) {
+                    ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, h, 0)
+                    Thread.sleep(800)
+                    if (activeA2dp(ad)?.address != h.address) { still = 0; continue }
+                }
+                tries++; still = 0
+                p.transportControls.play(); Thread.sleep(1500)
+                log("Wiedergabe war angehalten – fortgesetzt (Versuch $tries): ${if (plays(p)) "läuft" else "steht noch"}")
+            }
+            Thread.sleep(500)
+        }
+        log("Kopfhörer nach Radio aus: Wiedergabe ${if (plays(p)) "läuft" else "steht"}")
+    }
 
     /** Alle 5 s: Ist das Auto-Bluetooth neu verbunden, Hotspot und Ortung einschalten. */
     private fun btWatchLoop() {
