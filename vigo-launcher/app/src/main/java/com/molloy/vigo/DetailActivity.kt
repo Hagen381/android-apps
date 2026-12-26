@@ -97,19 +97,23 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     /** Nur Tempo: Zusatzwerte vom Tacho (Bezeichnung, Wert). */
     var extra: List<Pair<String, String>> = emptyList()
     private val isSpeed get() = def.key == "speed"
-    private val real get() = isSpeed || Obd.live
+    private val isGps get() = def.key in Gauges.gps
+    private val log get() = when (def.key) { "slope" -> SpeedLog.slope; "height" -> SpeedLog.height; else -> SpeedLog.now }
+    private val real get() = isGps || Obd.live
+    override val carbon = true
+    private val art = SlopeArt()
     private val n = 141
     private var pts = FloatArray(0)
     private var secs = 1800
     private val path = Path()
     override val frameMs = 60L
 
-    private fun big() = def.dial(232f, 300f, 212f, if (def.key == "speed") 0.125f else 0.13f, 0.69f, 0.055f)
+    private fun big() = ledDial(236f, 300f, 216f, def, if (def.key == "speed") 0.115f else if (def.key == "rpm") 0.18f else 0.125f, 0.74f, leds = 56).apply { if (def.key == "rpm") ledZones = LedPainter.RPM }
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     fun show(d: GaugeDef) { def = d; dial = big(); redrawBase(); refresh() }
     fun refresh() {
-        if (isSpeed) { secs = if (span == 0) SpeedLog.now.seconds(now()) else span; pts = SpeedLog.now.series(secs, n, now()) }
+        if (isGps) { secs = if (span == 0) log.seconds(now()) else span; pts = log.series(secs, n, now()) }
         else { secs = if (span == 0) Obd.TRIP else span; pts = Obd.series(def.key, secs, n); value(def.key, Obd.get(def.key)); for (k in def.related) value(k, Obd.get(k)) }
         invalidate()
     }
@@ -121,9 +125,10 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
 
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT; val p = dp.p
-        dp.text(c, def.title, 236f, 46f, 27f, Dc.WHITE, left, true)
+        led.background(c, listOf(dial))
+        led.num(c, def.title, 236f, 45f, 24f, Dc.WHITE, left, maxW = 350f)
         if (!real) dp.text(c, "nur Beispielwerte", 612f, 44f, 18f, Dc.YELLOW)
-        dp.face(c, dial)
+        led.face(c, dial)
         dp.box(c, 468f, 78f, 786f, 296f); dp.text(c, "VERLAUF", 488f, 113f, 16f, Dc.DIM, left)
         p.style = Paint.Style.FILL
         for (z in def.zones) { val a = yOf(z.to); val b = yOf(z.from); if (b > a) { p.color = z.color and 0x00FFFFFF or 0x33000000; c.drawRect(gx, a, gx + gw, b, p) } }
@@ -138,17 +143,18 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
         dp.box(c, 26f, 530f, 640f, 168f)
         dp.box(c, 678f, 490f, 284f, 208f); dp.text(c, def.alarm.let { if (it == null) "WARNUNG" else if (it.below) "WARNUNG UNTER" else if (it.abs) "WARNUNG ÜBER ±" else "WARNUNG ÜBER" }, 698f, 520f, 16f, Dc.DIM, left)
         if (def.alarm == null) dp.para(c, "Für diesen Wert gibt es keine sinnvolle feste Grenze.", 698f, 560f, 18f, 0xFFDDDDDD.toInt(), 244f, 4)
-        dp.box(c, 974f, 490f, 280f, 208f); dp.text(c, if (isSpeed) "GPS" else "PASST DAZU", 994f, 520f, 16f, Dc.DIM, left)
-        if (!isSpeed) dp.para(c, def.info, 46f, 598f, 18f, 0xFFDDDDDD.toInt(), 600f, 4)
+        dp.box(c, 974f, 490f, 280f, 208f); dp.text(c, if (isGps) "GPS" else "PASST DAZU", 994f, 520f, 16f, Dc.DIM, left)
+        if (!isSpeed) dp.para(c, def.info, 46f, 598f, 18f, 0xFFDDDDDD.toInt(), if (def.key == "slope") 340f else 600f, 4)
     }
 
     override fun drawLive(c: Canvas) {
         val left = Paint.Align.LEFT; val right = Paint.Align.RIGHT
         val cur = v(def.key); val zone = dial.colorOf(cur)
         val col = when (zone) { Dc.YELLOW -> Dc.YELLOW; Dc.RED -> Dc.RED_HI; else -> Dc.WHITE }
-        dp.needle(c, dial, cur)
-        dp.text(c, show(cur), dial.x, dial.y + dial.f * 0.57f, dial.f * 0.25f, col, bold = true)
-        dp.text(c, def.unit, dial.x, dial.y + dial.f * 0.72f, dial.f * 0.1f, Dc.SUB)
+        led.live(c, dial, cur)
+        led.num(c, show(cur), dial.x - 3f, dial.y + 18f, 54f, col, maxW = 164f, glow = true)
+        dp.text(c, def.unit, dial.x, dial.y + 50f, 19f, Dc.SUB)
+        if (def.key == "slope") art.draw(c, 410f, 544f, 240f, 140f, cur, 190f)
         chart(c)
         val kv = if (isSpeed) speedNumbers() else numbers()
         kv.forEachIndexed { i, (a, b) -> val m = 474f + 774f / 5 * (i + 0.5f)
@@ -162,12 +168,12 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
             dp.para(c, "Startet von selbst aus dem Stand. Das GPS misst etwa einmal pro Sekunde, daher auf rund 1 s genau.", 336f, 580f, 16f, Dc.SUB, 310f, 4)
             dp.text(c, "Gezählt wird nur, solange der Tacho geöffnet ist.", 46f, 680f, 16f, Dc.SUB, left)
         } else {
-            val (s, k) = when (zone) { Dc.GREEN -> "Normal" to Dc.GREEN; Dc.YELLOW -> "Beobachten" to Dc.YELLOW; Dc.RED -> "Schlecht" to Dc.RED
+            val (s, k) = if (isGps) (if (def.key == "height") "Über dem Meer" else if (cur > 1f) "Bergauf" else if (cur < -1f) "Bergab" else "Eben") to Dc.DIM else when (zone) { Dc.GREEN -> "Normal" to Dc.GREEN; Dc.YELLOW -> "Beobachten" to Dc.YELLOW; Dc.RED -> "Schlecht" to Dc.RED
                 else -> (if (def.zones.isEmpty()) "Ohne feste Grenze" else if (def.key == "cool" || def.key == "atf") "Noch nicht warm" else "Normal") to Dc.DIM }
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(54f, 558f, 8f, dp.p); dp.text(c, s, 72f, 565f, 21f, Dc.WHITE, left)
         }
         def.alarm?.let { dp.text(c, "${dp.num(Alarms.limit(context, def) * def.mul, def.dec)}${if (def.unit.length <= 4) " " + def.unit else ""}", 820f, 576f, 26f, if (Alarms.active(context, def, cur)) Dc.RED_HI else Dc.WHITE, maxW = 112f) }
-        val rel = if (isSpeed) extra else def.related.map { k -> if (k == "railSoll") "Raildruck Soll" to "${dp.num(v(k), 0)} bar" else Gauges.of(k).let { nice(it.title) to "${show(v(k), it)} ${it.unit}" } }
+        val rel = if (isGps) extra else def.related.map { k -> if (k == "railSoll") "Raildruck Soll" to "${dp.num(v(k), 0)} bar" else Gauges.of(k).let { nice(it.title) to "${show(v(k), it)} ${it.unit}" } }
         rel.forEachIndexed { i, (a, b) -> val y = if (rel.size > 4) 548f + i * 32f else 556f + i * 34f; dp.text(c, a, 994f, y, 17f, Dc.DIM, left); dp.text(c, b, 1236f, y, 18f, Dc.WHITE, right, maxW = 118f) }
     }
     private fun nice(s: String) = if (s.startsWith("AGR")) "AGR-Ventil" else s.take(1) + s.drop(1).lowercase(java.util.Locale.GERMANY)
@@ -177,7 +183,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
         val p = dp.p; path.reset(); var open = false; var any = false
         pts.forEachIndexed { i, v -> val x = gx + gw * i / (n - 1)
             if (v.isNaN()) open = false else { if (open) path.lineTo(x, yOf(v)) else path.moveTo(x, yOf(v)); open = true; any = true } }
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.strokeJoin = Paint.Join.ROUND; p.color = 0xFFFF3036.toInt(); c.drawPath(path, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.strokeJoin = Paint.Join.ROUND; p.color = ACC; c.drawPath(path, p)
         p.style = Paint.Style.FILL
         pts.lastOrNull()?.takeIf { !it.isNaN() }?.let { p.color = Dc.WHITE; c.drawCircle(gx + gw, yOf(it), 6f, p) }
         if (!any) dp.text(c, "Noch keine Messung", gx + gw / 2, gb - gh / 2, 22f, Dc.DIM)
@@ -185,7 +191,9 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     }
 
     private fun numbers(): List<Pair<String, String>> {
-        if (pts.isEmpty()) return emptyList()
+        val pts = this.pts.filter { !it.isNaN() }
+        if (isGps) return listOf("KLEINSTER", "GRÖSSTER", "DURCHSCHNITT").zip(if (pts.isEmpty()) listOf("–", "–", "–") else listOf(show(pts.min()), show(pts.max()), show(pts.average().toFloat())))
+        if (pts.size < n) return emptyList()
         val out = pts.count { val z = dial.colorOf(it); z == Dc.YELLOW || z == Dc.RED }
         val back = (60f / secs * (n - 1)).toInt().coerceIn(1, n - 1)
         val ch = (pts[n - 1] - pts[n - 1 - back]) * def.mul * 60f / (back.toFloat() * secs / (n - 1))

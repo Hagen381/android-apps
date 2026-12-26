@@ -61,6 +61,40 @@ class SignalIcon(ctx: Context, private val bars: Int, private val on: Boolean) :
     }
 }
 
+/** An/Aus-Schalter mit Zustandslampe: grün = läuft, gelb = startet oder hängt, grau = aus. */
+class SwitchRow(private val a: Activity, private val name: String, onTap: () -> Unit) : LinearLayout(a) {
+    private val lamp = View(a)
+    private val head = a.sportLabel("", 20f, Col.WHITE, a.exo(true))
+    private val sub = a.sportLabel("", 15f, Col.DIM, a.exo())
+    private val knob = object : View(a) {
+        var on = false; var col = Sport.OFF
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val h = height.toFloat(); val w = width.toFloat(); val r = h / 2; val s = a.dpf(2f)
+            p.style = Paint.Style.FILL; p.color = if (on) (col and 0x00FFFFFF) or 0x55000000 else 0xFF1C1C1C.toInt(); c.drawRoundRect(RectF(s, s, w - s, h - s), r, r, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = s; p.color = if (on) col else 0xFF6A6A6A.toInt(); c.drawRoundRect(RectF(s, s, w - s, h - s), r, r, p)
+            p.style = Paint.Style.FILL; p.color = if (on) col else 0xFFB0B0B0.toInt(); c.drawCircle(if (on) w - r else r, r, r - s * 3, p)
+        }
+    }
+    init {
+        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(a.dp(16), 0, a.dp(16), 0)
+        addView(lamp, LayoutParams(a.dp(16), a.dp(16)).apply { rightMargin = a.dp(16) })
+        val t = LinearLayout(a).apply { orientation = VERTICAL; addView(head); addView(sub) }
+        addView(t, LayoutParams(0, -2, 1f)); addView(knob, LayoutParams(a.dp(76), a.dp(40)))
+        setOnClickListener { onTap() }
+        state(false, false, "")
+    }
+    /** [on] = Schalterstellung, [warn] = Übergang oder Störung (gelb). */
+    fun state(on: Boolean, warn: Boolean, text: String) {
+        val c = if (warn) Sport.YELLOW else if (on) Sport.GREEN else 0xFF6A6A6A.toInt()
+        head.text = "$name ${if (on) "an" else "aus"}"; sub.text = text; sub.setTextColor(if (warn) Sport.YELLOW else Col.DIM)
+        contentDescription = "$name umschalten"
+        lamp.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
+        background = GradientDrawable().apply { setColor(tc(0xFF0B0807.toInt())); cornerRadius = a.dpf(12f); setStroke(a.dp(2), c) }
+        knob.on = on; knob.col = c; knob.invalidate()
+    }
+}
+
 /** Gemeinsamer Rahmen der Schnellwahl-Leisten (Entwurf C): fährt von rechts über die Startseite. */
 abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout(a) {
     protected val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -91,6 +125,10 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
         addView(panel, LayoutParams(a.dp(470), -1, Gravity.END))
         addView(View(a).apply { setBackgroundColor(Sport.RED) }, LayoutParams(a.dp(2), -1, Gravity.END).apply { rightMargin = a.dp(470) })
     }
+
+    /** Schalter fest unter der Überschrift, scrollt nicht mit. */
+    protected fun mainSwitch(name: String, onTap: () -> Unit) = SwitchRow(a, name) { onTap(); refresh(); for (t in listOf(800L, 2500L, 5000L, 9000L)) postDelayed({ refresh() }, t) }
+        .also { panel.addView(it, 1, LinearLayout.LayoutParams(-1, a.dp(78)).apply { topMargin = a.dp(10) }) }
 
     fun toggle() { if (visibility == VISIBLE) hide() else show() }
     open fun show() {
@@ -143,6 +181,7 @@ abstract class SidePanel(protected val a: Activity, title: String) : FrameLayout
 class BtPanel(a: Activity) : SidePanel(a, "BLUETOOTH") {
     private var busy: String? = null
     private var busyUntil = 0L
+    private val sw = mainSwitch("Bluetooth") { BtWatch.toggle(a) }
 
     init {
         footButton("+ NEU KOPPELN · SYSTEM") {
@@ -155,8 +194,16 @@ class BtPanel(a: Activity) : SidePanel(a, "BLUETOOTH") {
         if (visibility != VISIBLE) return
         list.removeAllViews()
         val ad = try { BluetoothAdapter.getDefaultAdapter() } catch (_: Exception) { null }
-        if (ad == null || !ad.isEnabled) { note("Bluetooth ist aus"); return }
-        val active = PhoneInfo.connectedAddr()
+        val st = ad?.state ?: BluetoothAdapter.STATE_OFF
+        val active = if (st == BluetoothAdapter.STATE_ON) PhoneInfo.connectedAddr() else null
+        when {
+            st == BluetoothAdapter.STATE_ON -> sw.state(true, false, if (active != null) "läuft · Handy verbunden" else "läuft · kein Handy verbunden")
+            st == BluetoothAdapter.STATE_TURNING_ON || BtWatch.restarting -> sw.state(true, true, "schaltet ein …")
+            st == BluetoothAdapter.STATE_TURNING_OFF -> sw.state(false, true, "schaltet aus …")
+            BtWatch.wanted(a) -> sw.state(false, true, "hängt · antippen zum Neustart")
+            else -> sw.state(false, false, "antippen zum Einschalten")
+        }
+        if (ad == null || !ad.isEnabled) return
         val devs = try { ad.bondedDevices.toList() } catch (_: Exception) { emptyList() }
             .sortedWith(compareBy({ it.address != active }, { -PhoneInfo.lastSeen(a, it.address) }))
         if (devs.isEmpty()) { note("Noch kein Gerät gekoppelt"); return }
@@ -193,15 +240,12 @@ class WifiPanel(a: Activity) : SidePanel(a, "WLAN") {
     private var pw: View? = null
     private var busy: String? = null
     private var busyUntil = 0L
-    private val onOff: TextView
+    private val sw = mainSwitch("WLAN") {
+        try { val on = !wm.isWifiEnabled; WifiKick.hold = !on; wm.isWifiEnabled = on } catch (_: Exception) { }
+    }
 
     init {
         footButton("↻ SUCHEN") { try { wm.startScan() } catch (_: Exception) { }; postDelayed({ refresh() }, 3500) }
-        footButton("WLAN AUS") {
-            try { wm.isWifiEnabled = !wm.isWifiEnabled } catch (_: Exception) { }
-            postDelayed({ refresh() }, 1500); postDelayed({ refresh() }, 5000)
-        }
-        onOff = footer.getChildAt(1) as TextView
     }
 
     override fun show() { try { wm.startScan() } catch (_: Exception) { }; super.show(); postDelayed({ refresh() }, 3500) }
@@ -214,10 +258,14 @@ class WifiPanel(a: Activity) : SidePanel(a, "WLAN") {
         if (visibility != VISIBLE) return
         list.removeAllViews()
         val en = try { wm.isWifiEnabled } catch (_: Exception) { false }
-        onOff.text = if (en) "WLAN AUS" else "WLAN AN"
-        if (!en) { note("WLAN ist aus"); return }
+        val ws = try { wm.wifiState } catch (_: Exception) { WifiManager.WIFI_STATE_UNKNOWN }
+        if (!en) {
+            when (ws) { WifiManager.WIFI_STATE_ENABLING -> sw.state(true, true, "schaltet ein …"); WifiManager.WIFI_STATE_DISABLING -> sw.state(false, true, "schaltet aus …"); else -> sw.state(false, false, "antippen zum Einschalten") }
+            return
+        }
         val info = try { wm.connectionInfo } catch (_: Exception) { null }
         val cur = unq(info?.ssid).takeIf { (info?.networkId ?: -1) != -1 && it.isNotBlank() && it != "<unknown ssid>" }
+        sw.state(true, false, if (cur != null) "läuft · verbunden mit $cur" else "läuft · nicht verbunden")
         if (busy != null && (System.currentTimeMillis() > busyUntil || busy == cur)) busy = null
         val scans = try { wm.scanResults } catch (_: Exception) { emptyList() }
             .filter { it.SSID.isNotBlank() }.groupBy { it.SSID }.mapValues { e -> e.value.maxByOrNull { it.level }!! }

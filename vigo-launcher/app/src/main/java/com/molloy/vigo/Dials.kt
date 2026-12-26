@@ -36,10 +36,31 @@ class Dial(
     val div: Float = 1f, val dec: Int = 0,
     val a0: Float = 135f, val sweep: Float = 270f,
     val fs: Float = 0.13f, val rt: Float = 0.68f, val bezel: Float = 0.055f,
+    val leds: Int = 0, val ri: Float = 0.55f, val dark: Boolean = false,
 ) {
     val f = r - r * bezel
     fun angle(v: Float) = a0 + sweep * ((v - min) / (max - min)).coerceIn(0f, 1f)
     fun colorOf(v: Float): Int = zones.firstOrNull { v >= it.from && v < it.to }?.color ?: 0
+
+    // LED-Ring (Led.kt): einmal berechnet, damit pro Bild nichts gerechnet werden muss
+    var ledZones: List<Zone> = zones
+    val ledW: Float by lazy { minOf(r * 0.0351f, (Math.toRadians(sweep.toDouble()) * r * 0.95 / maxOf(leds - 1, 1) * 0.62).toFloat()) }
+    private val ledCols by lazy { IntArray(leds) { LedPainter.led(ledZones, min + (max - min) * it / (leds - 1)) } }
+    fun ledColor(i: Int) = ledCols[i]
+    private fun ring(a: Float, b: Float): FloatArray {
+        val q = FloatArray(leds * 4)
+        for (i in 0 until leds) {
+            val w = Math.toRadians((a0 + sweep * i / (leds - 1)).toDouble()); val c = cos(w).toFloat(); val s = sin(w).toFloat()
+            q[i * 4] = x + a * r * c; q[i * 4 + 1] = y + a * r * s; q[i * 4 + 2] = x + b * r * c; q[i * 4 + 3] = y + b * r * s
+        }
+        return q
+    }
+    val ledLines by lazy { ring(0.928f, 0.977f) }
+    val ledGlow by lazy { ring(0.914f, 0.991f) }
+    val ledCore by lazy { ring(0.940f, 0.966f) }
+    private fun hand(w: Float) = Path().apply { val i = f * ri - 2f; moveTo(i, -f * 0.022f * w); lineTo(f * 0.965f, -f * 0.008f * w); lineTo(f * 0.965f, f * 0.008f * w); lineTo(i, f * 0.022f * w); close() }
+    val needlePath by lazy { hand(1f) }
+    val glowPath by lazy { hand(2.4f) }
 }
 
 /** Zeichenwerkzeug für beide Seiten. */
@@ -67,6 +88,19 @@ class DialPainter(ctx: Context) {
         if (width(b, size) > maxW) { while (b.length > 1 && width("$b…", size) > maxW) b = b.dropLast(1); b = b.trim() + "…" }
         text(c, b, x, y + size * 1.2f, size, color, Paint.Align.LEFT)
     }
+
+    /** Mittiger Text auf höchstens zwei Zeilen; der Umbruch wird nur bei geändertem Text neu berechnet. */
+    fun center2(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, maxW: Float) {
+        if (s != cKey) {
+            val words = s.split(' '); var a = ""; var i = 0
+            while (i < words.size && (a.isEmpty() || width("$a ${words[i]}", size) <= maxW)) { a = (a + " " + words[i]).trim(); i++ }
+            var b = words.drop(i).joinToString(" ")
+            if (width(b, size) > maxW) { while (b.length > 1 && width("$b…", size) > maxW) b = b.dropLast(1); b = b.trim() + "…" }
+            cKey = s; cA = a; cB = b
+        }
+        text(c, cA, x, y, size, color, maxW = maxW); if (cB.isNotEmpty()) text(c, cB, x, y + size * 1.25f, size, color)
+    }
+    private var cKey: String? = null; private var cA = ""; private var cB = ""
 
     /** Fließtext mit Umbruch. */
     fun para(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, maxW: Float, lines: Int) {
@@ -172,6 +206,9 @@ abstract class DialPage(ctx: Context) : View(ctx) {
     private var base: Bitmap? = null
     /** Feste Ebene neu zeichnen (anderes Manometer). */
     fun redrawBase() { base?.recycle(); base = null; invalidate() }
+    protected val led = LedPainter(ctx, dp)
+    /** LED-Seiten malen ihren Hintergrund selbst (Karbon statt Toyota-Bild). */
+    protected open val carbon = false
     protected abstract fun drawBase(c: Canvas)
     protected abstract fun drawLive(c: Canvas)
 
@@ -182,8 +219,10 @@ abstract class DialPage(ctx: Context) : View(ctx) {
         val b = base?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
             base?.recycle(); base = it
             val bc = Canvas(it)
-            GrillBg(context, 0.5f, true).apply { setBounds(0, 0, width, height) }.draw(bc)
-            bc.drawColor(0x40000000)   // Toyota-Bild ganz dezent
+            if (!carbon) {
+                GrillBg(context, 0.5f, true).apply { setBounds(0, 0, width, height) }.draw(bc)
+                bc.drawColor(0x40000000)   // Toyota-Bild ganz dezent
+            }
             virtual(bc); drawBase(bc)
         }
         c.drawBitmap(b, 0f, 0f, null)
@@ -248,3 +287,10 @@ fun Activity.plateButton(s: String, onClick: () -> Unit): TextView = TextView(th
     text = s; textSize = 17f; typeface = exo(true); setTextColor(Color.WHITE); gravity = Gravity.CENTER; setSingleLine(true)
     background = sportPlate(); isClickable = true; setOnClickListener { onClick() }
 }
+
+/** Knopf ohne Kasten für die LED-Seiten. */
+fun Activity.flatButton(s: String, onClick: () -> Unit): TextView = plateButton(s, onClick).apply { background = tapArea(12f) }
+/** Unsichtbare Fläche, die beim Antippen aufleuchtet. */
+fun Context.tapArea(radius: Float) = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x80FFFFFF.toInt()), null, GradientDrawable().apply { cornerRadius = dpf(radius); setColor(Color.WHITE) })
+fun Activity.tapBox(root: FrameLayout, x: Int, y: Int, w: Int, h: Int, title: String, onClick: () -> Unit) =
+    place(root, View(this).apply { background = tapArea(12f); contentDescription = title; isClickable = true; setOnClickListener { postDelayed({ if (!isFinishing) onClick() }, 120) } }, x, y, w, h)

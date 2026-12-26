@@ -60,5 +60,5 @@ class SpeedLog(private val cap: Int = 10_800) {
         }
         return out
     }
-    companion object { val now = SpeedLog() }
+    companion object { val now = SpeedLog(); val slope = SpeedLog(7200); val height = SpeedLog(7200) }
 }

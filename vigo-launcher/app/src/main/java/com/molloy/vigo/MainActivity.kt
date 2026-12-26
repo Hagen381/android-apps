@@ -442,7 +442,7 @@ object PhoneInfo {
                     when (i.action) {
                         BluetoothDevice.ACTION_ACL_DISCONNECTED -> lastBattery = -1
                         BluetoothDevice.ACTION_ACL_CONNECTED -> WifiKick.start(c)
-                        Intent.ACTION_SCREEN_ON -> { manualOff = null; btHold = false; heartbeat(c); autoConnect(c) }
+                        Intent.ACTION_SCREEN_ON -> { WifiKick.hold = false; manualOff = null; btHold = false; heartbeat(c); autoConnect(c) }
                         "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
                             val v = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                             if (v in 0..100) lastBattery = v

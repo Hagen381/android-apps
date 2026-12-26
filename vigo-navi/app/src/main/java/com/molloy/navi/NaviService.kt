@@ -171,6 +171,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) { lichtWarm(); continue }
                 // Feste Aktion ohne Parameter: Regenradar auf dem Mirror-Display öffnen
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
+                if (String(p.data, 0, p.length).trim() == "VIGONAVI-BT") { thread { btTries = 0; log("Radio: Bluetooth ist wieder da"); try { nudgeBt() } catch (_: Throwable) { } }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 val cmd = String(p.data, 0, p.length).trim()
@@ -1058,20 +1059,25 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         } catch (e: Throwable) { log("Hotspot nicht startbar: ${(e.cause ?: e).javaClass.simpleName} ${(e.cause ?: e).message}") }
     }
 
-    /** Radio meldet sich übers WLAN, Bluetooth ist aber nicht verbunden → Verbindung anstoßen. */
+    /** Radio meldet sich übers WLAN, Bluetooth ist aber nicht verbunden → Verbindung anstoßen.
+     *  Höchstens dreimal: Android zeigt bei jedem Fehlschlag eine Meldung. Neu gezählt wird nach einer Verbindung,
+     *  wenn das Radio 3 min still war oder wenn es meldet, dass sein Bluetooth wieder da ist (VIGONAVI-BT). */
     private fun nudgeBt() {
         val d = radioDevice() ?: return
-        if (isConnected(d)) return
-        if (btHold) return
+        if (isConnected(d)) { btTries = 0; return }
+        if (btHold || btTries >= 3) return
+        if (++btTries == 3) log("Bluetooth am Radio antwortet nicht – letzter Versuch, danach warte ich, bis es sich meldet")
         val r = try { d.javaClass.getMethod("connect").invoke(d) } catch (e: Throwable) { "Fehler ${(e.cause ?: e).message}" }
         log("Radio im WLAN, Bluetooth getrennt – verbinde mit ${d.name}: $r")
     }
 
+    @Volatile private var btTries = 0
     @Volatile private var lastGpsCheck = 0L
     /** Meldet sich das Radio über den Hotspot des Handys (nicht übers Heim-WLAN), wird die Ortung eingeschaltet. */
     private fun radioSeen(a: java.net.InetAddress) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastGpsCheck < 60_000) return
+        if (now - lastGpsCheck > 180_000) btTries = 0
         lastGpsCheck = now
         thread(name = "gps") {
             try { nudgeBt() } catch (_: Throwable) { }

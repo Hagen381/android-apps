@@ -39,6 +39,11 @@ jobs:
           fi
       - run: gradle assembleDebug --no-daemon
       - run: cp app/build/outputs/apk/debug/app-debug.apk Vigo-Launcher.apk
+      # Gezeichnete Seiten als Bild (SeitenBildTest), zum Ansehen ohne Radio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seiten
+          path: vigo-launcher/app/build/seiten/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: vigo-launcher-apk

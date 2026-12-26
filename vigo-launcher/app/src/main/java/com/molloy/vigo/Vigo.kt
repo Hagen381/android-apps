@@ -19,6 +19,7 @@ class VigoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Theme.load(this)
+        BtWatch.start(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) = a.hideBars()
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
@@ -65,13 +66,17 @@ class KeysService : AccessibilityService() {
 object WifiKick {
     private val h = Handler(Looper.getMainLooper())
     private var until = 0L
+    /** WLAN von Hand ausgeschaltet: nicht selbst wieder einschalten, bis das Radio das nächste Mal angeht. */
+    @Volatile var hold = false
     fun start(ctx: Context) {
+        if (hold) return
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         until = SystemClock.elapsedRealtime() + 90_000
         h.removeCallbacksAndMessages(null)
         h.post(object : Runnable {
             override fun run() {
                 try {
+                    if (hold) return
                     if (!wm.isWifiEnabled) wm.isWifiEnabled = true
                     val ci = wm.connectionInfo
                     val ok = ci != null && ci.networkId != -1 && ci.supplicantState == SupplicantState.COMPLETED

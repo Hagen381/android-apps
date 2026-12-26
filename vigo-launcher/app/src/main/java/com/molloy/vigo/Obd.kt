@@ -31,6 +31,10 @@ object Obd {
         return when (key) {
             "rpm" -> w(2150f, 350f)
             "cons" -> w(8.4f, 1.6f)
+            "avg" -> 8.9f + 0.1f * s(800.0)
+            "avgTank" -> 9.3f
+            "used" -> 4.2f * ((t % TRIP) / TRIP).toFloat()
+            "cost" -> 135f * ((t % TRIP) / TRIP).toFloat()
             "tank" -> 2.5f - 0.1f * s(9000.0)
             "boost" -> w(0.85f, 0.2f)
             "cool" -> 92f + 5f * s(900.0)
