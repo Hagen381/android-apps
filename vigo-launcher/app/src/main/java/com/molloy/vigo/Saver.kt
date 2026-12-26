@@ -1,9 +1,11 @@
 package com.molloy.vigo
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -16,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
@@ -28,34 +31,52 @@ import java.util.Locale
 
 /**
  * Ablauf der Bildschirm-Taste, ohne Android und damit testbar:
- * 1. Druck: Bildschirm aus (macht das Radio) · 2. Druck: an, mit Schoner · 3. Druck: normaler Bildschirm.
+ * Nur eine Taste („Backlight switch“): aus → Schoner → normal.
+ * Zwei Tasten ([split], sobald „Run App“ angelernt und gedrückt wurde): „Run App“ schaltet den Schoner,
+ * „Backlight switch“ nur noch den Bildschirm aus und an.
  */
-class SaverLogic {
+class SaverLogic(var split: Boolean = false) {
     enum class State { NORMAL, OFF, SAVER, LEAVING }
-    enum class Do { NOTHING, SHOW, HIDE, HIDE_AND_OPEN }
+    enum class Do { NOTHING, SHOW, HIDE, HIDE_AND_OPEN, OPEN }
 
     var state = State.NORMAL; private set
+    private var wanted = false
+    /** Wir warten darauf, dass das Radio den Bildschirm einschaltet. */
+    val opening get() = state == State.LEAVING || wanted
+
+    /** Schoner-Taste gedrückt. */
+    fun key(): Do {
+        split = true
+        return when (state) {
+            State.NORMAL -> { state = State.SAVER; Do.SHOW }
+            State.SAVER -> reset()
+            State.OFF -> if (wanted) Do.NOTHING else { wanted = true; Do.OPEN }
+            State.LEAVING -> Do.NOTHING
+        }
+    }
 
     /** Das Radio hat den Bildschirm ausgeschaltet. */
     fun closed(): Do = when (state) {
         State.NORMAL -> { state = State.OFF; Do.NOTHING }
-        State.SAVER -> { state = State.LEAVING; Do.HIDE_AND_OPEN }   // 3. Druck: gleich wieder einschalten
+        State.SAVER -> if (split) { state = State.OFF; Do.HIDE }
+                       else { state = State.LEAVING; Do.HIDE_AND_OPEN }   // 3. Druck: gleich wieder einschalten
         else -> Do.NOTHING
     }
 
     /** Das Radio hat den Bildschirm eingeschaltet. [urgent]: wegen Rückwärtsgang oder Anruf, dann kein Schoner. */
     fun opened(urgent: Boolean): Do {
-        val show = state == State.OFF && !urgent
+        val show = state == State.OFF && !urgent && (!split || wanted)
+        wanted = false
         if (state == State.SAVER && !urgent) return Do.NOTHING
         state = if (show) State.SAVER else State.NORMAL
         return if (show) Do.SHOW else Do.HIDE
     }
 
     /** Antippen, Rückwärtsgang, Anruf, Zündung aus/an: immer zurück zum normalen Bildschirm. */
-    fun reset(): Do { state = State.NORMAL; return Do.HIDE }
+    fun reset(): Do { state = State.NORMAL; wanted = false; return Do.HIDE }
 
     /** Das Wiedereinschalten kam nicht an: Der Bildschirm ist aus, der nächste Druck zeigt den Schoner. */
-    fun stuck() { if (state == State.LEAVING) state = State.OFF }
+    fun stuck() { wanted = false; if (state == State.LEAVING) state = State.OFF }
 }
 
 /** Bildschirmschoner: hört auf die Meldungen „Bildschirm aus/an“ des Radios, die Tasten selbst bleiben unverändert. */
@@ -65,12 +86,16 @@ object Saver {
     private const val CALLBACK = "com.jancar.services.system.ISystemCallback"
     private const val T_REGISTER = 5
     private const val T_OPEN_BACKLIGHT = 11
+    /** Das Radio meldet „Run App“ (SelfStartApp) an alle Apps, mit dieser Nummer. */
+    private const val KEY_ACTION = "com.jancar.services.action.key.event"
+    private const val KEY_RUN_APP = 240
 
     private val h = Handler(Looper.getMainLooper())
     private val logic = SaverLogic()
     private var svc: IBinder? = null
     private var started = false
     private var calling = false
+    private var keyAt = 0L
     private var view: SaverView? = null
     private lateinit var app: Context
 
@@ -106,6 +131,21 @@ object Saver {
         if (started) return
         started = true
         app = c.applicationContext
+        val sp = app.getSharedPreferences("saver", Context.MODE_PRIVATE)
+        logic.split = sp.getBoolean("split", false)
+        app.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val now = SystemClock.elapsedRealtime()
+                if (i.getIntExtra("key_event_id", 0) != KEY_RUN_APP || now - keyAt < 400) return
+                keyAt = now
+                if (calling || isReverse()) return
+                if (!logic.split) sp.edit().putBoolean("split", true).apply()
+                val before = logic.state
+                val d = logic.key()
+                Log.i(TAG, "Schoner-Taste: $before → ${logic.state}")
+                act(d)
+            }
+        }, IntentFilter(KEY_ACTION))
         h.postDelayed(object : Runnable {
             override fun run() { if (svc == null) bind(); h.postDelayed(this, 30_000) }
         }, 5000)
@@ -153,12 +193,13 @@ object Saver {
             SaverLogic.Do.SHOW -> show()
             SaverLogic.Do.HIDE -> hide()
             SaverLogic.Do.HIDE_AND_OPEN -> { hide(); open(0) }
+            SaverLogic.Do.OPEN -> open(0)
         }
     }
 
     /** Bildschirm wieder einschalten; kommt keine Bestätigung, noch mal versuchen. */
     private fun open(n: Int) {
-        if (logic.state != SaverLogic.State.LEAVING) return
+        if (!logic.opening) return
         if (n == 4) { Log.w(TAG, "Einschalten nicht bestätigt"); logic.stuck(); return }
         try { call(T_OPEN_BACKLIGHT) } catch (e: Exception) { Log.w(TAG, "Einschalten fehlgeschlagen", e) }
         h.postDelayed({ open(n + 1) }, 600)

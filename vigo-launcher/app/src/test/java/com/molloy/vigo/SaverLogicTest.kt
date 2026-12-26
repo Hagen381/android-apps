@@ -44,6 +44,32 @@ class SaverLogicTest {
         assertEquals(Do.NOTHING, l.opened(false))
         assertEquals(State.SAVER, l.state)
     }
+    @Test fun kurzSchoner() {
+        assertEquals(Do.SHOW, l.key())
+        assertEquals(Do.HIDE, l.key())
+        assertEquals(State.NORMAL, l.state)
+    }
+    @Test fun langAusUndAn() {
+        l.split = true
+        assertEquals(Do.NOTHING, l.closed())
+        assertEquals(Do.HIDE, l.opened(false))              // kein Schoner mehr beim Einschalten
+        assertEquals(State.NORMAL, l.state)
+    }
+    @Test fun langWaehrendSchoner() {
+        l.key()
+        assertEquals(Do.HIDE, l.closed())
+        assertEquals(State.OFF, l.state)
+        assertEquals(Do.HIDE, l.opened(false))
+        assertEquals(State.NORMAL, l.state)
+    }
+    @Test fun kurzBeiBildschirmAus() {
+        l.split = true; l.closed()
+        assertEquals(Do.OPEN, l.key())
+        assertEquals(true, l.opening)
+        assertEquals(Do.SHOW, l.opened(false))
+        assertEquals(false, l.opening)
+        assertEquals(State.SAVER, l.state)
+    }
     @Test fun einschaltenKamNichtAn() {
         l.closed(); l.opened(false); l.closed(); l.stuck()
         assertEquals(Do.SHOW, l.opened(false))
