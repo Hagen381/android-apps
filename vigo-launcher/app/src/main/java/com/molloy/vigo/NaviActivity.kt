@@ -319,8 +319,16 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
     private fun showPicker(on: Boolean) { if (!on) lastData = android.os.SystemClock.elapsedRealtime(); picker.visibility = if (on) View.VISIBLE else View.GONE }
 
+    /** Schützt den Decoder: Wird er freigegeben, während noch ein Bild hineinkopiert wird, stürzt die App ab. */
+    private val codecLock = Any()
+    private fun dropCodec() = synchronized(codecLock) {
+        val c = codec
+        codec = null
+        if (c != null) { try { c.stop() } catch (_: Exception) { }; try { c.release() } catch (_: Exception) { } }
+    }
+
     private fun configure(w: Int, h: Int) {
-        codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
+        dropCodec()
         val c = MediaCodec.createDecoderByType("video/avc")
         val f = MediaFormat.createVideoFormat("video/avc", w, h)
         if (android.os.Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0)  // Echtzeit
@@ -362,7 +370,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
             android.util.Log.i("VigoMirror", "5s: empfangen $stIn Bilder, ${stBytes / 1024} KB, angezeigt $stOut, laengste Decoder-Wartezeit $stWait ms, verfuegbar ${video?.getInputStream()?.available() ?: -1} B")
             stIn = 0; stOut = 0; stBytes = 0; stWait = 0; stT = now
         }
-        if (idx >= 0) {
+        if (idx >= 0) synchronized(codecLock) {
+            if (codec !== c) return
             val ib: ByteBuffer = c.getInputBuffer(idx) ?: return
             ib.clear(); ib.put(data, 0, size)
             c.queueInputBuffer(idx, 0, size, pts, if (config) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0)
@@ -447,7 +456,6 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         try { video?.close() } catch (_: Exception) { }
         try { ctrlSock?.close() } catch (_: Exception) { }
         video = null; ctrl = null; ctrlSock = null
-        codec?.let { try { it.stop(); it.release() } catch (_: Exception) { } }
-        codec = null
+        dropCodec()
     }
 }
