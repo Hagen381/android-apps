@@ -65,8 +65,6 @@ object Saver {
     private const val CALLBACK = "com.jancar.services.system.ISystemCallback"
     private const val T_REGISTER = 5
     private const val T_OPEN_BACKLIGHT = 11
-    private const val T_SCREEN = 31
-    private const val SCREEN_OPEN = 0
 
     private val h = Handler(Looper.getMainLooper())
     private val logic = SaverLogic()
@@ -158,13 +156,11 @@ object Saver {
         }
     }
 
-    /** Bildschirm wieder einschalten; kommt keine Bestätigung, mit dem zweiten Befehl nachfassen. */
+    /** Bildschirm wieder einschalten; kommt keine Bestätigung, noch mal versuchen. */
     private fun open(n: Int) {
         if (logic.state != SaverLogic.State.LEAVING) return
         if (n == 4) { Log.w(TAG, "Einschalten nicht bestätigt"); logic.stuck(); return }
-        try {
-            if (n % 2 == 0) call(T_SCREEN) { it.writeInt(SCREEN_OPEN) } else call(T_OPEN_BACKLIGHT)
-        } catch (e: Exception) { Log.w(TAG, "Einschalten fehlgeschlagen", e) }
+        try { call(T_OPEN_BACKLIGHT) } catch (e: Exception) { Log.w(TAG, "Einschalten fehlgeschlagen", e) }
         h.postDelayed({ open(n + 1) }, 600)
     }
 
