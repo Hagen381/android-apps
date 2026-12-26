@@ -47,8 +47,14 @@ object BtWatch {
         h.postDelayed({ ad.enable() }, 1500); h.postDelayed({ restarting = false }, 7000)
     }
 
+    fun isOn() = try { BluetoothAdapter.getDefaultAdapter()?.state == BluetoothAdapter.STATE_ON } catch (_: Exception) { false }
+    private var lastOn: Boolean? = null
+
     private fun tick(ctx: Context) {
         val ad = BluetoothAdapter.getDefaultAdapter() ?: return
+        // Dem Handy sofort sagen, ob es verbinden kann – sonst zeigt es dort jede Minute „keine Verbindung“
+        val on = isOn()
+        if (on != lastOn) { lastOn = on; PhoneInfo.heartbeat(ctx) }
         val now = SystemClock.uptimeMillis()
         if (ad.state != BluetoothAdapter.STATE_OFF) {
             offSince = 0L

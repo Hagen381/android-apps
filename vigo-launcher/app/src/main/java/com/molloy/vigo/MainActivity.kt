@@ -334,7 +334,7 @@ object PhoneInfo {
         }
     }
 
-    fun heartbeat(ctx: Context) = bridgeSend(ctx, "VIGONAVI-HALLO ${if (btHold) 1 else 0}")
+    fun heartbeat(ctx: Context) = bridgeSend(ctx, "VIGONAVI-HALLO ${if (btHold || !BtWatch.isOn()) 1 else 0}")
 
     /** Fragt die Brücke nach dem genauen Akkustand; meldet sich danach über [listener]. */
     fun askBridge(ctx: Context) {

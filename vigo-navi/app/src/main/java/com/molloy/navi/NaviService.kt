@@ -165,7 +165,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 lastRadioAt = android.os.SystemClock.elapsedRealtime()
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) {
                     val hold = String(p.data, 0, p.length).trim().endsWith("1")
-                    if (hold != btHold) { btHold = hold; log(if (hold) "Radio: Bluetooth von Hand getrennt/gewechselt – Brücke verbindet nicht selbst neu" else "Radio: Bluetooth wieder automatisch") }
+                    if (hold != btHold) { btHold = hold; log(if (hold) "Radio: Bluetooth aus oder von Hand getrennt – ich versuche nicht zu verbinden" else "Radio: Bluetooth wieder automatisch") }
                 }
                 radioSeen(p.address)
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) { lichtWarm(); continue }
