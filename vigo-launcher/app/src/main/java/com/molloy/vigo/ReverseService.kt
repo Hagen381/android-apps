@@ -87,6 +87,7 @@ class ReverseService : Service() {
         HotspotPrefer.start(this)
         DayNight.start(this)
         WheelVolume.start(this)
+        Saver.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -136,6 +137,7 @@ class ReverseService : Service() {
         val reverse = if (st.isNotEmpty()) st != "0" else topPkg == PKG_BACKCAR
         if (reverse != reverseActive) rangier(reverse)
         else if (firstCheck && !reverse) rangier(false, wake = false)   // falls das Radio im Rückwärtsgang ausging: Weiß beenden
+        if (reverse) Saver.reverse()
         firstCheck = false
         reverseActive = reverse
         status = "Kamera-Status=$st · Vordergrund=$topPkg · Rückwärts=${if (reverse) "ja" else "nein"}"

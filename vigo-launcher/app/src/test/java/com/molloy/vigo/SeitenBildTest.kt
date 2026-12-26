@@ -27,6 +27,7 @@ class SeitenBildTest {
     @Test fun tacho() = both("tacho") { TachoPage(ctx).apply {
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") } }
+    @Test fun schoner() = shot("schoner", SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 26, 21, 47) }; temp = { 27 } })
     @Test fun telemetrie() = both("telemetrie") { TelemetryPage(ctx).apply { refresh() } }
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
 }
