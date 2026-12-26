@@ -88,6 +88,7 @@ class ReverseService : Service() {
         DayNight.start(this)
         WheelVolume.start(this)
         Saver.start(this)
+        WheelMirror.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

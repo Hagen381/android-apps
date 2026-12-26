@@ -36,7 +36,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
     /** Eigene Mirror-Kachel: Regenradar (TMD Surat Thani) als Vollbild-Ansicht im Vigo-Connector */
     private val RADAR = "vigo.radar"
-    companion object { const val EXTRA_MIRROR = "mirror"; const val EXTRA_ZIEL = "ziel" }
+    companion object { const val EXTRA_MIRROR = "mirror"; const val EXTRA_ZIEL = "ziel"; var front: NaviActivity? = null; private set }
     /** Schnellziel, das nach dem Verbinden gestartet wird: 1 = Gym, 2 = Zu Hause, 0 = keins. */
     @Volatile private var ziel = 0
     private var mirror = false
@@ -119,8 +119,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         setContentView(root)
     }
 
-    override fun onResume() { super.onResume(); alive = true; if (holderReady) startWorker() }
-    override fun onPause() { super.onPause(); alive = false; closeAll() }
+    override fun onResume() { super.onResume(); front = this; alive = true; if (holderReady) startWorker() }
+    override fun onPause() { super.onPause(); if (front === this) front = null; alive = false; closeAll() }
 
     override fun surfaceCreated(h: SurfaceHolder) { holderReady = true; if (alive) startWorker() }
     override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}

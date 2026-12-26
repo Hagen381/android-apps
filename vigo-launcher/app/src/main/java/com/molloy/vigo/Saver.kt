@@ -154,6 +154,18 @@ object Saver {
     /** Rückwärtsgang eingelegt: Kamerabild sofort frei geben. */
     fun reverse() { if (logic.state != SaverLogic.State.NORMAL) act(logic.reset()) }
 
+    /** Anruf oder Rückwärtsgang: Tasten-Funktionen ruhen. */
+    fun busy() = calling || isReverse()
+
+    /** Normalen Bildschirm herstellen. Rückgabe: Es war dunkel oder der Schoner lief. */
+    fun normal(): Boolean {
+        val before = logic.state
+        if (before == SaverLogic.State.NORMAL) return false
+        act(logic.reset())
+        if (before == SaverLogic.State.OFF) try { call(T_OPEN_BACKLIGHT) } catch (e: Exception) { Log.w(TAG, "Einschalten fehlgeschlagen", e) }
+        return true
+    }
+
     private fun bind() {
         try {
             if (!app.bindService(Intent("com.jancar.services.action.system").setPackage("com.jancar.services"), conn, Context.BIND_AUTO_CREATE))
