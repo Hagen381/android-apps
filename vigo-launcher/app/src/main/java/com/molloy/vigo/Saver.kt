@@ -30,53 +30,45 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Ablauf der Bildschirm-Taste, ohne Android und damit testbar:
- * Nur eine Taste („Backlight switch“): aus → Schoner → normal.
- * Zwei Tasten ([split], sobald „Run App“ angelernt und gedrückt wurde): „Run App“ schaltet den Schoner,
- * „Backlight switch“ nur noch den Bildschirm aus und an.
+ * Zwei Lenkradtasten, ohne Android und damit testbar:
+ * „Run App“ schaltet den Schoner an und aus, „Backlight switch“ schaltet den Bildschirm aus und an (macht das Radio).
  */
-class SaverLogic(var split: Boolean = false) {
-    enum class State { NORMAL, OFF, SAVER, LEAVING }
-    enum class Do { NOTHING, SHOW, HIDE, HIDE_AND_OPEN, OPEN }
+class SaverLogic {
+    enum class State { NORMAL, OFF, SAVER }
+    enum class Do { NOTHING, SHOW, HIDE, OPEN }
 
     var state = State.NORMAL; private set
-    private var wanted = false
-    /** Wir warten darauf, dass das Radio den Bildschirm einschaltet. */
-    val opening get() = state == State.LEAVING || wanted
+    /** Schoner bei dunklem Bildschirm verlangt: Wir warten darauf, dass das Radio einschaltet. */
+    var opening = false; private set
 
     /** Schoner-Taste gedrückt. */
-    fun key(): Do {
-        split = true
-        return when (state) {
-            State.NORMAL -> { state = State.SAVER; Do.SHOW }
-            State.SAVER -> reset()
-            State.OFF -> if (wanted) Do.NOTHING else { wanted = true; Do.OPEN }
-            State.LEAVING -> Do.NOTHING
-        }
+    fun key(): Do = when (state) {
+        State.NORMAL -> { state = State.SAVER; Do.SHOW }
+        State.SAVER -> reset()
+        State.OFF -> if (opening) Do.NOTHING else { opening = true; Do.OPEN }
     }
 
     /** Das Radio hat den Bildschirm ausgeschaltet. */
-    fun closed(): Do = when (state) {
-        State.NORMAL -> { state = State.OFF; Do.NOTHING }
-        State.SAVER -> if (split) { state = State.OFF; Do.HIDE }
-                       else { state = State.LEAVING; Do.HIDE_AND_OPEN }   // 3. Druck: gleich wieder einschalten
-        else -> Do.NOTHING
+    fun closed(): Do {
+        val was = state
+        state = State.OFF
+        return if (was == State.SAVER) Do.HIDE else Do.NOTHING
     }
 
     /** Das Radio hat den Bildschirm eingeschaltet. [urgent]: wegen Rückwärtsgang oder Anruf, dann kein Schoner. */
     fun opened(urgent: Boolean): Do {
-        val show = state == State.OFF && !urgent && (!split || wanted)
-        wanted = false
+        val show = opening && !urgent
+        opening = false
         if (state == State.SAVER && !urgent) return Do.NOTHING
         state = if (show) State.SAVER else State.NORMAL
         return if (show) Do.SHOW else Do.HIDE
     }
 
     /** Antippen, Rückwärtsgang, Anruf, Zündung aus/an: immer zurück zum normalen Bildschirm. */
-    fun reset(): Do { state = State.NORMAL; wanted = false; return Do.HIDE }
+    fun reset(): Do { state = State.NORMAL; opening = false; return Do.HIDE }
 
-    /** Das Wiedereinschalten kam nicht an: Der Bildschirm ist aus, der nächste Druck zeigt den Schoner. */
-    fun stuck() { wanted = false; if (state == State.LEAVING) state = State.OFF }
+    /** Das Einschalten kam nicht an: Der Bildschirm bleibt aus, bis wieder gedrückt wird. */
+    fun stuck() { opening = false }
 }
 
 /** Bildschirmschoner: hört auf die Meldungen „Bildschirm aus/an“ des Radios, die Tasten selbst bleiben unverändert. */
@@ -131,15 +123,12 @@ object Saver {
         if (started) return
         started = true
         app = c.applicationContext
-        val sp = app.getSharedPreferences("saver", Context.MODE_PRIVATE)
-        logic.split = sp.getBoolean("split", false)
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 val now = SystemClock.elapsedRealtime()
                 if (i.getIntExtra("key_event_id", 0) != KEY_RUN_APP || now - keyAt < 400) return
                 keyAt = now
                 if (calling || isReverse()) return
-                if (!logic.split) sp.edit().putBoolean("split", true).apply()
                 val before = logic.state
                 val d = logic.key()
                 Log.i(TAG, "Schoner-Taste: $before → ${logic.state}")
@@ -204,7 +193,6 @@ object Saver {
             SaverLogic.Do.NOTHING -> {}
             SaverLogic.Do.SHOW -> show()
             SaverLogic.Do.HIDE -> hide()
-            SaverLogic.Do.HIDE_AND_OPEN -> { hide(); open(0) }
             SaverLogic.Do.OPEN -> open(0)
         }
     }
