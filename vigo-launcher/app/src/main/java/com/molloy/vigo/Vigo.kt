@@ -53,10 +53,35 @@ class KeysService : AccessibilityService() {
     companion object {
         @Volatile var inst: KeysService? = null
         private fun act(ctx: Context, a: Int) {
-            val s = inst
-            if (s == null || !s.performGlobalAction(a))
-                Toast.makeText(ctx, "Tasten-Dienst von Vigo Start ist nicht eingeschaltet", Toast.LENGTH_LONG).show()
+            if (inst?.performGlobalAction(a) == true) return
+            // Dienst aus: einschalten und den Tastendruck gleich nachholen
+            if (inst == null && enable(ctx)) {
+                h.postDelayed({ if (inst?.performGlobalAction(a) != true) hint(ctx) }, 1500)
+                return
+            }
+            hint(ctx)
         }
+        private fun hint(ctx: Context) = Toast.makeText(ctx, "Tasten-Dienst von Vigo Start ist nicht eingeschaltet", Toast.LENGTH_LONG).show()
+
+        private val h = Handler(Looper.getMainLooper())
+        /** Android schaltet den Dienst ab, wenn das Radio die App beim Ausschalten beendet: nach jedem Start prüfen. */
+        fun guard(ctx: Context) {
+            val app = ctx.applicationContext
+            for (s in longArrayOf(4, 15, 45)) h.postDelayed({ if (inst == null) enable(app) }, s * 1000)
+        }
+        /** Nur diesen Dienst eintragen, andere Bedienungshilfen bleiben. Braucht das per ADB gegebene Recht. */
+        private fun enable(ctx: Context): Boolean = try {
+            val cr = ctx.contentResolver
+            val key = android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            val me = android.content.ComponentName(ctx, KeysService::class.java).flattenToString()
+            val others = (android.provider.Settings.Secure.getString(cr, key) ?: "").split(':').filter { it.isNotEmpty() && it != me }
+            // Schon eingetragen, aber nicht verbunden: erst austragen, damit Android neu verbindet
+            android.provider.Settings.Secure.putString(cr, key, others.joinToString(":"))
+            android.provider.Settings.Secure.putString(cr, key, (others + me).joinToString(":"))
+            android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            android.util.Log.i("VigoKeys", "Tasten-Dienst eingeschaltet")
+            true
+        } catch (e: SecurityException) { android.util.Log.w("VigoKeys", "Recht fehlt: ${e.message}"); false }
         fun recents(ctx: Context) = act(ctx, GLOBAL_ACTION_RECENTS)
         fun back(ctx: Context) = act(ctx, GLOBAL_ACTION_BACK)
     }
