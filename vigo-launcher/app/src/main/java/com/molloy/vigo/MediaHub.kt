@@ -126,8 +126,11 @@ object MediaHub {
         changed()
     }
 
+    /** Steuerung übers WLAN statt über Bluetooth. Im Kopfhörer-Modus immer: Ein Bluetooth-„Play“ vom Radio zieht den Ton aufs Auto. */
+    private val viaBridge get() = fromPhone || AudioSwitch.mode == "kopf"
+
     fun playPause(ctx: Context) {
-        if (fromPhone) {
+        if (viaBridge) {
             val start = !playing
             PhoneMedia.send(ctx, "toggle")
             // Ton liegt auf dem Radio, aber das Radio pausiert sofort wieder → Lautsprecher zurückholen
@@ -177,13 +180,13 @@ object MediaHub {
     }
 
     fun next(ctx: Context) {
-        if (fromPhone) { PhoneMedia.send(ctx, "next"); return }
+        if (viaBridge) { PhoneMedia.send(ctx, "next"); return }
         val c = controller
         if (c != null) c.transportControls.skipToNext() else key(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
     }
 
     fun prev(ctx: Context) {
-        if (fromPhone) { PhoneMedia.send(ctx, "prev"); return }
+        if (viaBridge) { PhoneMedia.send(ctx, "prev"); return }
         val c = controller
         if (c != null) c.transportControls.skipToPrevious() else key(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
     }

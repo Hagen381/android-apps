@@ -993,6 +993,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         var head: android.bluetooth.BluetoothDevice? = null
         var playedAt = 0L
         var wasCon: Boolean? = null
+        var lastA: android.bluetooth.BluetoothDevice? = null
+        var jumpHead: android.bluetooth.BluetoothDevice? = null; var jumpAt = 0L
+        var playing = false; var playStart = 0L
         while (running) {
             var pause = 5000L
             try {
@@ -1007,7 +1010,27 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     wasCon = con
                     watchMusic(ad, radio, con)
                     val a = activeA2dp(ad)
-                    val p = if (a != null && a.address != radio.address) mediaSessions().firstOrNull { plays(it) } else null
+                    val any = mediaSessions().firstOrNull { plays(it) }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (any != null && !playing) playStart = now
+                    playing = any != null
+                    // „Play“ vom Radio (Lenkradtaste, Radio-App) zieht den Ton aufs Auto, obwohl Kopfhörer gewählt sind.
+                    // Erkennbar daran, dass Sprung und Beginn der Wiedergabe zusammenfallen → zurückholen.
+                    val la = lastA
+                    if (con && a?.address == radio.address && la != null && la.address != radio.address) { jumpHead = la; jumpAt = now }
+                    lastA = a
+                    val jh = jumpHead
+                    if (jh != null) {
+                        if (now - jumpAt > 5000 || audioWishAt > jumpAt - 5000 || a?.address != radio.address) jumpHead = null
+                        else if (playing && kotlin.math.abs(playStart - jumpAt) < 4000 && isConnected(jh)) {
+                            jumpHead = null
+                            val ok = synchronized(switchLock) { toHead(ad, jh, true) }
+                            log("Play vom Radio hat den Ton aufs Auto gezogen – zurück auf ${jh.name}: ${if (ok) "ok" else "nein"}")
+                            lastA = activeA2dp(ad)
+                            continue
+                        }
+                    }
+                    val p = if (a != null && a.address != radio.address) any else null
                     if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime() }
                     // Ton bewusst aufs Auto gelegt: dann soll er mit dem Radio enden
                     else if (a != null && a.address == radio.address) { player = null; head = null }
@@ -1021,14 +1044,14 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     /** Zeitpunkt der letzten Wahl „Auto“ oder „Kopfhörer“ am Radio – sie hat Vorrang vor der Wache. */
     @Volatile private var audioWishAt = 0L
 
-    /** Radio geht an, während die Kopfhörer spielen: Das Handy legt den Ton dann aufs Auto. Bis 45 s lang zurückholen
+    /** Radio geht an, während die Kopfhörer spielen: Das Handy legt den Ton dann aufs Auto. Bis 90 s lang zurückholen
      *  (höchstens dreimal) und eine dadurch ausgelöste Pause aufheben. */
     private fun keepOnHead(ad: android.bluetooth.BluetoothAdapter, radio: android.bluetooth.BluetoothDevice,
                            p: android.media.session.MediaController, h: android.bluetooth.BluetoothDevice) {
         log("Radio an, Kopfhörer spielen gerade – Ton bleibt auf den Kopfhörern")
         val start = android.os.SystemClock.elapsedRealtime()
         var event = start; var switches = 0; var resumes = 0; var still = 0
-        while (running && android.os.SystemClock.elapsedRealtime() - start < 45_000) {
+        while (running && android.os.SystemClock.elapsedRealtime() - start < 90_000) {
             if (audioWishAt > start) { log("Ausgabe am Radio gewählt – Kopfhörer-Wache endet"); return }
             if (!isConnected(h)) { log("Kopfhörer nicht mehr verbunden – Wiedergabe bleibt wie sie ist"); return }
             if (!isConnected(radio)) return
