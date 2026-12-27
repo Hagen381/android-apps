@@ -100,10 +100,6 @@ class MainActivity : Activity() {
         })
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
         pill(pAudio)
-        // Tacho: kleines Symbol
-        top.addView(Pill(this, R.drawable.ic_speed, "") { startActivity(Intent(this, TachoActivity::class.java)) }.apply {
-            tx.visibility = View.GONE; setPadding(dp(16), 0, dp(16), 0)
-        }, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(8) })
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(icon(R.drawable.ic_sun, Sport.RED_SOFT, 18))
         bright = android.widget.SeekBar(this).apply {
@@ -172,16 +168,14 @@ class MainActivity : Activity() {
             topMargin = dp(282)
         })
 
-        // Unten: vier Kacheln
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val tiles = listOf(
-            sportTile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
-            sportTile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
-            sportTile(R.drawable.ic_cast, "Mirror") { startActivity(Intent(this, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true)) },
-            sportTile(R.drawable.ic_light, "Glow") { startActivity(Intent(this, LightActivity::class.java)) })
-        tiles.forEachIndexed { i, t ->
-            bottom.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(20) })
-        }
+        // Unten: fünf Kacheln; „Fahrzeug“ öffnet den Tacho, dort Umschalter zur Telemetrie
+        fun tile(res: Int, text: String, open: () -> Unit) = res to (text to open)
+        val bottom = tileRow(listOf(
+            tile(R.drawable.ic_speed, "Fahrzeug") { startActivity(Intent(this, TachoActivity::class.java)) },
+            tile(R.drawable.ic_nav, "Navigation") { launchPackage(PKG_MAPS) },
+            tile(R.drawable.ic_music, "Musik") { startActivity(Intent(this, PlayerActivity::class.java)) },
+            tile(R.drawable.ic_cast, "Mirror") { startActivity(Intent(this, NaviActivity::class.java).putExtra(NaviActivity.EXTRA_MIRROR, true)) },
+            tile(R.drawable.ic_light, "Glow") { startActivity(Intent(this, LightActivity::class.java)) }))
         root.addView(bottom, FrameLayout.LayoutParams(-1, dp(118), Gravity.BOTTOM))
 
         setContentView(root)

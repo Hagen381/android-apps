@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.*
 
@@ -287,6 +288,20 @@ fun Activity.plateButton(s: String, onClick: () -> Unit): TextView = TextView(th
     text = s; textSize = 17f; typeface = exo(true); setTextColor(Color.WHITE); gravity = Gravity.CENTER; setSingleLine(true)
     background = sportPlate(); isClickable = true; setOnClickListener { onClick() }
 }
+
+/** Umschalter „Tacho | Telemetrie“ der Fahrzeug-Seiten; [sel] = gezeigte Seite, Tippen auf die andere ruft [onOther]. */
+fun Context.vehicleTabs(sel: Int, onOther: () -> Unit): LinearLayout = LinearLayout(this).apply {
+    val q = dp(3); setPadding(q, q, q, q); background = sportPlate()
+    listOf("Tacho", "Telemetrie").forEachIndexed { i, s ->
+        addView(TextView(context).apply {
+            text = s; textSize = 17f; typeface = exo(true); gravity = Gravity.CENTER; setSingleLine(true)
+            if (i == sel) { setTextColor(Color.WHITE); background = plate(true).apply { cornerRadius = dpf(9f); setStroke(0, 0) } }
+            else { setTextColor(0xFFC8C8CC.toInt()); background = tapArea(9f); isClickable = true; setOnClickListener { onOther() } }
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+    }
+}
+/** Lage des Umschalters: neben dem Haus, auf beiden Seiten gleich. */
+fun Activity.placeTabs(root: FrameLayout, sel: Int, onOther: () -> Unit) = place(root, vehicleTabs(sel, onOther), 100, 12, 276, 46)
 
 /** Knopf ohne Kasten für die LED-Seiten. */
 fun Activity.flatButton(s: String, onClick: () -> Unit): TextView = plateButton(s, onClick).apply { background = tapArea(12f) }

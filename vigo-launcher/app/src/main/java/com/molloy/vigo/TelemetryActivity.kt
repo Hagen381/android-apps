@@ -19,7 +19,7 @@ class TelemetryActivity : Activity() {
         page = TelemetryPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        place(root, flatButton("‹ Tacho") { finish() }, 932, 12, 122, 46)
+        placeTabs(root, 1) { finish(); overridePendingTransition(0, 0) }
         placeBadge(root)
         page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
         val faults = android.view.View(this).apply {
@@ -63,7 +63,6 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT
         led.background(c, gTop.map { it.d }, 0x30)
-        led.num(c, "MOTOR TELEMETRIE", 102f, 43f, 22f, Dc.WHITE, left, maxW = 272f)
         var x = 396f
         for ((s, k) in listOf("normal" to gr, "beobachten" to ye, "schlecht" to rd)) {
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(x, 37f, 7f, dp.p)

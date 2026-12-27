@@ -58,7 +58,7 @@ class TachoActivity : Activity() {
         page = TachoPage(this)
         root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        place(root, flatButton("Motor Telemetrie ›") { startActivity(android.content.Intent(this, TelemetryActivity::class.java)) }, 530, 12, 220, 52)
+        placeTabs(root, 0) { startActivity(android.content.Intent(this, TelemetryActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)); overridePendingTransition(0, 0) }
         // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
         gpsTx = flatButton("suche GPS …") { refreshGps() }.apply { textSize = 15f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(8), 0) }
         place(root, gpsTx, 762, 12, 292, 46)
@@ -324,8 +324,8 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         led.background(c, listOf(speed, rpm))
         if (!Obd.live) {
-            dp.text(c, "Drehzahl, Tank, Verbrauch:", 102f, 32f, 16f, Dc.YELLOW, Paint.Align.LEFT)
-            dp.text(c, "nur Beispielwerte (kein OBD)", 102f, 53f, 16f, Dc.YELLOW, Paint.Align.LEFT)
+            dp.text(c, "Drehzahl, Tank, Verbrauch:", 640f, 32f, 16f, Dc.YELLOW)
+            dp.text(c, "nur Beispielwerte (kein OBD)", 640f, 53f, 16f, Dc.YELLOW)
         }
         for (d in listOf(speed, rpm, tank, cons)) led.face(c, d)
         dp.text(c, "km/h ›", 270f, 364f, 18f, Dc.SUB); dp.text(c, "U/min ›", 1010f, 364f, 18f, Dc.SUB)

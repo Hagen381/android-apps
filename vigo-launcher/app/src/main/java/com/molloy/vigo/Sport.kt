@@ -150,6 +150,15 @@ fun Context.sportTile(iconRes: Int, text: String, textSp: Float = 21f, iconDp: I
         })
     }
 
+/** Kachelreihe des Startbildschirms: gleich breite Kacheln aus Symbol, Text und Aktion. */
+fun Context.tileRow(tiles: List<Pair<Int, Pair<String, () -> Unit>>>): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        tiles.forEachIndexed { i, (res, t) ->
+            addView(sportTile(res, t.first, 20f, 36, t.second), LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(16) })
+        }
+    }
+
 /** Kopf für Unterseiten: Home-Knopf links, Titel in Orbitron. */
 fun android.app.Activity.sportHeader(title: String, right: android.view.View?): LinearLayout =
     LinearLayout(this).apply {
