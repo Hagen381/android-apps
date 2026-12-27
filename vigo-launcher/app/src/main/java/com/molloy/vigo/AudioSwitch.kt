@@ -32,7 +32,8 @@ object AudioSwitch {
             var reply: String? = null
             try {
                 DatagramSocket().use { s ->
-                    s.broadcast = true; s.soTimeout = 4000
+                    // Umschalten kann dauern: notfalls verbindet das Handy die Kopfhörer erst neu
+                    s.broadcast = true; s.soTimeout = if (m == "?" || mode == "?") 4000 else 45_000
                     val q = "VIGONAVI-AUDIO $m ${radioName()}".toByteArray()
                     for (a in LightLink.targets(app)) try { s.send(DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
                     val buf = ByteArray(512); val pk = DatagramPacket(buf, buf.size)
@@ -88,6 +89,7 @@ object AudioSwitch {
         val toAuto = mode == "kopf"
         val wasPlaying = MediaHub.playing
         ask(ctx, if (toAuto) "auto" else "kopf") {
+            if (lastError.isNotEmpty()) android.widget.Toast.makeText(ctx.applicationContext, "Umschalten: $lastError", android.widget.Toast.LENGTH_LONG).show()
             // Nach dem Rückwechsel gibt das Radio der Bluetooth-Musik erst wieder Ton, wenn seine Musik-App kurz offen war
             if (toAuto && wasPlaying && mode == "auto" && lastError.isEmpty()) MediaHub.resumeOnRadio(ctx, 2000)
         }

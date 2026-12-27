@@ -196,9 +196,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     continue
                 }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
-                    val r = audio(String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO "))
-                    val b = r.toByteArray()
-                    try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
+                    val arg = String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO ")
+                    val addr = p.address; val port = p.port
+                    // Das Radio schickt an mehrere Adressen: gleicher Absender-Port = derselbe Tastendruck
+                    val key = "a${addr.hostAddress}:$port"; val now = android.os.SystemClock.elapsedRealtime()
+                    if (volSeen.put(key, now)?.let { now - it < 3000 } == true) continue
+                    // Eigener Thread: Kopfhörer neu verbinden dauert einige Sekunden, die Brücke muss solange weiter antworten
+                    thread(name = "audio") {
+                        val b = audio(arg).toByteArray()
+                        try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                    }
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-STOP ")) {
                     // App beenden – nur Apps aus der Mirror-Liste, nichts anderes
                     val pkg = String(p.data, 0, p.length).removePrefix("VIGONAVI-STOP ").trim()
@@ -223,7 +230,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     }
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-LOG?")) {
                     val crash = try { File(CRASH).takeIf { it.exists() }?.readText()?.takeLast(2500) } catch (_: Exception) { null }
-                    val prev = try { File(LOGF).readLines().takeLast(25).joinToString("\n") } catch (_: Exception) { "" }
+                    val prev = try { File(LOGF).readLines().let { z -> val ton = Regex("Kopfh|Ton |Audio|Musik|Bluetooth|Wiedergabe"); z.dropLast(25).filter { ton.containsMatchIn(it) && "Diagnose" !in it }.map { it.take(200) }.takeLast(45) + "---" + z.takeLast(25) }.joinToString("\n") } catch (_: Exception) { "" }
                     val r = (status() + "\n--- Datei-Protokoll ---\n" + prev + (if (crash != null) "\n--- Absturz ---\n" + crash else "")).toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
@@ -366,7 +373,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val con = ad.bondedDevices.filter { connected(it) }
             fun isRadio(d: android.bluetooth.BluetoothDevice) = radioName.isNotEmpty() && (d.name ?: "").equals(radioName, true)
             val radio = con.firstOrNull { isRadio(it) }
-            val kopf = con.firstOrNull { !isRadio(it) && it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+            val koepfe = con.filter { !isRadio(it) && it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+            // Mehrere Audiogeräte: das mit stehendem Musikkanal zuerst
+            val kopf = koepfe.firstOrNull { musicOn(ad, it) == true } ?: koepfe.firstOrNull()
             val active = try {
                 (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice
             } catch (_: Throwable) { null }
@@ -375,13 +384,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val target = if (mode == "auto") radio else kopf
                 if (target == null) return if (mode == "kopf") "AUDIO FEHLER keine Kopfhörer verbunden" else "AUDIO FEHLER Radio nicht per Bluetooth verbunden"
                 try {
-                    ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, target, 0)
-                    log("Audio auf ${target.name} umgeschaltet")
+                    val ok = synchronized(switchLock) { if (mode == "auto") activate(ad, target) else toHead(ad, target, true) }
+                    log("Audio auf ${target.name}: ${if (ok) "umgeschaltet" else "NICHT umgeschaltet"} – ${musicState(ad)}")
+                    if (!ok) return if (mode == "kopf") "AUDIO FEHLER Kopfhörer nehmen keine Musik an" else "AUDIO FEHLER Auto nimmt keine Musik an"
                 } catch (e: Throwable) {
                     val m = "${(e.cause ?: e).javaClass.simpleName}: ${(e.cause ?: e).message}"
                     log("Audio umschalten verweigert: $m"); return "AUDIO FEHLER $m".take(300)
                 }
-                Thread.sleep(800)
             }
             val now = try { (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice } catch (_: Throwable) { active }
             val st = when { now == null -> "?"; isRadio(now) -> "auto"; else -> "kopf" }
@@ -871,6 +880,111 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         (ad.javaClass.getMethod("getActiveDevices", Int::class.javaPrimitiveType).invoke(ad, 2) as? List<*>)?.firstOrNull() as? android.bluetooth.BluetoothDevice
     } catch (_: Throwable) { null }
 
+    // ---- Musikkanal (A2DP bzw. LE Audio) ----
+    // Ein Gerät kann „verbunden“ sein, obwohl nur Telefonie oder die Hersteller-App dranhängt. Dann fehlt es in der
+    // Medienausgabe des Handys und lässt sich nicht als Ausgabe wählen. Deshalb den Musikkanal selbst prüfen.
+    private val switchLock = Any()
+    private val profiles = java.util.concurrent.ConcurrentHashMap<Int, android.bluetooth.BluetoothProfile>()
+    private val profileAsked = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private fun profile(ad: android.bluetooth.BluetoothAdapter, id: Int): android.bluetooth.BluetoothProfile? {
+        profiles[id]?.let { return it }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (profileAsked[id]?.let { now - it < 60_000 } == true) return null
+        profileAsked[id] = now
+        val latch = java.util.concurrent.CountDownLatch(1)
+        try {
+            ad.getProfileProxy(ctx, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(p: Int, x: android.bluetooth.BluetoothProfile) { profiles[id] = x; latch.countDown() }
+                override fun onServiceDisconnected(p: Int) { profiles.remove(id); profileAsked.remove(id) }
+            }, id)
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Throwable) { log("Musikkanal $id nicht abfragbar: ${(e.cause ?: e).message}") }
+        return profiles[id]
+    }
+    private val BT_A2DP = 2
+    private val BT_LEAUDIO = 22
+
+    /** Steht der Musikkanal? null = nicht feststellbar. */
+    private fun musicOn(ad: android.bluetooth.BluetoothAdapter, d: android.bluetooth.BluetoothDevice): Boolean? {
+        val a = profile(ad, BT_A2DP) ?: return null
+        return try {
+            a.getConnectionState(d) == 2 || try { profile(ad, BT_LEAUDIO)?.getConnectionState(d) == 2 } catch (_: Throwable) { false }
+        } catch (_: Throwable) { null }
+    }
+
+    /** Für das Protokoll: alle verbundenen Audiogeräte mit Musikkanal und das aktive Gerät. */
+    private fun musicState(ad: android.bluetooth.BluetoothAdapter): String =
+        (ad.bondedDevices ?: emptySet()).filter { isConnected(it) && it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO }
+            .joinToString(", ") { "${it.name} Musikkanal ${when (musicOn(ad, it)) { true -> "ja"; false -> "NEIN"; null -> "?" }}" } +
+            "; Ton auf ${activeA2dp(ad)?.name ?: "keinem Bluetooth-Gerät"}"
+
+    private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
+        val end = android.os.SystemClock.elapsedRealtime() + ms
+        while (android.os.SystemClock.elapsedRealtime() < end) { if (ok()) return true; Thread.sleep(250) }
+        return ok()
+    }
+
+    /** Als Musikausgabe wählen und nachsehen, ob es wirklich geklappt hat. */
+    private fun activate(ad: android.bluetooth.BluetoothAdapter, d: android.bluetooth.BluetoothDevice): Boolean {
+        val r = ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, d, 0)
+        if (r == false) log("Android lehnt ${d.name} als Ausgabe ab")
+        return waitFor(3000) { activeA2dp(ad)?.address == d.address }
+    }
+
+    /** Fehlenden Musikkanal aufbauen, ohne die Verbindung zu trennen. */
+    private fun openMusic(ad: android.bluetooth.BluetoothAdapter, d: android.bluetooth.BluetoothDevice): Boolean {
+        val r = try { d.javaClass.getMethod("connect").invoke(d) } catch (e: Throwable) { "Fehler ${(e.cause ?: e).message}" }
+        val ok = waitFor(7000) { musicOn(ad, d) == true }
+        log("Musikkanal von ${d.name} fehlte – neu aufgebaut: ${if (ok) "ok" else "nein ($r)"}")
+        return ok
+    }
+
+    /** Ton auf die Kopfhörer. Fehlt der Musikkanal, wird er aufgebaut; mit [hard] notfalls die Bluetooth-Verbindung der
+     *  Kopfhörer einmal getrennt und neu hergestellt (die Kopplung bleibt bestehen). */
+    private fun toHead(ad: android.bluetooth.BluetoothAdapter, h: android.bluetooth.BluetoothDevice, hard: Boolean): Boolean {
+        val player = try { mediaSessions().firstOrNull { plays(it) } } catch (_: Throwable) { null }
+        fun done(): Boolean {
+            // Beim Wechsel hält das Handy die Wiedergabe manchmal an
+            if (player != null && !waitFor(1500) { plays(player) }) { player.transportControls.play(); log("Wiedergabe nach dem Umschalten fortgesetzt") }
+            return true
+        }
+        if (musicOn(ad, h) != false || openMusic(ad, h)) if (activate(ad, h)) return done()
+        if (!hard) return false
+        log("Kopfhörer reagieren nicht – trenne und verbinde ${h.name} neu")
+        h.javaClass.getMethod("disconnect").invoke(h)
+        waitFor(5000) { !isConnected(h) }
+        Thread.sleep(1500)
+        h.javaClass.getMethod("connect").invoke(h)
+        val da = waitFor(10_000) { isConnected(h) && musicOn(ad, h) != false }
+        log("Kopfhörer neu verbunden: ${if (da) "ok" else "nein"}")
+        return da && activate(ad, h) && done()
+    }
+
+    // Wache für den Musikkanal: verliert ihn ein Kopfhörer, während das Auto verbunden ist, höchstens zweimal nachhelfen
+    private var lastMusicState = ""
+    private var missingSince = 0L
+    private var musicTries = 0
+    private fun watchMusic(ad: android.bluetooth.BluetoothAdapter, radio: android.bluetooth.BluetoothDevice, radioCon: Boolean) {
+        val s = musicState(ad)
+        if (s != lastMusicState) { lastMusicState = s; log("Bluetooth-Ton: $s") }
+        if (!radioCon) { missingSince = 0L; musicTries = 0; return }
+        val sink = android.os.ParcelUuid.fromString("0000110B-0000-1000-8000-00805F9B34FB")
+        val h = ad.bondedDevices.firstOrNull { it.address != radio.address && isConnected(it) &&
+            it.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO &&
+            it.uuids?.contains(sink) == true && musicOn(ad, it) == false }
+        // Schon zwei Musikgeräte verbunden: nichts tun, sonst wirft das Handy eines davon hinaus
+        if (h == null || (profiles[BT_A2DP]?.connectedDevices?.size ?: 2) >= 2) { missingSince = 0L; return }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (missingSince == 0L) { missingSince = now; return }
+        if (now - missingSince < 8000 || musicTries >= 2) return
+        musicTries++; missingSince = 0L
+        synchronized(switchLock) {
+            val before = activeA2dp(ad)
+            // Nur anmelden, nicht umschalten: lag der Ton auf dem Auto, bleibt er dort
+            if (openMusic(ad, h) && before != null && activeA2dp(ad)?.address != before.address) activate(ad, before)
+        }
+    }
+
     private fun headWatchLoop() {
         btAdapter() // meldet auch die Mediendienste an, muss zuerst laufen
         try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen)") }
@@ -891,6 +1005,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                         if (con) keepOnHead(ad, radio, p0, h0) else keepPlaying(ad, p0, h0)
                     }
                     wasCon = con
+                    watchMusic(ad, radio, con)
                     val a = activeA2dp(ad)
                     val p = if (a != null && a.address != radio.address) mediaSessions().firstOrNull { plays(it) } else null
                     if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime() }
@@ -920,10 +1035,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             if (activeA2dp(ad)?.address == radio.address) {
                 if (switches >= 3) { log("Ton springt immer wieder aufs Auto – aufgegeben"); return }
                 switches++; still = 0
-                ad.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType).invoke(ad, h, 0)
-                Thread.sleep(800)
+                val ok = synchronized(switchLock) { if (audioWishAt > start) false else toHead(ad, h, switches == 3) }
                 event = android.os.SystemClock.elapsedRealtime()
-                log("Ton zurück auf die Kopfhörer (Versuch $switches): ${if (activeA2dp(ad)?.address == h.address) "ok" else "noch nicht"}")
+                log("Ton zurück auf die Kopfhörer (Versuch $switches): ${if (ok) "ok" else "noch nicht"} – ${musicState(ad)}")
                 continue
             }
             still = if (plays(p)) 0 else still + 1
