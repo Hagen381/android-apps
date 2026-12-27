@@ -25,6 +25,7 @@ object AudioSwitch {
     private fun radioName(): String = try { BluetoothAdapter.getDefaultAdapter()?.name ?: "" } catch (_: Exception) { "" }
 
     private var misses = 0
+    @Volatile private var phone: java.net.InetAddress? = null
 
     private fun ask(ctx: Context, m: String, quiet: Boolean = false, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
@@ -33,11 +34,16 @@ object AudioSwitch {
             try {
                 DatagramSocket().use { s ->
                     // Umschalten kann dauern: notfalls verbindet das Handy die Kopfhörer erst neu
-                    s.broadcast = true; s.soTimeout = if (m == "?" || mode == "?") 4000 else 45_000
+                    val end = android.os.SystemClock.elapsedRealtime() + if (m == "?" || mode == "?") 4000 else 45_000
+                    s.broadcast = true; s.soTimeout = 1000
                     val q = "VIGONAVI-AUDIO $m ${radioName()}".toByteArray()
-                    for (a in LightLink.targets(app)) try { s.send(DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
                     val buf = ByteArray(512); val pk = DatagramPacket(buf, buf.size)
-                    s.receive(pk); reply = String(pk.data, 0, pk.length, Charsets.UTF_8)
+                    // Im WLAN gehen Pakete verloren: jede Sekunde nachfragen, auch direkt an die letzte Adresse des Handys.
+                    // Gleicher Absender-Port → die Brücke schaltet nur einmal und wiederholt sonst nur ihre Antwort.
+                    while (reply == null && android.os.SystemClock.elapsedRealtime() < end) {
+                        for (a in (LightLink.targets(app) + listOfNotNull(phone)).distinct()) try { s.send(DatagramPacket(q, q.size, a, 27185)) } catch (_: Exception) { }
+                        try { s.receive(pk); reply = String(pk.data, 0, pk.length, Charsets.UTF_8); phone = pk.address } catch (_: java.net.SocketTimeoutException) { }
+                    }
                 }
             } catch (_: Exception) { }
             val r = reply

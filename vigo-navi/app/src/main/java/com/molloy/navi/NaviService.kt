@@ -199,11 +199,20 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val arg = String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO ")
                     val addr = p.address; val port = p.port
                     // Das Radio schickt an mehrere Adressen: gleicher Absender-Port = derselbe Tastendruck
-                    val key = "a${addr.hostAddress}:$port"; val now = android.os.SystemClock.elapsedRealtime()
-                    if (volSeen.put(key, now)?.let { now - it < 3000 } == true) continue
+                    // Nachfragen (Antwort verloren gegangen) bekommen dieselbe Antwort noch einmal, geschaltet wird nur einmal
+                    val key = "${addr.hostAddress}:$port $arg"; val now = android.os.SystemClock.elapsedRealtime()
+                    audioSeen.entries.removeAll { now - it.value.first > 60_000 }
+                    val old = audioSeen[key]
+                    if (old != null) {
+                        val b = old.second.toByteArray()
+                        if (b.isNotEmpty()) try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                        continue
+                    }
+                    audioSeen[key] = now to ""
                     // Eigener Thread: Kopfhörer neu verbinden dauert einige Sekunden, die Brücke muss solange weiter antworten
                     thread(name = "audio") {
-                        val b = audio(arg).toByteArray()
+                        val r = audio(arg); audioSeen[key] = now to r
+                        val b = r.toByteArray()
                         try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
                     }
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-STOP ")) {
@@ -434,6 +443,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     private val volSeen = HashMap<String, Long>()
+    private val audioSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
 
     /** Medienlautstärke einen Schritt ändern – nur wenn der Ton wirklich auf den Kopfhörern liegt.
      *  Antwort: "LAUT <Stand> <Höchstwert>", "LAUTNEIN <auto|?>" oder "LAUTFEHLER …". */
