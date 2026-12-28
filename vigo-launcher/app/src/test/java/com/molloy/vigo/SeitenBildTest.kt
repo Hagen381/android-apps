@@ -19,9 +19,12 @@ class SeitenBildTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private fun shot(name: String, v: View) {
         v.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 1280, 720)
+        center(v)
         val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
         File("build/seiten").mkdirs(); File("build/seiten/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    /** Ohne Fenster rückt TextView mittigen Text erst nach diesem Aufruf an seine Stelle. */
+    private fun center(v: View) { if (v is android.widget.TextView) v.onPreDraw(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) center(v.getChildAt(i)) }
     private fun both(name: String, f: () -> View) { for (blue in listOf(false, true)) { Theme.blue = blue; shot(name + if (blue) "_blau" else "_rot", f()) }; Theme.blue = false }
 
     /** Seite mit Umschalter an seiner echten Stelle. */

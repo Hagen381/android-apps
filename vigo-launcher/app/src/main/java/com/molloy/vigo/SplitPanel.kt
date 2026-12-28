@@ -99,7 +99,7 @@ class SplitPanel(private val a: Activity, private val host: SplitHost, private v
                 background = a.withRipple(ChamferBg(a, 12f, false)); mark(on)
                 contentDescription = s; isClickable = true; setOnClickListener { if (!on) host.splitTab(i) }
                 addView(a.icon(ic, if (on) Col.WHITE else Sport.RED, 30))
-                addView(a.sportLabel(s, if (size == 0) 14f else 16f, Col.WHITE, a.exo(true)).apply { setPadding(0, a.dp(5), 0, 0) })
+                addView(a.sportLabel(s, if (size == 0) 14f else 16f, Col.WHITE, a.exo(true)).apply { setPadding(0, a.dp(5), 0, 0) }, LinearLayout.LayoutParams(-2, -2))
             }, 12 + i * (b + g), 630, b, 78)
         }
     }
@@ -107,18 +107,18 @@ class SplitPanel(private val a: Activity, private val host: SplitHost, private v
     // ---------- Start ----------
 
     private fun buildStart() {
-        val x2 = intArrayOf(212, 312, 414)[size]; val half = intArrayOf(176, 276, 374)[size]
+        val x2 = intArrayOf(208, 308, 408)[size]; val half = intArrayOf(172, 272, 372)[size]
         clock = txt("00:00", floatArrayOf(84f, 96f, 112f)[size], Col.WHITE, 14, intArrayOf(20, 26, 24)[size], intArrayOf(364, 400, 536)[size], num = true)
             .apply { setShadowLayer(a.dpf(16f), 0f, 0f, tc(0xFFFF2A14.toInt())) }
         date = txt("", floatArrayOf(20f, 21f, 23f)[size], Sport.RED_TEXT, 14, intArrayOf(124, 148, 160)[size], intArrayOf(364, 400, 536)[size])
         val gym = Tile(a, R.drawable.ic_gym, "Gym", 20f) { host.splitZiel(1) }; val home = Tile(a, R.drawable.ic_home, "Zu Hause", 20f) { host.splitZiel(2) }
         when (size) {
-            0 -> { put(gym, 24, 166, 176, 60); put(home, 212, 166, 176, 60) }
+            0 -> { put(gym, 24, 166, 172, 60); put(home, 208, 166, 172, 60) }
             1 -> { put(gym, 424, 30, 156, 56); put(home, 424, 98, 156, 56) }
-            else -> { put(gym, 560, 30, 224, 66); put(home, 560, 110, 224, 66) }
+            else -> { put(gym, 556, 30, 224, 66); put(home, 556, 110, 224, 66) }
         }
         val m = MusicCard(a, size == 0) { host.splitTab(3) }; card = m
-        put(m, 24, intArrayOf(242, 200, 210)[size], w - 24 - (if (size == 0) 4 else 12), if (size == 0) 196 else 150)
+        put(m, 24, intArrayOf(242, 200, 210)[size], w - 36, if (size == 0) 196 else 150)
         val y1 = intArrayOf(454, 370, 380)[size]; val h1 = intArrayOf(74, 112, 108)[size]
         val y2 = intArrayOf(540, 498, 504)[size]; val h2 = intArrayOf(74, 112, 108)[size]
         val big = size > 0
@@ -230,12 +230,12 @@ class SplitPanel(private val a: Activity, private val host: SplitHost, private v
 
     private fun buildGlow() {
         fun b(s: String, x: Int, y: Int, w: Int, h: Int, sp: Float = 16f, f: () -> Unit) = a.sportButton(s, sp) { f() }.also { it.setPadding(0, 0, 0, 0); put(it, x, y, w, h) }
-        val x2 = intArrayOf(212, 312, 414)[size]; val half = intArrayOf(172, 268, 370)[size]
+        val x2 = intArrayOf(208, 312, 410)[size]; val half = intArrayOf(172, 268, 370)[size]
         if (size == 2) { btnOn = b("AN", 24, 16, 176, 76, 24f) { cmd(z("on")) }; btnOff = b("AUS", 212, 16, 176, 76, 24f) { cmd(z("off")) } }
         else { val hh = if (size == 0) 64 else 72; btnOn = b("AN", 24, 16, half, hh, 24f) { cmd(z("on")) }; btnOff = b("AUS", x2, 16, half, hh, 24f) { cmd(z("off")) } }
         val zs = listOf("BEIDE" to 3, "MOTOR" to 1, "BODEN" to 2)
         zs.forEachIndexed { i, (s, n) ->
-            zoneViews += when (size) { 0 -> b(s, 24 + i * 124, 92, 112, 54, 14f) { setZone(n) }; 1 -> b(s, 24 + i * 189, 100, 178, 58) { setZone(n) }; else -> b(s, 414 + i * 126, 16, 118, 76, 15f) { setZone(n) } }
+            zoneViews += when (size) { 0 -> b(s, 24 + i * 122, 92, 112, 54, 14f) { setZone(n) }; 1 -> b(s, 24 + i * 189, 100, 178, 58) { setZone(n) }; else -> b(s, 410 + i * 126, 16, 118, 76, 15f) { setZone(n) } }
         }
         val ly = intArrayOf(160, 172, 106)[size]
         listOf("Motor" to 24, "Unterboden" to x2).forEachIndexed { i, (s, x) ->
