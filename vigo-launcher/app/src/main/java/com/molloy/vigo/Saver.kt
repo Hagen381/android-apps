@@ -273,7 +273,7 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     fun tick() {
         Weather.askIfOld(context) { }
         val t = SystemClock.elapsedRealtime()
-        if (t - phoneAt >= 2000) { phoneAt = t; PhoneInfo.askIfOld(context); ph = phone() }
+        if (t - phoneAt >= 5000) { phoneAt = t; PhoneInfo.askIfOld(context); ph = phone() }
         if (key() != shown) invalidate()
     }
 
