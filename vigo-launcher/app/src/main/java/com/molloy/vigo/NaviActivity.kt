@@ -72,7 +72,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private var splitTab = 0
     /** Der Connector kann die Bildgröße im Betrieb ändern (ab 5.22). */
     @Volatile private var flex = false
-    @Volatile private var sized = false
+    /** Nach jedem neuen Bildformat wird geprüft, ob es die gewünschte Breite ist; höchstens viermal nachfragen. */
+    @Volatile private var sizeTries = 0
     private var worker: Thread? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,7 +161,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
             buildGrip()
         }
         stage.post { fitSurface(vw, vh) }
-        sendSize()
+        sizeTries = 0; sendSize()
     }
     private val GRIP = 48
 
@@ -276,7 +277,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private fun runSession() {
         say("Suche Handy …\n(Vigo-Connector auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
-        phoneAddr = phone; sized = false
+        phoneAddr = phone; sizeTries = 0
         checkHeat(phone)
         if (PhoneInfo.heatLevel >= 2) throw IllegalStateException("Handy zu heiß (${PhoneInfo.heatTemp} °C) – Mirror ist aus, bis es abgekühlt ist")
         say("Handy gefunden (${phone.hostAddress}), " + (if (ziel > 0) "starte Navigation …" else if (mirror) "lade Apps …" else "starte Maps …"))
@@ -439,7 +440,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
         }
         say(null)
         // Handy-Display schaltet ab Vigo-Connector 3.7 die Brücke aus – nur wenn das Handy vorher aus war
-        main.post { fitSurface(w, h); if (!sized) { sized = true; sendSize() } }
+        main.post { fitSurface(w, h); if (sizeTries++ < 4) sendSize() }
     }
 
     /** Bild im richtigen Seitenverhältnis einpassen. */
