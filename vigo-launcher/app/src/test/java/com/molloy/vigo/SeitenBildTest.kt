@@ -38,7 +38,15 @@ class SeitenBildTest {
     @Test fun tacho() = both("tacho") { tabs(0, TachoPage(ctx).apply {
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") }) }
-    @Test fun schoner() = shot("schoner", SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 26, 21, 47) }; temp = { 27 } })
+    @Test fun schoner() {
+        for ((n, p) in listOf(
+            "" to PhoneState("S22 Ultra von Hagen", 78, 34, false, 0),
+            "_laedt" to PhoneState("S22 Ultra von Hagen", 45, 38, true, 0),
+            "_heiss" to PhoneState("S22 Ultra von Hagen", 22, 46, false, 2),
+            "_nur_name" to PhoneState("S22 Ultra von Hagen", -1, 0, false, 0),
+            "_ohne" to null))
+            shot("schoner$n", SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 26, 21, 47) }; temp = { 27 }; phone = { p } })
+    }
     @Test fun telemetrie() = both("telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
     /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */

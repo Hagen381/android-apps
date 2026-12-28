@@ -258,17 +258,27 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     private val df = SimpleDateFormat("EEEE, d. MMMM", Locale.GERMANY)
     var now = { Date() }
     var temp: () -> Int? = { Weather.now() }
+    /** Verbundenes Handy unter Uhr und Datum; ohne Handy bleibt die Stelle leer. */
+    var phone: () -> PhoneState? = { PhoneState.now() }
+    private var ph: PhoneState? = null
+    private var phoneAt = 0L
+    private val ring = PhoneRing(ctx)
+    private val name = paint(R.font.exo2_regular, 21f, 255)
+    private val value = paint(R.font.exo2_semibold, 24f, 255)
     private var shown = ""
 
     init { setBackgroundColor(0xFF000000.toInt()); isFocusableInTouchMode = true }
 
-    private fun key() = tf.format(now()) + temp()
+    private fun key() = tf.format(now()) + temp() + ph
     fun tick() {
         Weather.askIfOld(context) { }
+        val t = SystemClock.elapsedRealtime()
+        if (t - phoneAt >= 2000) { phoneAt = t; PhoneInfo.askIfOld(context); ph = phone() }
         if (key() != shown) invalidate()
     }
 
     override fun onDraw(c: Canvas) {
+        if (phoneAt == 0L) ph = phone()
         shown = key()
         val k = minOf(width / 1280f, height / 720f)
         c.translate((width - 1280 * k) / 2, (height - 720 * k) / 2); c.scale(k, k)
@@ -277,6 +287,24 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
         c.drawText(tf.format(d), 70f, 375f, clock)
         c.drawText(df.format(d).uppercase(Locale.GERMANY), 76f, 441f, date)
         temp()?.let { c.drawText("$it °C", 76f, 481f, deg) }
+        ph?.let { drawPhone(c, it) }
+    }
+
+    /** Gleiche Farben wie auf den anderen Seiten, nur gedimmt. */
+    private fun drawPhone(c: Canvas, s: PhoneState) {
+        val pale = 0xFFFFFFFF.toInt()
+        val col = ringColor(s.battery, s.charging, pale)
+        val layer = c.saveLayerAlpha(70f, 520f, 1280f, 600f, 125)
+        c.save(); c.translate(76f, 532f); c.scale(52f / 48f, 52f / 48f)
+        ring.set(s.battery, s.charging, col); ring.paintOn(c)
+        c.restore()
+        name.color = pale
+        val line = s.battery >= 0 || s.temp > 0
+        c.drawText(s.name, 144f, if (line) 551f else 565f, name)
+        var x = 144f
+        if (s.battery >= 0) { val b = "${s.battery} %"; value.color = col; c.drawText(b, x, 580f, value); x += value.measureText(b) + 18f }
+        if (s.temp > 0) { value.color = heatColor(s.heat, pale); c.drawText("${s.temp} °C", x, 580f, value) }
+        c.restoreToCount(layer)
     }
 
     @SuppressLint("ClickableViewAccessibility")

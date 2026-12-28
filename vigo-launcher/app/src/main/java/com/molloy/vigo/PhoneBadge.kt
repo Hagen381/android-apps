@@ -37,7 +37,11 @@ class PhoneRing(ctx: Context) : View(ctx) {
     /** Gezeichnet auf einem Raster von 48 × 48. */
     override fun onDraw(c: Canvas) {
         val k = minOf(width, height) / 48f
-        c.save(); c.scale(k, k)
+        c.save(); c.scale(k, k); paintOn(c); c.restore()
+    }
+
+    fun paintOn(c: Canvas) {
+        c.save()
         p.style = Paint.Style.FILL; p.color = 0x99000000.toInt(); c.drawCircle(24f, 24f, 20f, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = 0x33FFFFFF; c.drawCircle(24f, 24f, 20f, p)
         p.color = color
@@ -47,6 +51,13 @@ class PhoneRing(ctx: Context) : View(ctx) {
         if (charging) { p.color = Color.WHITE; c.translate(19.6f, 16.3f); c.scale(1.05f, 1.05f); c.drawPath(bolt, p) }
         else c.drawRect(21.5f, 30.6f, 26.5f, 32.2f, p)
         c.restore()
+    }
+}
+
+/** Momentaufnahme des verbundenen Handys für den Bildschirmschoner; [battery] -1 und [temp] 0 = unbekannt. */
+data class PhoneState(val name: String, val battery: Int, val temp: Int, val charging: Boolean, val heat: Int) {
+    companion object {
+        fun now(): PhoneState? = PhoneInfo.shownName()?.let { PhoneState(it, PhoneInfo.shownBattery(), PhoneInfo.temp(), PhoneInfo.charging(), PhoneInfo.heatLevel) }
     }
 }
 
