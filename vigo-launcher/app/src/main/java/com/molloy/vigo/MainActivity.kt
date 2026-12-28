@@ -375,7 +375,7 @@ object PhoneInfo {
         if (lvl == old) return
         val msg = when {
             lvl == 2 -> "Handy zu heiß ($temp °C) – Mirror ist aus, bis es abgekühlt ist"
-            lvl == 1 && old == 0 -> "Handy wird heiß ($temp °C) – aus der Sonne nehmen, Ladekabel abziehen"
+            lvl == 1 && old == 0 -> "Handy wird heiß ($temp °C) – Kühlmodus an. Aus der Sonne nehmen, Ladekabel abziehen"
             lvl == 0 && old == 2 -> "Handy abgekühlt – Mirror geht wieder"
             else -> return
         }

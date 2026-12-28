@@ -72,7 +72,7 @@ class NavListener : NotificationListenerService() {
     private fun startGps() {
         if (gpsStarted) return
         try {
-            (getSystemService(LOCATION_SERVICE) as LocationManager).requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, gpsL, Looper.getMainLooper())
+            (getSystemService(LOCATION_SERVICE) as LocationManager).requestLocationUpdates(LocationManager.GPS_PROVIDER, if (gpsCool) 1000L else 500L, 0f, gpsL, Looper.getMainLooper())
             gpsStarted = true; gpsNote = "warte auf Fix"
             try {
                 val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
@@ -81,7 +81,24 @@ class NavListener : NotificationListenerService() {
         } catch (e: Exception) { gpsNote = "kein Ortungsrecht" }
     }
 
+    /** Kühlmodus: ab 42 °C Akkutemperatur Position nur noch jede Sekunde statt zweimal, bis unter 41 °C. */
+    @Volatile private var gpsCool = false
+    @Volatile private var coolAt = 0L
+    private fun checkCool() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (coolAt != 0L && now - coolAt < 20_000) return
+        coolAt = now
+        val t = (registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10
+        val want = t >= 42 || (gpsCool && t > 40)
+        if (want == gpsCool) return
+        gpsCool = want
+        // Neu anmelden ersetzt den bisherigen Takt; die letzte Position bleibt gültig
+        if (gpsStarted) android.os.Handler(Looper.getMainLooper()).post { gpsStarted = false; startGps() }
+    }
+
     private fun gpsReply(): String {
+        try { checkCool() } catch (_: Exception) { }
         startGps()
         val l = fix ?: return "VIGONAVI-GPS-\t$gpsNote"
         val age = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000

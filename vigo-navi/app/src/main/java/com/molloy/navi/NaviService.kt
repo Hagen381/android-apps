@@ -37,6 +37,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     companion object {
         const val SCRCPY_VERSION = "5.1"
+        /** Bildrate des Mirrors im Kühlmodus (normal 30). */
+        const val COOL_FPS = 15
         const val PORT_VIDEO = 27183
         const val PORT_CTRL = 27184
         const val PORT_FIND = 27185
@@ -173,6 +175,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-RADAR") { thread { val vd = vdId; sh(if (vd >= 0) "am start --display $vd -n com.molloy.navi/.RadarActivity" else "am start -n com.molloy.navi/.RadarActivity"); log("Regenradar geöffnet (Display $vd)") }; continue }
                 if (String(p.data, 0, p.length).trim() == "VIGONAVI-BT") { thread { btTries = 0; log("Radio: Bluetooth ist wieder da"); try { nudgeBt() } catch (_: Throwable) { } }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-RADIOAUS")) { thread { hotspotByUs = true; locByUs = true; log("Test: Radio aus"); radioOff() }; continue }
+                if (String(p.data, 0, p.length).trim() == "VIGONAVI-KUEHL") { thread { coolTest = true; if (!startCool("Test")) { coolTest = false; log("Kühlmodus-Test: kein Mirror oder schon sparsam") } }; continue }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HOTSPOT")) { thread { startHotspot(); log("Hotspot-Diagnose: " + sh2("cmd wifi help 2>&1 | grep -A8 \"start-softap\" | head -24; echo ===; dumpsys package com.android.shell | grep -iE \"TETHER|NETWORK_STACK|NETWORK_SETTINGS|WRITE_SETTINGS\" | head; echo ===; cmd wifi status 2>&1 | head -5").replace("\n", " | ").take(3000)) }; continue }
                 val cmd = String(p.data, 0, p.length).trim()
                 // Feste Aktionen ohne Parameter: Navigation zu Schnellziel 1 oder 2 auf der Mirror-Anzeige
@@ -478,10 +481,22 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     // ---------- Hitzeschutz ----------
     // Alle 20 s Akkutemperatur und Wärmestufe des Handys prüfen.
-    // Ab 42 °C (oder Android meldet „mittel“): Warnung. Ab 45 °C (oder „stark“): Mirror aus und gesperrt,
+    // Ab 42 °C (oder Android meldet „mittel“): Warnung und Kühlmodus (Mirror mit halber Bildrate). Ab 45 °C (oder „stark“): Mirror aus und gesperrt,
     // bis das Handy wieder unter 40 °C ist. Stufe und Temperatur gehen mit der Akku-Antwort ans Radio.
     @Volatile var heatLevel = 0
     @Volatile var heatTemp = 0
+    /** Läuft die Mirror-Sitzung sparsam? Bleibt bis zum Ende der Sitzung so, damit das Bild nicht mehrfach unterbricht. */
+    @Volatile private var coolSession = false
+    /** Nur zum Testen (VIGONAVI-KUEHL): nächste Sitzung sparsam, auch wenn das Handy kühl ist. */
+    @Volatile private var coolTest = false
+
+    /** Die Bildrate lässt sich nicht im Lauf ändern: Sitzung beenden, das Radio verbindet sofort neu und holt die App zurück. */
+    private fun startCool(why: String): Boolean {
+        if (coolSession || vdId < 0 || open.isEmpty()) return false
+        log("Kühlmodus an ($why) – Mirror startet mit $COOL_FPS Bildern/s neu")
+        endSession()
+        return true
+    }
     private fun heatLoop() {
         while (running) {
             try {
@@ -500,10 +515,11 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val old = heatLevel; heatLevel = lvl
                     when (lvl) {
                         2 -> { log("Handy zu heiß ($t °C, Stufe $th) – Mirror aus"); endSession(); heatNote("Handy zu heiß ($t °C)", "Mirror ist aus, bis das Handy abgekühlt ist. Aus der Sonne nehmen, Ladekabel abziehen.") }
-                        1 -> if (old == 0) { log("Handy warm ($t °C, Stufe $th)"); heatNote("Handy wird heiß ($t °C)", "Aus der Sonne nehmen, Ladekabel abziehen. Ab 45 °C geht Mirror aus.") }
+                        1 -> if (old == 0) { log("Handy warm ($t °C, Stufe $th)"); heatNote("Handy wird heiß ($t °C)", "Aus der Sonne nehmen, Ladekabel abziehen. Mirror läuft jetzt sparsamer, ab 45 °C geht er aus.") }
                         else -> { log("Handy abgekühlt ($t °C)"); sh("cmd notification cancel vigohitze 2>/dev/null") }
                     }
                 }
+                if (heatLevel == 1) startCool("$t °C, Stufe $th")
             } catch (_: Exception) { }
             try { Thread.sleep(20_000) } catch (_: InterruptedException) { break }
         }
@@ -670,11 +686,13 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         // Alten Server beenden, dann neu starten
         try { Runtime.getRuntime().exec(arrayOf("sh", "-c", "pkill -f tunnel_forward=true")).waitFor() } catch (_: Exception) { }
         vdId = -1
+        val cool = heatLevel >= 1 || coolTest; coolTest = false; coolSession = cool
+        if (cool) log("Kühlmodus: $COOL_FPS Bilder/s")
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1192x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true flex_display=true" +
             " send_device_meta=false send_dummy_byte=false clipboard_autosync=false" +   // Kopiertes nicht ans Radio schicken
-            " video_bit_rate=1500000 max_fps=30 cleanup=false"
+            (if (cool) " video_bit_rate=1000000 max_fps=$COOL_FPS" else " video_bit_rate=1500000 max_fps=30") + " cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         proc = p
         thread(name = "scrcpy-log") {
