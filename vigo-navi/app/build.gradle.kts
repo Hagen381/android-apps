@@ -11,8 +11,8 @@ android {
         applicationId = "com.molloy.navi"
         minSdk = 26
         targetSdk = 35
-        versionCode = 71
-        versionName = "5.21"
+        versionCode = 72
+        versionName = "5.22"
     }
     buildFeatures {
         aidl = true

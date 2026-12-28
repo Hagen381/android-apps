@@ -213,7 +213,10 @@ abstract class DialPage(ctx: Context) : View(ctx) {
     protected abstract fun drawBase(c: Canvas)
     protected abstract fun drawLive(c: Canvas)
 
-    private fun virtual(c: Canvas) { c.scale(width / 1280f, height / 720f) }
+    /** Gedachtes Feld, in dem gezeichnet wird. */
+    protected open val fieldW = 1280f
+    protected open val fieldH = 720f
+    private fun virtual(c: Canvas) { c.scale(width / fieldW, height / fieldH) }
 
     override fun onDraw(c: Canvas) {
         if (width == 0 || height == 0) return

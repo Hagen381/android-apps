@@ -38,4 +38,19 @@ class SeitenBildTest {
     @Test fun schoner() = shot("schoner", SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 26, 21, 47) }; temp = { 27 } })
     @Test fun telemetrie() = both("telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
+    /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */
+    @Test fun split() {
+        val a = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).get()
+        val host = object : SplitHost { override fun splitTab(i: Int) {}; override fun splitGrow() {}; override fun splitApps() {}; override fun splitZiel(nr: Int) {}; override fun splitDetail(key: String) {} }
+        MediaHub.updateTrack(ctx, Track("Ein ziemlich langer Beispieltitel zum Prüfen", "Interpret mit langem Namen", "Album", 227_000), null)
+        for (tab in 0..4) for (size in 0..2) for (blue in listOf(false, true)) {
+            if (blue && size != 1) continue
+            Theme.blue = blue
+            val p = SplitPanel(a, host, size, tab).apply { preview() }
+            shot("split_${tab}_${size}" + if (blue) "_blau" else "", android.widget.FrameLayout(ctx).apply {
+                setBackgroundColor(0xFF333333.toInt())
+                addView(p, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[size], -1, android.view.Gravity.END).apply { rightMargin = 88 }) })
+        }
+        Theme.blue = false
+    }
 }

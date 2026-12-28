@@ -78,20 +78,40 @@ object LightLink {
     }
 }
 
+/** Nächste der 7 Grundfarben der Steuergeräte: 0 Rot, 1 Grün, 2 Blau, 3 Gelb, 4 Cyan, 5 Magenta, 6 Weiß */
+internal fun basic(c: Int): Int {
+    val base = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
+    fun d(a: Int, b: Int): Int {
+        val dr = (a shr 16 and 255) - (b shr 16 and 255); val dg = (a shr 8 and 255) - (b shr 8 and 255); val db = (a and 255) - (b and 255)
+        return dr * dr + dg * dg + db * db
+    }
+    return base.indices.minByOrNull { d(c, base[it]) } ?: 0
+}
+
+/** Gegenfarbe für das Wechselspiel. */
+internal fun complement(c: Int): Int {
+    val hsv = FloatArray(3); android.graphics.Color.colorToHSV(0xFF000000.toInt() or c, hsv)
+    hsv[0] = (hsv[0] + 180f) % 360f; if (hsv[1] < 0.2f) { hsv[0] = 0f; hsv[1] = 1f }
+    return android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF
+}
+
+/** Farbtöne der Glow-Seite. */
+internal val GLOW_COLORS = listOf(0xFF0000, 0xFF4000, 0xFF9000, 0xFFE000, 0x00FF00, 0x00FFA0, 0x00FFFF, 0x0060FF, 0x0000FF, 0x7000FF, 0xFF00C0, 0xFFB060, 0xFFFFFF)
+
+/** Effekte der Steuergeräte und das Wechselspiel (immer zuletzt); [applyStateImpl] verlässt sich auf diese Reihenfolge. */
+internal fun glowEffects(z: (String) -> String, color: () -> Int, altMs: () -> Int): List<Pair<String, () -> String>> = listOf(
+    "SPRUNG 3" to { z("mode 7") }, "SPRUNG 7" to { z("mode 8") },
+    "FLIESSEND 3" to { z("mode 9") }, "FLIESSEND 7" to { z("mode 10") },
+    "PULSIEREN" to { z("mode ${11 + basic(color())}") }, "BLITZEN" to { z("mode ${22 + basic(color())}") }, "BLITZEN BUNT" to { z("mode 21") },
+    "ROT ↔ GRÜN" to { z("mode 18") }, "ROT ↔ BLAU" to { z("mode 19") }, "GRÜN ↔ BLAU" to { z("mode 20") },
+    "WECHSELSPIEL A/B" to { altCmd(color(), altMs()) })
+internal fun rgbText(c: Int) = "${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}"
+internal fun altCmd(c: Int, ms: Int) = "alt ${rgbText(c)} ${rgbText(complement(c))} $ms"
+
 class LightActivity : Activity() {
     private var lastColor = 0xFF0000
     /** 3 = beide Leisten, 1 = nur A, 2 = nur B */
     private var zone = 3
-
-    /** Nächste der 7 Grundfarben der Steuergeräte: 0 Rot, 1 Grün, 2 Blau, 3 Gelb, 4 Cyan, 5 Magenta, 6 Weiß */
-    private fun basic(c: Int): Int {
-        val base = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
-        fun d(a: Int, b: Int): Int {
-            val dr = (a shr 16 and 255) - (b shr 16 and 255); val dg = (a shr 8 and 255) - (b shr 8 and 255); val db = (a and 255) - (b and 255)
-            return dr * dr + dg * dg + db * db
-        }
-        return base.indices.minByOrNull { d(c, base[it]) } ?: 0
-    }
 
     private val cardA by lazy { ZoneCard(this, "MOTOR") { setZone(1) } }
     private val cardB by lazy { ZoneCard(this, "UNTERBODEN") { setZone(2) } }
@@ -143,7 +163,7 @@ class LightActivity : Activity() {
 
     /** Befehl mit Leisten-Auswahl („a:“ / „b:“ davor, wenn nur eine Leiste gewählt ist). */
     private fun z(c: String) = when (zone) { 1 -> "a:$c"; 2 -> "b:$c"; else -> c }
-    private fun rgb(c: Int) = "${c shr 16 and 255} ${c shr 8 and 255} ${c and 255}"
+    private fun rgb(c: Int) = rgbText(c)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -178,7 +198,7 @@ class LightActivity : Activity() {
 
         // Farben: feste Töne, Weißtöne und Regenbogen für jede Farbe
         section(root, "FARBE")
-        val colors = listOf(0xFF0000, 0xFF4000, 0xFF9000, 0xFFE000, 0x00FF00, 0x00FFA0, 0x00FFFF, 0x0060FF, 0x0000FF, 0x7000FF, 0xFF00C0, 0xFFB060, 0xFFFFFF)
+        val colors = GLOW_COLORS
         val cr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         for (c in colors) {
             val cv = View(this)
@@ -201,12 +221,7 @@ class LightActivity : Activity() {
 
         // Effekte der Steuergeräte (0x80 + n) und das Wechselspiel der App
         section(root, "EFFEKT")
-        val effects: List<Pair<String, () -> String>> = listOf(
-            "SPRUNG 3" to { z("mode 7") }, "SPRUNG 7" to { z("mode 8") },
-            "FLIESSEND 3" to { z("mode 9") }, "FLIESSEND 7" to { z("mode 10") },
-            "PULSIEREN" to { z("mode ${11 + basic(lastColor)}") }, "BLITZEN" to { z("mode ${22 + basic(lastColor)}") }, "BLITZEN BUNT" to { z("mode 21") },
-            "ROT ↔ GRÜN" to { z("mode 18") }, "ROT ↔ BLAU" to { z("mode 19") }, "GRÜN ↔ BLAU" to { z("mode 20") },
-            "WECHSELSPIEL A/B" to { "alt ${rgb(lastColor)} ${rgb(complement(lastColor))} ${altMs()}" })
+        val effects = glowEffects({ z(it) }, { lastColor }, { altMs() })
         val fxRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         effects.forEachIndexed { i, (name, m) ->
             val b = sportButton(name, 16f) { altActive = i == effects.size - 1; cmd(m()) }
@@ -244,11 +259,6 @@ class LightActivity : Activity() {
         setZone(3)
     }
 
-    private fun complement(c: Int): Int {
-        val hsv = FloatArray(3); android.graphics.Color.colorToHSV(0xFF000000.toInt() or c, hsv)
-        hsv[0] = (hsv[0] + 180f) % 360f; if (hsv[1] < 0.2f) { hsv[0] = 0f; hsv[1] = 1f }
-        return android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF
-    }
     /** Tempo-Regler 0–100 → Takt des Wechselspiels 2000–200 ms */
     private fun altMs(p: Int = if (::spBar.isInitialized) spBar.progress else 50) = 2000 - p * 18
 
@@ -376,7 +386,7 @@ class HueBar(ctx: Context, private val pick: (Int, Boolean) -> Unit) : View(ctx)
 }
 
 /** Markiert die aktuelle Auswahl: Rahmen und rötliche Füllung über dem Knopf. */
-private fun View.mark(sel: Boolean) {
+internal fun View.mark(sel: Boolean) {
     // Ausgewählt: Knopf rot gefüllt (Farbfilter über dem Kanten-Hintergrund)
     val bg = background
     val ch = bg as? ChamferBg ?: (bg as? android.graphics.drawable.LayerDrawable)?.let { l -> (0 until l.numberOfLayers).map { l.getDrawable(it) }.filterIsInstance<ChamferBg>().firstOrNull() }
@@ -385,7 +395,7 @@ private fun View.mark(sel: Boolean) {
 }
 
 /** Zeigt einen Zustand auf Knöpfen und Reglern an; null = Motor und Unterboden sind verschieden eingestellt. */
-private fun LightActivity.applyStateImpl(s: LampState?, isOn: Boolean, isOff: Boolean, on: View, off: View, colors: List<Pair<Int, View>>, fx: List<View>, br: SeekBar, sp: SeekBar, touching: Boolean, alt: Boolean) {
+internal fun Context.applyStateImpl(s: LampState?, isOn: Boolean, isOff: Boolean, on: View, off: View, colors: List<Pair<Int, View>>, fx: List<View>, br: SeekBar, sp: SeekBar, touching: Boolean, alt: Boolean) {
     val col = s?.color ?: -1
     val mode = s?.mode ?: -1
     on.mark(isOn); off.mark(isOff)

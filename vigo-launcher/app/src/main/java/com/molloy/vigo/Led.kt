@@ -51,7 +51,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     // ---------- feste Ebene ----------
 
     /** Karbon mit farbigem Lichtschein hinter den großen Instrumenten. */
-    fun background(c: Canvas, lights: List<Dial>, strength: Int = 0x59) {
+    fun background(c: Canvas, lights: List<Dial>, strength: Int = 0x59, w: Float = 1280f) {
         val t = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888); val k = Canvas(t); val q = Paint()
         for (y in 0..1) for (x in 0..1) {
             val on = (x + y) % 2 == 1; val l = x * 8f; val o = y * 8f
@@ -60,9 +60,9 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
             if (on) k.drawRect(l, o, l + 8, o + 3, q) else k.drawRect(l, o, l + 4, o + 8, q)
         }
         p.style = Paint.Style.FILL; p.color = Color.BLACK
-        p.shader = BitmapShader(t, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); c.drawRect(0f, 0f, 1280f, 720f, p)
-        p.shader = RadialGradient(640f, 330f, 800f, intArrayOf(0x1A000000, 0x1A000000, 0xE0000000.toInt()), floatArrayOf(0f, 0.19f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1280f, 720f, p)
-        for (d in lights) { p.shader = RadialGradient(d.x, d.y, d.r * 1.9f, intArrayOf(al(ACC, strength), al(ACC, strength), al(ACC, 0)), floatArrayOf(0f, 0.39f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1280f, 720f, p) }
+        p.shader = BitmapShader(t, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); c.drawRect(0f, 0f, w, 720f, p)
+        p.shader = RadialGradient(w / 2, 330f, 800f, intArrayOf(0x1A000000, 0x1A000000, 0xE0000000.toInt()), floatArrayOf(0f, 0.19f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, 720f, p)
+        for (d in lights) { p.shader = RadialGradient(d.x, d.y, d.r * 1.9f, intArrayOf(al(ACC, strength), al(ACC, strength), al(ACC, 0)), floatArrayOf(0f, 0.39f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, 720f, p) }
         p.shader = null
     }
 

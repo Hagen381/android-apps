@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
  * Handy-Navi (Test 1): zeigt den unsichtbaren Maps-Bildschirm des Handys (App „Vigo Navi“)
  * im Vollbild. Tippen und Wischen gehen zurück ans Handy, Ton bleibt bei Bluetooth.
  */
-class NaviActivity : Activity(), SurfaceHolder.Callback {
+class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     /** Apps, die beim Zurückholen verzerrt dargestellt werden: frisch starten (Tabs stellt die App selbst wieder her). */
     private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
     /** Eigene Mirror-Kachel: Regenradar (TMD Surat Thani) als Vollbild-Ansicht im Vigo-Connector */
@@ -59,6 +59,20 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     // Messwerte fürs Protokoll (logcat VigoMirror)
     @Volatile private var stIn = 0; @Volatile private var stOut = 0; private var stBytes = 0L; private var stWait = 0; private var stT = 0L
     private var holderReady = false
+    // Splitscreen: links das Handybild, rechts Start, Tacho, Motor, Musik oder Glow
+    private lateinit var stage: FrameLayout
+    private lateinit var splitBox: FrameLayout
+    private lateinit var gripBox: FrameLayout
+    private lateinit var detailBox: FrameLayout
+    private lateinit var splitBtn: ImageView
+    private var panel: SplitPanel? = null
+    private var split = false
+    /** 0 = Navi 2/3, 1 = halb und halb, 2 = Navi 1/3 */
+    private var splitSize = 1
+    private var splitTab = 0
+    /** Der Connector kann die Bildgröße im Betrieb ändern (ab 5.22). */
+    @Volatile private var flex = false
+    @Volatile private var sized = false
     private var worker: Thread? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,7 +90,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         surface = SurfaceView(this)
         surface.holder.addCallback(this)
         // Bildfläche endet vor der Leiste rechts (eigener Rand), damit die Knöpfe nichts vom Handybild verdecken
-        val stage = FrameLayout(this)
+        stage = FrameLayout(this)
         stage.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(stage, FrameLayout.LayoutParams(-1, -1).apply { rightMargin = dp(88) })
         surface.setOnTouchListener { v, e -> touch(v, e); true }
@@ -88,18 +102,19 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
 
         // Schmale Leiste rechts, nur Symbole: Startbildschirm, Zurück, Apps, Beenden (bzw. Maps)
         val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun b(icon: Int, desc: String, f: () -> Unit) = bar.addView(ImageView(this).apply {
+        fun b(icon: Int, desc: String, f: () -> Unit) = ImageView(this).apply {
             setImageResource(icon); setColorFilter(Sport.RED); scaleType = ImageView.ScaleType.FIT_CENTER
             val p = dp(14); setPadding(p, p, p, p)
             background = withRipple(ChamferBg(this@NaviActivity, 12f, false))
             contentDescription = desc; isClickable = true; setOnClickListener { f() }
-        }, LinearLayout.LayoutParams(dp(60), dp(56)).apply { bottomMargin = dp(10) })
+        }.also { bar.addView(it, LinearLayout.LayoutParams(dp(60), dp(56)).apply { bottomMargin = dp(10) }) }
         b(R.drawable.ic_home, "Startbildschirm") { finish() }
         b(R.drawable.ic_back, "Zurück") { sendBack() }
         if (mirror) {
             b(R.drawable.ic_apps, "Apps") { showPicker(true) }
             b(R.drawable.ic_close, "App beenden") { killApp() }
         } else b(R.drawable.ic_nav, "Maps") { sendStartApp(PKG_MAPS) }
+        splitBtn = b(R.drawable.ic_split, "Splitscreen") { split = !split; applySplit() }
         bar.addView(PhoneBadge(this, tall = true), LinearLayout.LayoutParams(dp(60), -2).apply { topMargin = dp(4) })
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -114,13 +129,88 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
                 addView(pickerGrid)
             }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
+        splitBox = FrameLayout(this); gripBox = FrameLayout(this)
+        root.addView(splitBox, FrameLayout.LayoutParams(0, -1, Gravity.END).apply { rightMargin = dp(88) })
+        root.addView(gripBox, FrameLayout.LayoutParams(dp(GRIP), -1, Gravity.END))
         root.addView(picker, FrameLayout.LayoutParams(-1, -1))
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { topMargin = dp(16); rightMargin = dp(8) })
+        detailBox = FrameLayout(this).apply { visibility = View.GONE; isClickable = true }
+        root.addView(detailBox, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        val sp = getSharedPreferences("start", MODE_PRIVATE)
+        split = sp.getBoolean("split", false); splitSize = sp.getInt("splitSize", 1).coerceIn(0, 2); splitTab = sp.getInt("splitTab", 0).coerceIn(0, 4)
+        applySplit()
     }
 
-    override fun onResume() { super.onResume(); front = this; alive = true; if (holderReady) startWorker() }
-    override fun onPause() { super.onPause(); if (front === this) front = null; alive = false; closeAll() }
+    // ---- Splitscreen ----
+
+    /** Aufteilung herstellen, merken und dem Handy die neue Bildbreite schicken. */
+    private fun applySplit() {
+        getSharedPreferences("start", MODE_PRIVATE).edit().putBoolean("split", split).putInt("splitSize", splitSize).putInt("splitTab", splitTab).apply()
+        panel?.stop(); panel = null; splitBox.removeAllViews(); gripBox.removeAllViews()
+        val w = if (split) SplitPanel.WIDTHS[splitSize] else 0
+        splitBtn.mark(split); splitBtn.setColorFilter(if (split) Col.WHITE else Sport.RED)
+        splitBox.visibility = if (split) View.VISIBLE else View.GONE; gripBox.visibility = splitBox.visibility
+        stage.layoutParams = (stage.layoutParams as FrameLayout.LayoutParams).apply { rightMargin = dp(88 + if (split) w + SplitPanel.LINE else 0) }
+        if (split) {
+            splitBox.layoutParams = splitBox.layoutParams.apply { width = dp(w) }
+            val p = SplitPanel(this, this, splitSize, splitTab)
+            panel = p; splitBox.addView(p, FrameLayout.LayoutParams(-1, -1)); if (alive) p.start()
+            gripBox.layoutParams = (gripBox.layoutParams as FrameLayout.LayoutParams).apply { rightMargin = dp(88 + w + SplitPanel.LINE / 2 - GRIP / 2) }
+            buildGrip()
+        }
+        stage.post { fitSurface(vw, vh) }
+        sendSize()
+    }
+    private val GRIP = 48
+
+    /** Trennlinie mit zwei Pfeilen: nach rechts = Navi größer, nach links = andere Seite größer. */
+    private fun buildGrip() {
+        gripBox.addView(View(this).apply { setBackgroundColor(Sport.RED) }, FrameLayout.LayoutParams(dp(3), -1, Gravity.CENTER_HORIZONTAL))
+        fun arrow(s: String, desc: String, y: Int, to: Int) {
+            val on = to in 0..2
+            gripBox.addView(sportLabel(s, 40f, if (on) Col.WHITE else tc(0xFF5A201A.toInt()), exo(true)).apply {
+                gravity = Gravity.CENTER; contentDescription = desc
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(14f); setColor(tc(0xFF1A0504.toInt())); setStroke(dp(2), if (on) Sport.RED else tc(0xFF5A201A.toInt())) }
+                if (on) setOnClickListener { splitSize = to; applySplit() }
+            }, FrameLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(y) })
+        }
+        arrow("›", "Navi größer", 252, splitSize - 1)
+        arrow("‹", "Rechte Seite größer", 364, splitSize + 1)
+    }
+
+    /** Dem Handy die Bildbreite schicken (scrcpy RESIZE_DISPLAY); ohne [flex] wird das Bild nur verkleinert gezeigt. */
+    private fun sendSize() {
+        val w = if (split) SplitPanel.NAVI[splitSize] else 1192
+        if (!flex || codec == null || w == vw) return
+        android.util.Log.i("VigoMirror", "Bildbreite $vw -> $w")
+        send { o -> o.writeByte(21); o.writeShort(w); o.writeShort(720) }
+    }
+
+    override fun splitTab(i: Int) { splitTab = i; applySplit() }
+    override fun splitGrow() { splitSize = if (splitSize == 2) 1 else splitSize + 1; applySplit() }
+    override fun splitApps() = showPicker(true)
+    override fun splitZiel(nr: Int) {
+        val ph = phoneAddr; val vs = video
+        if (ph == null || vs == null) { android.widget.Toast.makeText(this, "Handy noch nicht verbunden", android.widget.Toast.LENGTH_SHORT).show(); return }
+        if (ziel > 0) return
+        ziel = nr
+        thread(name = "ziel") { startZiel(ph, vs) }
+    }
+
+    /** Detailseite über allem, damit das Navi dahinter weiterläuft. */
+    override fun splitDetail(key: String) {
+        val p = DetailPage(this, Gauges.of(key))
+        val u = DetailUi(this, p) { closeDetail() }
+        if (key == "speed") place(u.root, plateButton("Fahrt neu starten") { SpeedLog.now.reset(); p.refresh() }, 834, 12, 220, 46)
+        detailBox.removeAllViews(); detailBox.addView(u.root, FrameLayout.LayoutParams(-1, -1)); detailBox.visibility = View.VISIBLE
+        panel?.detail = p; panel?.refreshDetail()
+    }
+    private fun closeDetail() { panel?.detail = null; detailBox.visibility = View.GONE; detailBox.removeAllViews() }
+    @Deprecated("") override fun onBackPressed() { if (detailBox.visibility == View.VISIBLE) closeDetail() else @Suppress("DEPRECATION") super.onBackPressed() }
+
+    override fun onResume() { super.onResume(); front = this; alive = true; panel?.start(); if (holderReady) startWorker() }
+    override fun onPause() { super.onPause(); if (front === this) front = null; alive = false; panel?.stop(); closeAll() }
 
     override fun surfaceCreated(h: SurfaceHolder) { holderReady = true; if (alive) startWorker() }
     override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
@@ -160,7 +250,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
                 try {
                     val buf = ByteArray(64); val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
-                    if (String(p.data, 0, p.length).startsWith("VIGONAVI ")) return p.address
+                    val r = String(p.data, 0, p.length)
+                    if (r.startsWith("VIGONAVI ")) { flex = r.contains(" FLEX"); return p.address }
                 } catch (_: Exception) { }
             }
         }
@@ -185,7 +276,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
     private fun runSession() {
         say("Suche Handy …\n(Vigo-Connector auf dem Handy: Brücke starten)")
         val phone = findPhone() ?: throw IllegalStateException("Handy nicht gefunden")
-        phoneAddr = phone
+        phoneAddr = phone; sized = false
         checkHeat(phone)
         if (PhoneInfo.heatLevel >= 2) throw IllegalStateException("Handy zu heiß (${PhoneInfo.heatTemp} °C) – Mirror ist aus, bis es abgekühlt ist")
         say("Handy gefunden (${phone.hostAddress}), " + (if (ziel > 0) "starte Navigation …" else if (mirror) "lade Apps …" else "starte Maps …"))
@@ -348,7 +439,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback {
         }
         say(null)
         // Handy-Display schaltet ab Vigo-Connector 3.7 die Brücke aus – nur wenn das Handy vorher aus war
-        main.post { fitSurface(w, h) }
+        main.post { fitSurface(w, h); if (!sized) { sized = true; sendSize() } }
     }
 
     /** Bild im richtigen Seitenverhältnis einpassen. */

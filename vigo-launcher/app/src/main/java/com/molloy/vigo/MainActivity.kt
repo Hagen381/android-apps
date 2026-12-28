@@ -521,8 +521,8 @@ object PhoneInfo {
     }
 }
 
-/** Musikkarte im Stil C: Cover, Titel, Interpret, Fortschritt, Tasten. Tippen öffnet den Player. */
-class MusicCard(private val a: Activity) : LinearLayout(a) {
+/** Musikkarte im Stil C: Cover, Titel, Interpret, Fortschritt, Tasten. Tippen öffnet den Player ([open] = etwas anderes); [narrow] = Tasten unter dem Titel. */
+class MusicCard(private val a: Activity, narrow: Boolean = false, open: (() -> Unit)? = null) : LinearLayout(a) {
     private val cover = ImageView(a)
     private val title = a.sportLabel("", 26f, Col.WHITE, a.exo(true))
     private val sub = a.sportLabel("", 19f, Sport.RED_TEXT, a.exo())
@@ -535,22 +535,27 @@ class MusicCard(private val a: Activity) : LinearLayout(a) {
         background = a.withRipple(ChamferBg(a, 22f, true))
         setPadding(a.dp(16), a.dp(14), a.dp(14), a.dp(14))
         isClickable = true
-        setOnClickListener { a.startActivity(Intent(a, PlayerActivity::class.java)) }
+        setOnClickListener { if (open != null) open() else a.startActivity(Intent(a, PlayerActivity::class.java)) }
 
         cover.scaleType = ImageView.ScaleType.CENTER_CROP
         cover.setBackgroundColor(Col.COVER)
-        addView(cover, LayoutParams(a.dp(120), a.dp(120)))
+        // schmal: obere Zeile Cover und Titel, darunter die Tasten
+        val top = if (narrow) LinearLayout(a).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL } else this
+        val keys = if (narrow) LinearLayout(a).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER } else this
+        val cs = if (narrow) 88 else 120
+        top.addView(cover, LayoutParams(a.dp(cs), a.dp(cs)))
 
         val col = LinearLayout(a).apply { orientation = VERTICAL }
         col.addView(title)
         col.addView(sub, LayoutParams(-1, -2).apply { topMargin = a.dp(4) })
         col.addView(bar, LayoutParams(-1, -2).apply { topMargin = a.dp(14) })
-        addView(col, LayoutParams(0, -2, 1f).apply { leftMargin = a.dp(22); rightMargin = a.dp(10) })
+        top.addView(col, LayoutParams(0, -2, 1f).apply { leftMargin = a.dp(if (narrow) 14 else 22); rightMargin = a.dp(if (narrow) 0 else 10) })
+        if (narrow) { orientation = VERTICAL; addView(top, LayoutParams(-1, a.dp(92))); addView(keys, LayoutParams(-1, 0, 1f)) }
 
-        addView(a.controlButton(R.drawable.ic_prev, 64, 40, null) { MediaHub.prev(a) }.apply { setColorFilter(Sport.PALE) })
+        keys.addView(a.controlButton(R.drawable.ic_prev, 64, 40, null) { MediaHub.prev(a) }.apply { setColorFilter(Sport.PALE) })
         playBtn = a.controlButton(R.drawable.ic_pause, 72, 50, null) { MediaHub.playPause(a) }.apply { setColorFilter(Col.WHITE) }
-        addView(playBtn)
-        addView(a.controlButton(R.drawable.ic_next, 64, 40, null) { MediaHub.next(a) }.apply { setColorFilter(Sport.PALE) })
+        keys.addView(playBtn)
+        keys.addView(a.controlButton(R.drawable.ic_next, 64, 40, null) { MediaHub.next(a) }.apply { setColorFilter(Sport.PALE) })
     }
 
     fun refresh() {
@@ -570,7 +575,7 @@ class MusicCard(private val a: Activity) : LinearLayout(a) {
             cover.scaleType = ImageView.ScaleType.CENTER_CROP
         } else {
             cover.setImageResource(R.drawable.ic_disc); cover.setColorFilter(Sport.RED)
-            val p = a.dp(30); cover.setPadding(p, p, p, p)
+            val p = cover.layoutParams.width / 4; cover.setPadding(p, p, p, p)
             cover.scaleType = ImageView.ScaleType.FIT_CENTER
         }
         playBtn.setImageResource(if (MediaHub.playing) R.drawable.ic_pause else R.drawable.ic_play)

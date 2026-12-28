@@ -243,7 +243,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val r = (status() + "\n--- Datei-Protokoll ---\n" + prev + (if (crash != null) "\n--- Absturz ---\n" + crash else "")).toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
-                    val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL".toByteArray()
+                    val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL FLEX".toByteArray()   // FLEX: Bildgröße lässt sich im Betrieb ändern
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 }
             } catch (_: Exception) { if (!running) break }
@@ -663,7 +663,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         vdId = -1
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
-            " new_display=1192x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true" +
+            " new_display=1192x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true flex_display=true" +
             " send_device_meta=false send_dummy_byte=false" +
             " video_bit_rate=1500000 max_fps=30 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
@@ -1005,7 +1005,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         var wasCon: Boolean? = null
         var lastA: android.bluetooth.BluetoothDevice? = null
         var jumpHead: android.bluetooth.BluetoothDevice? = null; var jumpAt = 0L
-        var playing = false; var playStart = 0L
+        var playing = false; var playStart = 0L; var radioCon = false
         while (running) {
             var pause = 5000L
             try {
@@ -1016,13 +1016,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val p0 = player; val h0 = head
                     if (wasCon != null && con != wasCon && p0 != null && h0 != null && android.os.SystemClock.elapsedRealtime() - playedAt < 8000) {
                         if (con) keepOnHead(ad, radio, p0, h0) else keepPlaying(ad, p0, h0)
-                    }
-                    wasCon = con
+                        wasCon = isConnected(radio)   // kann sich inzwischen geändert haben (Radio nur kurz an)
+                    } else wasCon = con
                     watchMusic(ad, radio, con)
                     val a = activeA2dp(ad)
                     val any = mediaSessions().firstOrNull { plays(it) }
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (any != null && !playing) playStart = now
+                    if (radioCon != con || (any != null) != playing) log("Bluetooth-Ton: Auto ${if (con) "verbunden" else "getrennt"}, Wiedergabe ${if (any != null) "läuft" else "steht"}")
+                    radioCon = con
                     playing = any != null
                     // „Play“ vom Radio (Lenkradtaste, Radio-App) zieht den Ton aufs Auto, obwohl Kopfhörer gewählt sind.
                     // Erkennbar daran, dass Sprung und Beginn der Wiedergabe zusammenfallen → zurückholen.
@@ -1061,10 +1063,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("Radio an, Kopfhörer spielen gerade – Ton bleibt auf den Kopfhörern")
         val start = android.os.SystemClock.elapsedRealtime()
         var event = start; var switches = 0; var resumes = 0; var still = 0
+        var playedAt = start
         while (running && android.os.SystemClock.elapsedRealtime() - start < 90_000) {
             if (audioWishAt > start) { log("Ausgabe am Radio gewählt – Kopfhörer-Wache endet"); return }
             if (!isConnected(h)) { log("Kopfhörer nicht mehr verbunden – Wiedergabe bleibt wie sie ist"); return }
-            if (!isConnected(radio)) return
+            if (plays(p)) playedAt = android.os.SystemClock.elapsedRealtime()
+            if (!isConnected(radio)) {
+                // Radio nach kurzer Zeit wieder aus: auch dann soll die Wiedergabe weiterlaufen
+                if (android.os.SystemClock.elapsedRealtime() - playedAt < 8000) keepPlaying(ad, p, h)
+                return
+            }
             if (activeA2dp(ad)?.address == radio.address) {
                 if (switches >= 3) { log("Ton springt immer wieder aufs Auto – aufgegeben"); return }
                 switches++; still = 0

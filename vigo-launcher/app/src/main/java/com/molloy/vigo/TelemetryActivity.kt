@@ -107,23 +107,24 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
         for (g in gMid) live(c, g, 0.30f, 0.07f, 0.2f)
         for (g in zyl) live(c, g, 0.30f, 0.11f, 0f)
         dp.text(c, "${v("rpm").toInt() / 10 * 10} U/min", 1238f, 494f, 18f, Dc.WHITE, Paint.Align.RIGHT)
-        warning()?.let {
+        firstWarning(context, dp, order) { v(it) }?.let {
             dp.box(c, 26f, 642f, 1228f, 56f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
             dp.text(c, "!", 56f, 683f, 36f, Dc.WHITE, bold = true)
             dp.text(c, if (Obd.live) it else "Beispiel: $it", 84f, 678f, 23f, Dc.WHITE, Paint.Align.LEFT, maxW = 1150f)
         }
     }
     private val mark = android.graphics.Path()
+    private val order = (zyl + gTop + gMid).map { it.key }
+}
 
-    /** Die erste Warnung im Klartext; Grenze und „Bild“ sind auf der Detailseite einstellbar. */
-    private fun warning(): String? {
-        for (g in zyl + gTop + gMid) {
-            val d = Gauges.of(g.key); val x = v(g.key); val a = d.alarm ?: continue
-            if (!Alarms.image(context, d) || !Alarms.active(context, d, x)) continue
-            val lim = dp.num(Alarms.limit(context, d), d.dec)
-            return if (a.abs) "Zylinder ${g.title}: Korrektur ${if (x > 0) "+" else "−"}${dp.num(abs(x), 1)} mm³ außerhalb ±$lim – Einspritzdüse prüfen lassen"
-                else "${d.title}: ${dp.num(x, d.dec)} ${d.unit} – Warnung ${if (a.below) "unter" else "über"} $lim ${d.unit}"
-        }
-        return null
+/** Die erste Warnung im Klartext; Grenze und „Bild“ sind auf der Detailseite einstellbar. */
+fun firstWarning(ctx: Context, dp: DialPainter, keys: List<String>, v: (String) -> Float): String? {
+    for (key in keys) {
+        val d = Gauges.of(key); val x = v(key); val a = d.alarm ?: continue
+        if (!Alarms.image(ctx, d) || !Alarms.active(ctx, d, x)) continue
+        val lim = dp.num(Alarms.limit(ctx, d), d.dec)
+        return if (a.abs) "Zylinder ${key.removePrefix("zyl")}: Korrektur ${if (x > 0) "+" else "−"}${dp.num(abs(x), 1)} mm³ außerhalb ±$lim – Einspritzdüse prüfen lassen"
+            else "${d.title}: ${dp.num(x, d.dec)} ${d.unit} – Warnung ${if (a.below) "unter" else "über"} $lim ${d.unit}"
     }
+    return null
 }
