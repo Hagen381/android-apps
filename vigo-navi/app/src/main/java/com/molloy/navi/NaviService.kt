@@ -195,6 +195,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                     continue
                 }
+                // Feste Aktion ohne Parameter: Einfügen-Taste auf der Radio-Anzeige
+                if (cmd == "VIGONAVI-EINFUEGEN") {
+                    val addr = p.address; val port = p.port
+                    thread(name = "einfuegen") {
+                        val b = paste().toByteArray()
+                        try { findSock?.send(DatagramPacket(b, b.size, addr, port)) } catch (_: Exception) { }
+                    }
+                    continue
+                }
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-AUDIO ")) {
                     val arg = String(p.data, 0, p.length, Charsets.UTF_8).removePrefix("VIGONAVI-AUDIO ")
                     val addr = p.address; val port = p.port
@@ -664,7 +673,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val cmd = "CLASSPATH=$JAR app_process / com.genymobile.scrcpy.Server $SCRCPY_VERSION" +
             " log_level=info tunnel_forward=true audio=false control=true" +
             " new_display=1192x720/160 vd_system_decorations=false display_ime_policy=local vd_destroy_content=false keep_active=true flex_display=true" +
-            " send_device_meta=false send_dummy_byte=false" +
+            " send_device_meta=false send_dummy_byte=false clipboard_autosync=false" +   // Kopiertes nicht ans Radio schicken
             " video_bit_rate=1500000 max_fps=30 cleanup=false"
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         proc = p
@@ -814,6 +823,20 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 lastTouch = android.os.SystemClock.elapsedRealtime()
             }
         } catch (_: Exception) { }
+    }
+
+    /**
+     * Einfügen in das aktive Textfeld der Radio-Anzeige. Der Inhalt der Zwischenablage wird weder gelesen noch protokolliert.
+     * Bei gesperrtem Handy meldet Android allen Apps eine leere Zwischenablage – dann sagen wir das dem Radio.
+     */
+    private fun paste(): String {
+        val vd = vdId
+        if (vd < 0) return "EINFUEGEN KEINBILD"
+        val lock = Regex("""\(id=0,[^\n]*deviceLocked=(\d)""").find(sh2("dumpsys trust"))?.groupValues?.get(1)
+        if (lock == "1") { log("Einfügen: Handy ist gesperrt"); return "EINFUEGEN GESPERRT" }
+        sh("input -d $vd keyevent KEYCODE_PASTE")
+        log("Einfügen gesendet" + if (lock == null) " (Sperre nicht erkennbar)" else "")
+        return "EINFUEGEN OK"
     }
 
     /** Handy-Display aus (scrcpy SET_DISPLAY_POWER false); die Radio-Anzeige läuft weiter. */

@@ -36,7 +36,10 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private val RESTART_APPS = setOf("com.duckduckgo.mobile.android")
     /** Eigene Mirror-Kachel: Regenradar (TMD Surat Thani) als Vollbild-Ansicht im Vigo-Connector */
     private val RADAR = "vigo.radar"
-    companion object { const val EXTRA_MIRROR = "mirror"; const val EXTRA_ZIEL = "ziel"; var front: NaviActivity? = null; private set }
+    companion object { const val EXTRA_MIRROR = "mirror"; const val EXTRA_ZIEL = "ziel"; var front: NaviActivity? = null; private set
+        /** Ein Sendefaden für alle: Berührungen kommen in der richtigen Reihenfolge am Handy an. */
+        private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "steuerung").apply { isDaemon = true } }
+    }
     /** Schnellziel, das nach dem Verbinden gestartet wird: 1 = Gym, 2 = Zu Hause, 0 = keins. */
     @Volatile private var ziel = 0
     private var mirror = false
@@ -116,6 +119,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
             b(R.drawable.ic_close, "App beenden") { killApp() }
         } else b(R.drawable.ic_nav, "Maps") { sendStartApp(PKG_MAPS) }
         splitBtn = b(R.drawable.ic_split, "Splitscreen") { split = !split; applySplit() }
+        if (mirror) b(R.drawable.ic_paste, "Einfügen") { paste() }
         bar.addView(PhoneBadge(this, tall = true), LinearLayout.LayoutParams(dp(60), -2).apply { topMargin = dp(4) })
         // Mirror: Auswahl der Handy-Apps (Liste kommt von der Brücke)
         pickerGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -473,10 +477,23 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     // ---- Steuerung (scrcpy-Steuerprotokoll) ----
     private fun send(f: (DataOutputStream) -> Unit) {
         val o = ctrl ?: return
-        thread { try { synchronized(o) { f(o); o.flush() } } catch (_: Exception) { } }
+        sender.execute { try { synchronized(o) { f(o); o.flush() } } catch (_: Exception) { } }
     }
 
+    // Langes Drücken: kleines Zittern des Fingers nicht weitergeben, sonst bricht das Handy es als Wischen ab
+    private var still = false
+    private var downX = 0f
+    private var downY = 0f
+
     private fun touch(v: View, e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { still = true; downX = e.x; downY = e.y }
+            MotionEvent.ACTION_POINTER_DOWN -> still = false
+            MotionEvent.ACTION_MOVE -> if (still) {
+                if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) <= dp(16)) return
+                still = false
+            }
+        }
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
@@ -487,7 +504,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
         val sx = w.toFloat() / v.width; val sy = h.toFloat() / v.height
         val idx = if (e.actionMasked == MotionEvent.ACTION_MOVE) -1 else e.actionIndex
         val list = if (idx < 0) (0 until e.pointerCount).toList() else listOf(idx)
-        val pts = list.map { Triple(e.getPointerId(it).toLong(), (e.getX(it) * sx).toInt(), (e.getY(it) * sy).toInt()) }
+        val pts = list.map { Triple(e.getPointerId(it).toLong(), ((if (still) downX else e.getX(it)) * sx).toInt(), ((if (still) downY else e.getY(it)) * sy).toInt()) }
         send { o ->
             for ((id, x, y) in pts) {
                 o.writeByte(2)                 // INJECT_TOUCH_EVENT
@@ -504,6 +521,28 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private fun sendBack() = send { o ->
         // INJECT_KEYCODE: Zurück (4), gedrückt und losgelassen
         for (a in 0..1) { o.writeByte(0); o.writeByte(a); o.writeInt(4); o.writeInt(0); o.writeInt(0) }
+    }
+
+    /** Kopierten Text vom Handy ins aktive Textfeld einfügen (macht die Brücke; der Text selbst kommt nicht aufs Radio). */
+    private fun paste() {
+        val ph = phoneAddr ?: return
+        thread(name = "einfuegen") {
+            val r = try {
+                DatagramSocket().use { s ->
+                    s.soTimeout = 5000
+                    val q = "VIGONAVI-EINFUEGEN".toByteArray(); s.send(DatagramPacket(q, q.size, ph, 27185))
+                    val p = DatagramPacket(ByteArray(64), 64); s.receive(p); String(p.data, 0, p.length)
+                }
+            } catch (_: Exception) { "" }
+            android.util.Log.i("VigoMirror", "Einfügen: ${r.ifEmpty { "keine Antwort" }}")
+            val t = when (r) {
+                "EINFUEGEN OK" -> return@thread
+                "EINFUEGEN GESPERRT" -> "Handy ist gesperrt – zum Einfügen bitte kurz entsperren"
+                "EINFUEGEN KEINBILD" -> "Zuerst eine App öffnen und ins Textfeld tippen"
+                else -> "Handy antwortet nicht – Vigo-Connector aktuell?"
+            }
+            main.post { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
 
     // Handy-Display beim Start aus (zweimal, falls Android es gleich wieder einschaltet) – danach nicht mehr,
