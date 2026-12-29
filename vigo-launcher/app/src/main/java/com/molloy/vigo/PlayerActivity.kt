@@ -45,7 +45,7 @@ class PlayerPage(ctx: Context, home: () -> Unit) : FrameLayout(ctx) {
             background = ctx.withRipple(RoundBg(ctx, true, ctx.dpf(20f))); setColorFilter(Col.WHITE) }
         ctl.addView(play, LinearLayout.LayoutParams(ctx.dp(196), ctx.dp(196)).apply { leftMargin = ctx.dp(16); rightMargin = ctx.dp(16) })
         ctl.addView(round(R.drawable.ic_next, 110, 54) { MediaHub.next(ctx) })
-        col.addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8); leftMargin = -ctx.dp(2) })
+        col.addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) } )
         col.addView(time, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(4) })
         addView(col, at(690, 92, 552, 608))
     }

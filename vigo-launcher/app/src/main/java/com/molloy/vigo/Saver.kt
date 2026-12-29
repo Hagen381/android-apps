@@ -248,13 +248,20 @@ object Saver {
     }
 }
 
+/**
+ * Kommt die Musik aus den Autolautsprechern? Handy-Musik nur, wenn die Brücke das Auto als Tonziel meldet ([mode] „auto“);
+ * unbekannt zählt als nein. Eigene Quellen des Radios (USB …) spielen immer übers Auto.
+ */
+fun onCarSpeakers(fromPhone: Boolean, source: String, mode: String) =
+    mode == "auto" || (!fromPhone && source.isNotEmpty() && !source.contains("bluetooth"))
+
 /** Laufende Musik für den Schoner; [fraction] kleiner 0 = Länge unbekannt. */
 data class SaverMusic(val title: String, val artist: String, val art: Bitmap?, val fraction: Float) {
     companion object {
-        /** Nur wenn wirklich etwas spielt. */
+        /** Nur wenn wirklich etwas spielt und der Ton aus den Autolautsprechern kommt (Wunsch Hagen 29.12.2026). */
         fun now(): SaverMusic? {
             val t = MediaHub.track
-            if (!MediaHub.playing || t.title.isBlank()) return null
+            if (!MediaHub.playing || t.title.isBlank() || !onCarSpeakers(MediaHub.fromPhone, MediaHub.source, AudioSwitch.mode)) return null
             return SaverMusic(t.title, t.artist, MediaHub.art, if (t.duration > 0) (MediaHub.currentPosition().toFloat() / t.duration).coerceIn(0f, 1f) else -1f)
         }
     }
@@ -307,7 +314,7 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     fun tick() {
         Weather.askIfOld(context) { }
         val t = SystemClock.elapsedRealtime()
-        if (t - phoneAt >= 5000) { phoneAt = t; PhoneInfo.askIfOld(context); ph = phone() }
+        if (t - phoneAt >= 5000) { phoneAt = t; PhoneInfo.askIfOld(context); if (isAttachedToWindow) AudioSwitch.quietRefresh(context); ph = phone() }
         if (key() != shown) invalidate()
     }
 
@@ -330,7 +337,7 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
         if (m.art !== rawArt) { rawArt = m.art; disc.set(m.art?.let { CoverArt.trim(it) }) }
         disc.cover(c, 940f, 304f, 240f, 0x66FFFFFF)
         disc.ring(c, 940f, 304f, 262f, 6f, m.fraction, (Sport.RED and 0xFFFFFF) or 0xA8000000.toInt(), 0x1AFFFFFF, false)
-        fun mid(s: String, y: Float, p: TextPaint) { val t = TextUtils.ellipsize(s, p, 600f, TextUtils.TruncateAt.END).toString(); c.drawText(t, 940f - p.measureText(t) / 2, y, p) }
+        fun mid(s: String, y: Float, p: TextPaint) { val t = if (p.measureText(s) <= 560f) s else s.take(p.breakText(s, true, 540f, null)).trimEnd() + "…"; c.drawText(t, 940f - p.measureText(t) / 2, y, p) }
         mid(m.title, 618f, song); mid(m.artist, 651f, band)
     }
 
