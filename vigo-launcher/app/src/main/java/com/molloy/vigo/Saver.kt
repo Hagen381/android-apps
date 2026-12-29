@@ -7,8 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -20,6 +23,8 @@ import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -28,6 +33,7 @@ import android.view.WindowManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Zwei Lenkradtasten, ohne Android und damit testbar:
@@ -242,12 +248,24 @@ object Saver {
     }
 }
 
-/** Entwurf B: Uhr links, Toyota-Zeichen rechts, alles dunkel und in Graustufen. */
+/** Laufende Musik für den Schoner; [fraction] kleiner 0 = Länge unbekannt. */
+data class SaverMusic(val title: String, val artist: String, val art: Bitmap?, val fraction: Float) {
+    companion object {
+        /** Nur wenn wirklich etwas spielt. */
+        fun now(): SaverMusic? {
+            val t = MediaHub.track
+            if (!MediaHub.playing || t.title.isBlank()) return null
+            return SaverMusic(t.title, t.artist, MediaHub.art, if (t.duration > 0) (MediaHub.currentPosition().toFloat() / t.duration).coerceIn(0f, 1f) else -1f)
+        }
+    }
+}
+
+/** Entwurf S1: links Uhr, Tempo und Handy, rechts das Toyota-Zeichen oder – wenn Musik spielt – das Cover mit Zeitring. Alles gedimmt. */
 @SuppressLint("ViewConstructor")
 class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     private val bg = BitmapFactory.decodeResource(resources, R.drawable.schoner, BitmapFactory.Options().apply { inScaled = false })
     private val img = Paint(Paint.FILTER_BITMAP_FLAG)
-    private fun paint(font: Int, size: Float, alpha: Int, gap: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun paint(font: Int, size: Float, alpha: Int, gap: Float = 0f) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = try { resources.getFont(font) } catch (_: Throwable) { Typeface.DEFAULT }
         textSize = size; letterSpacing = gap; color = 0xFFFFFF or (alpha shl 24)
     }
@@ -266,10 +284,26 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     private val name = paint(R.font.exo2_regular, 21f, 255)
     private val value = paint(R.font.exo2_semibold, 24f, 255)
     private var shown = ""
+    private val gps = GpsFeed(ctx, record = false, pollMs = 1000) { }
+    /** Tempo in km/h; ohne GPS bleibt die Stelle leer. */
+    var speed: () -> Int? = { if (gps.ok()) gps.speed.roundToInt() else null }
+    var music: () -> SaverMusic? = { SaverMusic.now() }
+    private val onMedia: () -> Unit = { }
+    private val race = paint(R.font.orbitron_bold, 104f, 128).apply { textSkewX = -0.2f }
+    private val kmh = paint(R.font.orbitron_bold, 21f, 90).apply { textSkewX = -0.2f }
+    private val song = paint(R.font.exo2_semibold, 28f, 140)
+    private val band = paint(R.font.exo2_regular, 21f, 97)
+    private val disc = CoverDisc(ctx, ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.75f); postConcat(ColorMatrix().apply { setScale(0.42f, 0.42f, 0.42f, 1f) }) }))
+    private var rawArt: Bitmap? = null
 
     init { setBackgroundColor(0xFF000000.toInt()); isFocusableInTouchMode = true }
 
-    private fun key() = tf.format(now()) + temp() + ph
+    private fun key() = tf.format(now()) + temp() + ph + "|" + speed() + music()?.let { "|" + it.title + it.artist + System.identityHashCode(it.art) + (it.fraction * 500).toInt() }
+
+    // Musik und Tempo nur abfragen, solange der Schoner zu sehen ist
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); MediaHub.listen(context, onMedia); gps.start() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); MediaHub.unlisten(context, onMedia); gps.stop() }
+
     fun tick() {
         Weather.askIfOld(context) { }
         val t = SystemClock.elapsedRealtime()
@@ -282,12 +316,22 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
         shown = key()
         val k = minOf(width / 1280f, height / 720f)
         c.translate((width - 1280 * k) / 2, (height - 720 * k) / 2); c.scale(k, k)
-        c.drawBitmap(bg, 522f, 83f, img)
+        val mu = music()
+        if (mu != null) drawMusic(c, mu) else c.drawBitmap(bg, 522f, 83f, img)
         val d = now()
-        c.drawText(tf.format(d), 70f, 375f, clock)
-        c.drawText(df.format(d).uppercase(Locale.GERMANY), 76f, 441f, date)
-        temp()?.let { c.drawText("$it °C", 76f, 481f, deg) }
-        ph?.let { drawPhone(c, it) }
+        c.drawText(tf.format(d), 70f, 255f, clock)
+        c.drawText(df.format(d).uppercase(Locale.GERMANY), 76f, 320f, date)
+        temp()?.let { c.drawText("$it °C", 76f, 360f, deg) }
+        speed()?.let { v -> val s = "$v"; c.drawText(s, 76f, 502f, race); c.drawText("km/h", 76f + race.measureText(s) + 16f, 502f, kmh) }
+        ph?.let { c.save(); c.translate(0f, 58f); drawPhone(c, it); c.restore() }
+    }
+
+    private fun drawMusic(c: Canvas, m: SaverMusic) {
+        if (m.art !== rawArt) { rawArt = m.art; disc.set(m.art?.let { CoverArt.trim(it) }) }
+        disc.cover(c, 940f, 304f, 240f, 0x66FFFFFF)
+        disc.ring(c, 940f, 304f, 262f, 6f, m.fraction, (Sport.RED and 0xFFFFFF) or 0xA8000000.toInt(), 0x1AFFFFFF, false)
+        fun mid(s: String, y: Float, p: TextPaint) { val t = TextUtils.ellipsize(s, p, 600f, TextUtils.TruncateAt.END).toString(); c.drawText(t, 940f - p.measureText(t) / 2, y, p) }
+        mid(m.title, 618f, song); mid(m.artist, 651f, band)
     }
 
     /** Gleiche Farben wie auf den anderen Seiten, nur gedimmt. */

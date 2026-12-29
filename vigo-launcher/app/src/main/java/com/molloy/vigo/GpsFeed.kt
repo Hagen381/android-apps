@@ -13,7 +13,8 @@ import java.net.DatagramSocket
 import kotlin.math.roundToInt
 
 /** Tempo, Richtung, Höhe und Steigung aus dem GPS (Handy vor Radio) – für Tacho-Seite und Splitscreen. */
-class GpsFeed(ctx: Context, private val onChange: () -> Unit) {
+/** [record] aus: nur anzeigen, nicht in Verlauf und Strecke mitschreiben (sonst zählt es neben dem Tacho doppelt). */
+class GpsFeed(ctx: Context, private val record: Boolean = true, private val pollMs: Long = 500, private val onChange: () -> Unit) {
     private val app = ctx.applicationContext
     private val h = Handler(Looper.getMainLooper())
     private val log = SpeedLog.now
@@ -139,7 +140,7 @@ class GpsFeed(ctx: Context, private val onChange: () -> Unit) {
                     }
                     if (!any) { phoneAddr = null; phoneNote = "keine Antwort" }
                 } catch (_: Exception) { phoneAddr = null; phoneNote = "keine Antwort" }
-                val rest = 500 - (android.os.SystemClock.elapsedRealtime() - t0)
+                val rest = pollMs - (android.os.SystemClock.elapsedRealtime() - t0)
                 if (rest > 0) Thread.sleep(rest)
             }
         }
@@ -159,11 +160,11 @@ class GpsFeed(ctx: Context, private val onChange: () -> Unit) {
         val v = speedFilter.add(kmh, lastFix, acc)
         if (v >= 6f && l.hasBearing()) heading = l.bearing
         speed = v
-        Alarms.check(app, Gauges.of("speed"), v, true)
+        if (record) Alarms.check(app, Gauges.of("speed"), v, true)
 
         val m = if (p != null) p.distanceTo(l).toDouble() else 0.0
         dist += m
-        log.add(v, kmh, if (m < 500) m else 0.0, lastFix)
+        if (record) log.add(v, kmh, if (m < 500) m else 0.0, lastFix)
         prev = l
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0
@@ -191,7 +192,7 @@ class GpsFeed(ctx: Context, private val onChange: () -> Unit) {
             } else if (v < 3f) slopePct *= 0.9
             val r = slopePct.roundToInt()
             slopeText = (if (r > 0) "+" else "") + "$r %".replace('-', '−')
-            SpeedLog.slope.add(slopePct.toFloat(), 0f, 0.0, lastFix); SpeedLog.height.add(alt.toFloat(), 0f, 0.0, lastFix)
+            if (record) { SpeedLog.slope.add(slopePct.toFloat(), 0f, 0.0, lastFix); SpeedLog.height.add(alt.toFloat(), 0f, 0.0, lastFix) }
         }
         onChange()
     }

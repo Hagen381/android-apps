@@ -47,6 +47,34 @@ class SeitenBildTest {
             "_ohne" to null))
             shot("schoner$n", SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 26, 21, 47) }; temp = { 27 }; phone = { p } })
     }
+    /** Gezeichnetes Beispielbild; [bars] = Breitbild mit schwarzen Balken in einem Quadrat. */
+    private fun cover(bars: Boolean) = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).also { b ->
+        val c = Canvas(b); val p = android.graphics.Paint(1); c.drawColor(0xFF000000.toInt())
+        if (bars) c.clipRect(0, 131, 600, 469)
+        p.shader = android.graphics.LinearGradient(0f, 100f, 0f, 500f, 0xFF401060.toInt(), 0xFFFF7040.toInt(), android.graphics.Shader.TileMode.CLAMP); c.drawPaint(p); p.shader = null
+        p.color = 0xFFFFE070.toInt(); c.drawCircle(300f, 290f, 110f, p); p.color = 0xFF20C0FF.toInt(); c.drawRect(0f, 420f, 600f, 440f, p) }
+    private fun play(t: Track, b: Bitmap?, on: Boolean, pos: Long) { MediaHub.updateTrack(ctx, Track(), null); MediaHub.updateTrack(ctx, t, b); MediaHub.updateState(on, pos, android.os.SystemClock.elapsedRealtime(), 1f) }
+    @Test fun player() {
+        play(Track("Nachtfahrt", "Beispiel-Band", "Küstenstraße", 255_000), cover(false), true, 107_000)
+        both("player") { PlayerPage(ctx) { }.apply { refresh() } }
+        play(Track("Ein sehr langer Titel einer Podcast-Folge, der über mehrere Zeilen geht und dann noch weiter und weiter läuft, bis er abgeschnitten wird", "Sendung mit langem Namen und noch mehr Text", "", 10_814_000), cover(true), false, 5_087_000)
+        shot("player_lang", PlayerPage(ctx) { }.apply { refresh() })
+        MediaHub.updateTrack(ctx, Track(), null); MediaHub.art = null; MediaHub.updateState(false, 0, 0, 1f)
+        shot("player_leer", PlayerPage(ctx) { }.apply { refresh() })
+    }
+    @Test fun schonerMusik() {
+        fun s(name: String, v: Int?, m: SaverMusic?) = shot(name, SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 29, 21, 47) }; temp = { 27 }; phone = { PhoneState("S22 Ultra von Hagen", 78, 34, false, 0) }; speed = { v }; music = { m } })
+        val m = SaverMusic("Nachtfahrt", "Beispiel-Band", cover(false), 0.42f)
+        both("schoner_musik") { SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 29, 21, 47) }; temp = { 27 }; phone = { PhoneState("S22 Ultra von Hagen", 78, 34, false, 0) }; speed = { 107 }; music = { m } } }
+        s("schoner_musik_ohne_cover", 8, SaverMusic("Ein sehr langer Titel einer Podcast-Folge, der abgeschnitten werden muss", "", null, -1f))
+        s("schoner_tempo", 0, null)
+    }
+    @Test fun balken() {
+        val b = CoverArt.trim(cover(true)); org.junit.Assert.assertTrue("Höhe ${b.height}", b.height in 330..342)
+        org.junit.Assert.assertEquals(600, CoverArt.trim(cover(false)).height)
+        val dark = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF000000.toInt()) }
+        org.junit.Assert.assertEquals(200, CoverArt.trim(dark).height)
+    }
     @Test fun telemetrie() = both("telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
     /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */
