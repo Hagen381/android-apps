@@ -19,7 +19,7 @@ class TelemetryActivity : Activity() {
         page = TelemetryPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        placeTabs(root, 1) { finish(); overridePendingTransition(0, 0) }
+        placeTabs(root, 1) { if (it == 2) startActivity(android.content.Intent(this, TankActivity::class.java)); finish(); overridePendingTransition(0, 0) }
         placeBadge(root)
         page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
         val faults = android.view.View(this).apply {
@@ -63,12 +63,12 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT
         led.background(c, gTop.map { it.d }, 0x30)
-        var x = 396f
+        var x = 540f
         for ((s, k) in listOf("normal" to gr, "beobachten" to ye, "schlecht" to rd)) {
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(x, 37f, 7f, dp.p)
             dp.text(c, s, x + 14f, 43f, 18f, 0xFFDDDDDD.toInt(), left); x += dp.width(s, 18f) + 40f
         }
-        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte", 918f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
+        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte", 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         for (g in gTop) { led.face(c, g.d); if (g.key != "rail") dp.text(c, g.title, g.d.x, 278f, 16f, Dc.WHITE) }
         for (g in gMid) { led.face(c, g.d); dp.text(c, g.title, g.d.x, 443f, 17f, Dc.WHITE) }
         led.box(c, 26f, 460f, 690f, 170f); dp.text(c, "EINSPRITZKORREKTUR JE ZYLINDER (mm³)", 46f, 484f, 15f, Dc.DIM, left)

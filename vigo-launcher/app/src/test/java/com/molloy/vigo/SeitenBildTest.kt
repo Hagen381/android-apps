@@ -29,7 +29,7 @@ class SeitenBildTest {
 
     /** Seite mit Umschalter an seiner echten Stelle. */
     private fun tabs(sel: Int, p: View) = android.widget.FrameLayout(ctx).apply {
-        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(276, 46).apply { leftMargin = 100; topMargin = 12 }) }
+        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(414, 46).apply { leftMargin = 100; topMargin = 12 }) }
     @Test fun kacheln() = both("kacheln") { android.widget.FrameLayout(ctx).apply {
         setBackgroundColor(0xFF000000.toInt())
         addView(ctx.tileRow(listOf(R.drawable.ic_speed to "Fahrzeug", R.drawable.ic_nav to "Navigation", R.drawable.ic_music to "Musik", R.drawable.ic_cast to "Mirror", R.drawable.ic_light to "Glow").map { (r, t) -> r to (t to { }) }),
@@ -38,6 +38,31 @@ class SeitenBildTest {
     @Test fun tacho() = both("tacho") { tabs(0, TachoPage(ctx).apply {
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") }) }
+    /** Ganze Seite mit allen Knöpfen, so wie sie auf dem Radio steht. */
+    private fun <T : android.app.Activity> act(name: String, k: Class<T>, i: android.content.Intent = android.content.Intent(), f: (T) -> Unit = { }) {
+        val a = org.robolectric.Robolectric.buildActivity(k, i).setup().get(); f(a); org.robolectric.shadows.ShadowLooper.idleMainLooper(3, java.util.concurrent.TimeUnit.SECONDS)
+        shot(name, (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)); a.finish() }
+    private fun click(v: View, d: String): Boolean = if (v.contentDescription == d || (v as? android.widget.TextView)?.text == d) v.performClick() else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).any { click(g.getChildAt(it), d) } } ?: false
+    @Test fun tank() {
+        val c = ctx; Tankbuch.forget(); for (f in Tankbuch.all(c)) Tankbuch.delete(c, f.t)
+        act("tank_leer", TankActivity::class.java); act("tank_stat_leer", TankStatsActivity::class.java); act("tank_neu_leer", TankEntryActivity::class.java)
+        val day = 86_400_000L; val t0 = System.currentTimeMillis() - 2 * day; var odo = 184_300
+        for ((i, x) in listOf(Triple(0, 60f, 32.44f), Triple(540, 51.2f, 31.94f), Triple(498, 44.1f, 31.94f), Triple(610, 57.9f, 31.44f), Triple(455, 40.5f, 31.44f), Triple(408, 38.4f, 31.44f), Triple(300, 25f, 30.94f), Triple(198, 22.8f, 30.94f), Triple(512, 56.1f, 30.94f)).withIndex()) {
+            odo += x.first; Tankbuch.save(c, Fill(t0 - (8 - i) * 11 * day, x.second, x.third, x.second * x.third, odo, i != 6)) }
+        for (b in listOf(true, false)) { Theme.blue = b; val s = if (b) "_blau" else "_rot"
+            act("tank$s", TankActivity::class.java)
+            for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }
+        Theme.blue = true
+        act("tank_neu", TankEntryActivity::class.java) { a -> val r = a.window.decorView; for (k in listOf("4", "6", ",", "1")) org.junit.Assert.assertTrue(k, click(r, k)) }
+        act("tank_neu_frage", TankEntryActivity::class.java) { a -> val r = a.window.decorView; click(r, "9"); click(r, "9"); click(r, "Speichern") }
+        act("tank_aendern", TankEntryActivity::class.java, android.content.Intent().putExtra("t", Tankbuch.all(c)[3].t))
+        act("tacho_tank", TachoActivity::class.java); act("telemetrie_tabs", TelemetryActivity::class.java)
+        // Eintragen über die Knöpfe speichert wirklich
+        val n = Tankbuch.all(c).size; val a = org.robolectric.Robolectric.buildActivity(TankEntryActivity::class.java).setup().get(); val r = a.window.decorView
+        for (k in listOf("4", "0", "Kilometerstand", "1", "8", "8", "3", "0", "0", "Speichern")) { org.junit.Assert.assertTrue(k, click(r, k)); org.robolectric.shadows.ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        org.junit.Assert.assertEquals(n + 1, Tankbuch.all(c).size); org.junit.Assert.assertEquals(188_300, Tankbuch.all(c).last().odo)
+        for (f in Tankbuch.all(c)) Tankbuch.delete(c, f.t); Theme.blue = false
+    }
     @Test fun schoner() {
         for ((n, p) in listOf(
             "" to PhoneState("S22 Ultra von Hagen", 78, 34, false, 0),

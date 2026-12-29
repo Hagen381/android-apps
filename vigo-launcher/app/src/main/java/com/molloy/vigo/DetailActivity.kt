@@ -166,7 +166,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
             dp.text(c, "Letzte Messung", 46f, 604f, 18f, Dc.DIM, left); dp.text(c, sec(l.last100), 300f, 604f, 21f, Dc.WHITE, right)
             dp.text(c, "Beste dieser Fahrt", 46f, 636f, 18f, Dc.DIM, left); dp.text(c, sec(l.best100), 300f, 636f, 21f, Dc.WHITE, right)
             dp.para(c, "Startet von selbst aus dem Stand. Das GPS misst etwa einmal pro Sekunde, daher auf rund 1 s genau.", 336f, 580f, 16f, Dc.SUB, 310f, 4)
-            dp.text(c, "Gezählt wird nur, solange der Tacho geöffnet ist.", 46f, 680f, 16f, Dc.SUB, left)
+            dp.text(c, "Zählt immer mit, solange das Radio an ist.", 46f, 680f, 16f, Dc.SUB, left)
         } else {
             val (s, k) = if (isGps) (if (def.key == "height") "Über dem Meer" else if (cur > 1f) "Bergauf" else if (cur < -1f) "Bergab" else "Eben") to Dc.DIM else when (zone) { Dc.GREEN -> "Normal" to Dc.GREEN; Dc.YELLOW -> "Beobachten" to Dc.YELLOW; Dc.RED -> "Schlecht" to Dc.RED
                 else -> (if (def.zones.isEmpty()) "Ohne feste Grenze" else if (def.key == "cool" || def.key == "atf") "Noch nicht warm" else "Normal") to Dc.DIM }

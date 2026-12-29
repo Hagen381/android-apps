@@ -90,6 +90,7 @@ class ReverseService : Service() {
         Saver.start(this)
         WheelMirror.start(this)
         KeysService.guard(this)
+        Km.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

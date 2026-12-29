@@ -164,7 +164,8 @@ class GpsFeed(ctx: Context, private val record: Boolean = true, private val poll
 
         val m = if (p != null) p.distanceTo(l).toDouble() else 0.0
         dist += m
-        if (record) log.add(v, kmh, if (m < 500) m else 0.0, lastFix)
+        // Strecke und Tempoverlauf schreibt sonst der dauerhafte Zähler mit dem Radio-GPS; hier nur, wenn der nichts empfängt
+        if (record && !Km.active()) log.add(v, kmh, if (m < 500) m else 0.0, lastFix)
         prev = l
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0

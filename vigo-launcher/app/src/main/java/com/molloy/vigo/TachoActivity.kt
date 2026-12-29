@@ -37,7 +37,7 @@ class TachoActivity : Activity() {
         page = TachoPage(this)
         root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        placeTabs(root, 0) { startActivity(android.content.Intent(this, TelemetryActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)); overridePendingTransition(0, 0) }
+        placeTabs(root, 0) { startActivity(android.content.Intent(this, if (it == 1) TelemetryActivity::class.java else TankActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)); overridePendingTransition(0, 0) }
         // Button: Tippen sucht das Handy-GPS neu und gibt ihm Vorrang
         gpsTx = flatButton("suche GPS …") { refreshGps() }.apply { textSize = 15f; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(8), 0) }
         place(root, gpsTx, 762, 12, 292, 46)
@@ -50,7 +50,7 @@ class TachoActivity : Activity() {
         setContentView(root)
     }
 
-    private fun openAny(key: String) { if (key in Gauges.gps) showGps(key) else openDetail(key) }
+    private fun openAny(key: String) { if (key == "tank" || key == "avgTank") startActivity(android.content.Intent(this, TankActivity::class.java)) else if (key in Gauges.gps) showGps(key) else openDetail(key) }
     private fun showGps(key: String) {
         val (u, p) = sub.getOrPut(key) {
             val p = DetailPage(this, Gauges.of(key))
@@ -92,6 +92,7 @@ class TachoActivity : Activity() {
             if (gps.lost()) setSpeed(0f)
             page.refreshObd()
             shownPage?.let { gps.fill(it); it.refresh() }
+            page.trip = log.meters
             if (n++ % 2 == 0) askNav()
             h.postDelayed(this, 1000)
         }
@@ -146,6 +147,7 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
     private val tank = subDial(270f, 486f, 79f, Gauges.of("tank"), 0.21f, listOf("E", "", "½", "", "F"))
     private val cons = subDial(1010f, 486f, 79f, Gauges.of("cons"), 0.18f)
     private val art = SlopeArt()
+    private val tb = TankLive(ctx)
     var heading = -1f
     var trip = 0.0
     var slope = "0 %"
@@ -163,19 +165,19 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         ip.colorFilter = if (b != null && Color.alpha(b.getPixel(0, 0)) < 40) tint else null
         invalidate()
     }
-    fun refreshObd() { for (k in listOf("rpm", "tank", "cons", "avg", "avgTank", "used", "cost")) { val x = Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, Obd.live) }; invalidate() }
+    fun refreshObd() { for (k in listOf("rpm", "tank", "cons", "avg", "avgTank", "used", "cost")) { val x = tb.value(k) ?: Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, tb.real(k)) }; if (tb.changed()) redrawBase() else invalidate() }
     fun taps(f: (Dial, String, String) -> Unit) { f(speed, "speed", "Tempo"); f(rpm, "rpm", "Drehzahl"); f(tank, "tank", "Tank"); f(cons, "cons", "Verbrauch") }
     fun direction() = directionText(heading)
 
     override fun drawBase(c: Canvas) {
         led.background(c, listOf(speed, rpm))
         if (!Obd.live) {
-            dp.text(c, "Drehzahl, Tank, Verbrauch:", 640f, 32f, 16f, Dc.YELLOW)
+            dp.text(c, if (tb.on) "Drehzahl, Verbrauch, Kosten:" else "Drehzahl, Tank, Verbrauch:", 640f, 32f, 16f, Dc.YELLOW)
             dp.text(c, "nur Beispielwerte (kein OBD)", 640f, 53f, 16f, Dc.YELLOW)
         }
         for (d in listOf(speed, rpm, tank, cons)) led.face(c, d)
         dp.text(c, "km/h ›", 270f, 364f, 18f, Dc.SUB); dp.text(c, "U/min ›", 1010f, 364f, 18f, Dc.SUB)
-        dp.text(c, if (Obd.live) "Tank ›" else "km ›", 270f, 510f, 14f, Dc.SUB); dp.text(c, "l/100 ›", 1010f, 510f, 14f, Dc.SUB)
+        dp.text(c, if (Obd.live && !tb.on) "Tank ›" else "km ›", 270f, 510f, 14f, Dc.SUB); dp.text(c, "l/100 ›", 1010f, 510f, 14f, Dc.SUB)
         led.box(c, 534f, 112f, 212f, 432f, 18f)
         led.fade(c, 546f, 734f, 409f)
         dp.text(c, "Steigung ›", 648f, 473f, 16f, Dc.SUB, Paint.Align.LEFT)
@@ -189,7 +191,7 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         led.live(c, speed, v("speed")); led.live(c, rpm, v("rpm")); led.live(c, tank, v("tank")); led.live(c, cons, v("cons"))
         led.num(c, "${v("speed").roundToInt()}", 266f, 334f, 78f, maxW = 190f, glow = true)
         led.num(c, "${v("rpm").toInt() / 10 * 10}", 1008f, 331f, 46f, demo, maxW = 190f, glow = true)
-        led.num(c, if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", 269f, 492f, 18f, demo, maxW = 58f)
+        led.num(c, tb.range ?: if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", 269f, 492f, 18f, if (tb.on) Dc.WHITE else demo, maxW = 58f)
         led.num(c, dp.num(v("cons"), 1), 1009f, 493f, 20f, demo, maxW = 56f)
         val sp = Gauges.of("speed")
         if (Alarms.image(context, sp) && Alarms.active(context, sp, v("speed"))) {
@@ -208,7 +210,7 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         led.num(c, slope, 648f, 452f, 23f, align = Paint.Align.LEFT, maxW = 88f)
         dp.text(c, "Richtung ${direction()}", 640f, 519f, 18f, Dc.SUB)
         // untere Leiste
-        led.numUnit(c, dp.num(v("avg"), 1), "l/100", mx(0), 681f, 31f, demo); led.numUnit(c, dp.num(v("avgTank"), 1), "l/100", mx(1), 681f, 31f, demo)
+        led.numUnit(c, dp.num(v("avg"), 1), "l/100", mx(0), 681f, 31f, demo); led.numUnit(c, dp.num(v("avgTank"), 1), "l/100", mx(1), 681f, 31f, if (tb.on) Dc.WHITE else demo)
         led.numUnit(c, dp.num(v("used"), 1), "l", mx(2), 681f, 31f, demo); led.numUnit(c, dp.num(v("cost"), 0), "THB", mx(3), 681f, 31f, demo)
         led.numUnit(c, dp.num((trip / 1000).toFloat(), 1), "km", mx(4), 681f, 31f, Dc.WHITE); led.numUnit(c, alt.removeSuffix(" m"), "m", mx(5), 681f, 31f, Dc.WHITE)
     }

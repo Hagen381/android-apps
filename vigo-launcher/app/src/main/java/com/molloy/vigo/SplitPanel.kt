@@ -386,12 +386,13 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
     var alt = "– m"
 
     fun taps(f: (Dial, String, String) -> Unit) { f(speed, "speed", "Tempo"); f(tank, "tank", "Tank"); rpm?.let { f(it, "rpm", "Drehzahl") }; cons?.let { f(it, "cons", "Verbrauch") } }
-    fun refreshObd() { for (q in listOf("rpm", "tank", "cons", "avg", "avgTank", "cost")) { val x = Obd.get(q); value(q, x); Alarms.check(context, Gauges.of(q), x, Obd.live) }; invalidate() }
+    fun refreshObd() { for (q in listOf("rpm", "tank", "cons", "avg", "avgTank", "cost")) { val x = tb.value(q) ?: Obd.get(q); value(q, x); Alarms.check(context, Gauges.of(q), x, tb.real(q)) }; if (tb.changed()) redrawBase() else invalidate() }
+    private val tb = TankLive(ctx)
 
     override fun drawBase(c: Canvas) {
         led.background(c, listOfNotNull(speed, rpm), 0x59, fieldW)
         for (d in listOfNotNull(speed, rpm, tank, cons)) led.face(c, d)
-        dp.text(c, "km/h ›", cx, cy + 20f * k, 18f * k, Dc.SUB); dp.text(c, if (Obd.live) "Tank ›" else "km ›", cx, cy + 166f * k, 14f * k, Dc.SUB)
+        dp.text(c, "km/h ›", cx, cy + 20f * k, 18f * k, Dc.SUB); dp.text(c, if (Obd.live && !tb.on) "Tank ›" else "km ›", cx, cy + 166f * k, 14f * k, Dc.SUB)
         if (rpm != null) { dp.text(c, "U/min ›", rx, cy + 20f * k, 18f * k, Dc.SUB); dp.text(c, "l/100 ›", rx, cy + 166f * k, 14f * k, Dc.SUB) }
         for (z in cells) dp.text(c, "${z.title} ›", z.x + z.w / 2, z.y + 15f, 18f, Dc.SUB)
         if (!Obd.live) { if (size == 1) dp.text(c, "gelb = Beispiel", 14f, 26f, 16f, Dc.YELLOW, android.graphics.Paint.Align.LEFT) else dp.text(c, "gelb = Beispielwert (kein OBD)", fieldW / 2, if (size == 0) 580f else 604f, 17f, Dc.YELLOW) }
@@ -400,7 +401,7 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
         val demo = if (Obd.live) Dc.WHITE else Dc.YELLOW
         led.live(c, speed, v("speed")); led.live(c, tank, v("tank"))
         led.num(c, "${v("speed").roundToInt()}", cx - 4f * k, cy - 10f * k, 78f * k, maxW = 190f * k, glow = true)
-        led.num(c, if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", cx - 1f, cy + 148f * k, 18f * k, demo, maxW = 58f * k)
+        led.num(c, tb.range ?: if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", cx - 1f, cy + 148f * k, 18f * k, if (tb.on) Dc.WHITE else demo, maxW = 58f * k)
         if (rpm != null && cons != null) {
             led.live(c, rpm, v("rpm")); led.live(c, cons, v("cons"))
             led.num(c, "${v("rpm").toInt() / 10 * 10}", rx - 2f, cy - 13f * k, 46f * k, demo, maxW = 190f * k, glow = true)
@@ -413,7 +414,7 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
                 "speed" -> Triple(dp.num((trip / 1000).toFloat(), 1), "km", Dc.WHITE)
                 "height" -> Triple(alt.removeSuffix(" m"), "m", Dc.WHITE)
                 "cost" -> Triple(dp.num(v("cost"), 0), "THB", demo)
-                else -> Triple(dp.num(v(z.key), 1), "l/100", demo)
+                else -> Triple(dp.num(v(z.key), 1), "l/100", if (tb.real(z.key)) Dc.WHITE else demo)
             }
             led.numUnit(c, s, u, z.x + z.w / 2, z.y + 49f, 28f, col)
         }

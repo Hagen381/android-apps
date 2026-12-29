@@ -58,6 +58,9 @@
         <activity android:name=".LightActivity" android:screenOrientation="landscape" />
         <activity android:name=".FaultActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".DetailActivity" android:screenOrientation="landscape" android:exported="false" />
+        <activity android:name=".TankActivity" android:screenOrientation="landscape" android:exported="false" />
+        <activity android:name=".TankStatsActivity" android:screenOrientation="landscape" android:exported="false" />
+        <activity android:name=".TankEntryActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TelemetryActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TachoActivity" android:screenOrientation="landscape" android:exported="false" />
         <service android:name=".KeysService" android:exported="false"

@@ -1,6 +1,6 @@
 package com.molloy.vigo
 
-/** Fahrtdaten aus dem GPS. Läuft weiter, solange Vigo Start lebt; gezählt wird nur bei geöffneter Tacho-Seite. */
+/** Fahrtdaten aus dem GPS. Wird dauerhaft vom Kilometerzähler ([Km]) gefüllt, solange das Radio an ist. */
 class SpeedLog(private val cap: Int = 10_800) {
     private val ts = LongArray(cap); private val vs = FloatArray(cap)
     private var head = 0; private var size = 0
