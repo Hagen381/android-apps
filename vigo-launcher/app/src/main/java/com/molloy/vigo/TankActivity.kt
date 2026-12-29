@@ -48,7 +48,7 @@ class TankActivity : Activity() {
 
 class TankPage(ctx: Context) : DialPage(ctx) {
     override val carbon = true
-    val tank = ledDial(270f, 344f, 262f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F"))
+    val tank = ledDial(270f, 344f, 262f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F")).apply { ledZones = emptyList() }
     val cons = ledDial(1010f, 344f, 262f, Gauges.of("avgTank"), 0.14f, 0.745f, leds = 60)
     private var d = TankData(emptyList(), null, Tankbuch.SIZE, 0)
     fun show(x: TankData) { d = x; value("tank", (x.left ?: 0f) / x.size * 4f); value("cons", x.avg ?: 0f); invalidate() }
@@ -133,7 +133,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         fun b(x: Float, y: Float, w: Float, h: Float, s: String) { dp.box(c, x, y, w, h); head(c, s, x, y) }
         when (tab) {
             0 -> { b(26f, 78f, 600f, 336f, "IM TANK (GESCHÄTZT)"); b(640f, 78f, 614f, 336f, "SO WEIT KOMMST DU"); b(26f, 428f, 600f, 270f, "WENN DU JETZT VOLLTANKST"); b(640f, 428f, 614f, 270f, "TANKGRÖSSE")
-                dp.para(c, "76 l sind nur angenommen. Den genauen Wert findest du in der Bedienungsanleitung.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
+                dp.para(c, "Voreingestellt sind 76 l, das ist nur angenommen. Genau steht es in der Bedienungsanleitung.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
                 dp.para(c, "Der Rest wird aus den Kilometern und deinem Durchschnitt gerechnet.", 660f, 654f, 18f, Dc.SUB, 570f, 2) }
             1 -> { b(26f, 78f, 800f, 336f, "VERBRAUCH JE FÜLLUNG (l/100 km)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "KILOMETER JE FÜLLUNG"); b(840f, 428f, 414f, 270f, "AUFFÄLLIG?") }
             2 -> { b(26f, 78f, 800f, 336f, "AUSGABEN JE MONAT (THB)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "DIESELPREIS JE TANKUNG (THB/l)"); b(840f, 428f, 414f, 270f, "PREIS") }
@@ -161,7 +161,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
             if (a > 0f) {
                 p.style = Paint.Style.FILL; p.color = if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
                 rr.set(m - bw / 2, t, m + bw / 2, b + 8f); c.save(); c.clipRect(m - bw, 0f, m + bw, b); c.drawRoundRect(rr, 7f, 7f, p); c.restore()
-                led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, t - 10f, 21f, maxW = cw - 6f)
+                led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, if (mark == null) t - 10f else maxOf(t, b - mark * k) + 32f, 21f, maxW = bw - 6f)
             }
             dp.text(c, s, m, b + 24f, 16f, Dc.SUB)
         }
