@@ -40,19 +40,19 @@ class TankbuchTest {
         assertEquals(2, r.size); assertEquals(46.1f, r[0].liters, 0.001f); assertEquals(187_412, r[0].odo); assertFalse(r[1].full); assertEquals(l[1].t, r[1].t)
     }
     @Test fun formularRechnet() {
-        val a = FillForm(30.94f, 187_412)
+        val a = FillForm(30.94f, { 187_412 })
         for (k in listOf("4", "6", ",", "1")) a.key(k)
         assertEquals("1426,33", a.s[FillForm.S]); assertEquals(FillForm.S, a.auto); assertNull(a.error(emptyList()))
         // Summe getippt: jetzt gilt Liter und Summe, der Preis wird gerechnet
         a.pick(FillForm.S); for (k in listOf("1", "5", "0", "0")) a.key(k)
         assertEquals(FillForm.P, a.auto); assertEquals("32,54", a.s[FillForm.P])
         // Nur Summe und Preis: Liter werden gerechnet
-        val b = FillForm(30f, 100); b.pick(FillForm.S); for (k in "1500") b.key("$k"); assertEquals("50,00", b.s[FillForm.L])
+        val b = FillForm(30f, { 100 }); b.pick(FillForm.S); for (k in "1500") b.key("$k"); assertEquals("50,00", b.s[FillForm.L])
         b.pick(FillForm.KM); for (k in "1234567") b.key("$k"); assertEquals("123456", b.s[FillForm.KM]); b.key("⌫"); assertEquals("12345", b.s[FillForm.KM])
     }
     @Test fun formularPrueft() {
-        val all = listOf(f(1000, 40f, 30f, 10_000)); val a = FillForm(30f, null); a.key("5")
-        assertEquals("Kilometerstand fehlt", a.error(all)); a.pick(3); for (k in "9999") a.key("$k"); assertEquals("Kilometerstand muss über 10000 liegen", a.error(all))
+        val all = listOf(f(1000, 40f, 30f, 10_000)); val a = FillForm(30f, { null }); a.key("5")
+        assertNull(a.error(all)); assertEquals("Ohne Kilometerstand kein Verbrauch", a.doubt(all, 76)); a.pick(3); for (k in "9999") a.key("$k"); assertEquals("Kilometerstand muss über 10000 liegen", a.error(all))
         a.pick(3); for (k in "10500") a.key("$k"); assertNull(a.error(all)); assertEquals("Ergibt 1,0 l/100 km", a.doubt(all, 76))
         a.pick(0); for (k in "50") a.key("$k"); assertNull(a.doubt(all, 76)); a.pick(0); for (k in "90") a.key("$k"); assertNotNull(a.doubt(all, 76))
     }
@@ -70,11 +70,37 @@ class TankbuchTest {
         val b = m; for (i in 0 until 10) s(72f, 20f, 200f); for (i in 0 until 5) s(72f, 20f); assertEquals(300f, m - b, 5f)
         val c = m; s(72f, 9000f); assertEquals(0f, m - c, 0f)
     }
-    @Test fun kilometerstandNachEintrag() {
-        val c = org.robolectric.RuntimeEnvironment.getApplication(); Tankbuch.forget()
-        Tankbuch.save(c, f(5000, 40f, 30f, 20_000)); assertEquals(20_000.0, Km.now(c)!!, 0.01)
-        Tankbuch.save(c, f(4000, 40f, 30f, 19_500)); assertEquals("Nachtrag ändert den Stand nicht", 20_000.0, Km.now(c)!!, 0.01)
-        Tankbuch.save(c, f(6000, 40f, 30f, 20_010), 5000); assertEquals(2, Tankbuch.all(c).size); assertEquals(20_010.0, Km.now(c)!!, 0.01)
-        Tankbuch.delete(c, 4000); assertEquals(1, Tankbuch.all(c).size); Tankbuch.delete(c, 6000)
+    @Test fun ohneKilometerstand() {
+        // volle Tankung ohne km: Menge zählt, ausgewertet wird bis zur nächsten vollen mit km
+        val d = TankData(listOf(f(t(12, 1), 60f, 30f, 10_000), f(t(12, 5), 20f, 30f, 0), f(t(12, 9), 30f, 30f, 10_500)), 10_500.0, 76, t(12, 9))
+        assertEquals(1, d.segs.size); assertEquals(10f, d.avg!!, 0.01f)
+        val e = TankData(listOf(f(t(12, 23), 62.67f, 41.01f, 0)), 185_900.0, 76, t(12, 30))
+        assertNull(e.avg); assertNull(e.left); assertNull(e.since); assertEquals(2570f, e.cost, 0.5f); assertEquals(2570f, e.months(1)[0].cost, 0.5f)
+        val g = TankData(e.fills + f(t(12, 29), 50f, 40f, 186_000), 186_100.0, 76, t(12, 30)); assertNull(g.avg); assertEquals(100.0, g.since!!, 0.01)
+    }
+    private fun wipe(c: android.content.Context) { for (n in listOf("km", "tankbuch")) c.getSharedPreferences(n, 0).edit().clear().commit(); Km.reload(); Tankbuch.forget() }
+    @Test fun kilometerstandAutomatisch() {
+        val c = org.robolectric.RuntimeEnvironment.getApplication(); wipe(c); val now = System.currentTimeMillis(); val h = 3_600_000L
+        assertNull(Km.now(c)); assertNull(Km.at(c, now))
+        // Aufzeichnung: vor 48 h 0 m, vor 24 h 50 km, jetzt 80 km; Tachostand 186.000 vor 24 h
+        c.getSharedPreferences("km", 0).edit().putString("total", "80000").putString("trail", "${now - 48 * h},0;${now - 24 * h},50000;${now - h},80000").putInt("odo", 186_000).putString("odoAt", "50000").commit(); Km.reload()
+        assertEquals(186_030.0, Km.now(c)!!, 0.01); assertEquals(186_000.0, Km.at(c, now - 24 * h)!!, 0.01); assertEquals(185_975.0, Km.at(c, now - 36 * h)!!, 0.1); assertNull(Km.at(c, now - 60 * h))
+        // Formular zieht den Stand zum Datum, bis man selbst tippt
+        val a = FillForm(40f, { Km.at(c, it)?.toInt() }); assertEquals("186030", a.s[3]); a.shift(-24 * h); assertEquals(186_000.0, a.km.toDouble(), 1.0)
+        a.pick(3); for (k in "186010") a.key("$k"); a.shift(24 * h); assertEquals("186010", a.s[3])
+        // Zählen und Neustart
+        Km.count(c, 2000f, true); Thread.sleep(300); Km.reload(); assertEquals(186_032.0, Km.now(c)!!, 0.01)
+        // Tankung von gestern mit korrigiertem Stand verschiebt auch heute
+        Tankbuch.save(c, Fill(now - 24 * h, 40f, 30f, 1200f, 186_005, true)); assertEquals(186_037.0, Km.now(c)!!, 0.1)
+        // Eintrag von vor der Aufzeichnung lässt den Stand in Ruhe
+        Tankbuch.save(c, Fill(now - 200 * h, 40f, 30f, 1200f, 185_000, true)); assertEquals(186_037.0, Km.now(c)!!, 0.1)
+        Km.set(c, 186_100, now); assertEquals(186_100.0, Km.now(c)!!, 0.01); wipe(c)
+    }
+    @Test fun motorsteuergeraetFuelltLuecken() {
+        val c = org.robolectric.RuntimeEnvironment.getApplication(); wipe(c); Km.set(c, 100_000, System.currentTimeMillis())
+        Km.engine(c, 500); assertEquals(100_000.0, Km.now(c)!!, 0.01)
+        Km.count(c, 10_000f, true); Km.engine(c, 510); assertEquals("GPS stimmt, nichts ändern", 100_010.0, Km.now(c)!!, 0.01)
+        Km.engine(c, 540); assertEquals("30 km ohne Radio gefahren", 100_040.0, Km.now(c)!!, 0.01)
+        Km.engine(c, 3); Km.engine(c, 8); assertEquals("Codes gelöscht: neuer Bezug, dann 5 km", 100_045.0, Km.now(c)!!, 0.01); wipe(c)
     }
 }

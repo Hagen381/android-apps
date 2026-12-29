@@ -44,17 +44,18 @@ class SeitenBildTest {
         shot(name, (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)); a.finish() }
     private fun click(v: View, d: String): Boolean = if (v.contentDescription == d || (v as? android.widget.TextView)?.text == d) v.performClick() else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).any { click(g.getChildAt(it), d) } } ?: false
     @Test fun tank() {
-        val c = ctx; Tankbuch.forget(); for (f in Tankbuch.all(c)) Tankbuch.delete(c, f.t)
+        val c = ctx; for (n in listOf("km", "tankbuch")) c.getSharedPreferences(n, 0).edit().clear().commit(); Tankbuch.forget(); Km.reload()
         act("tank_leer", TankActivity::class.java); act("tank_stat_leer", TankStatsActivity::class.java); act("tank_neu_leer", TankEntryActivity::class.java)
         val day = 86_400_000L; val t0 = System.currentTimeMillis() - 2 * day; var odo = 184_300
         for ((i, x) in listOf(Triple(0, 60f, 32.44f), Triple(540, 51.2f, 31.94f), Triple(498, 44.1f, 31.94f), Triple(610, 57.9f, 31.44f), Triple(455, 40.5f, 31.44f), Triple(408, 38.4f, 31.44f), Triple(300, 25f, 30.94f), Triple(198, 22.8f, 30.94f), Triple(512, 56.1f, 30.94f)).withIndex()) {
             odo += x.first; Tankbuch.save(c, Fill(t0 - (8 - i) * 11 * day, x.second, x.third, x.second * x.third, odo, i != 6)) }
-        c.getSharedPreferences("km", 0).edit().putFloat("m", 128_000f).commit(); Km.reload()
+        Km.set(c, odo + 128, System.currentTimeMillis())
         for (b in listOf(true, false)) { Theme.blue = b; val s = if (b) "_blau" else "_rot"
             act("tank$s", TankActivity::class.java)
             for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }
         Theme.blue = true
         act("tank_neu", TankEntryActivity::class.java) { a -> val r = a.window.decorView; for (k in listOf("4", "6", ",", "1")) org.junit.Assert.assertTrue(k, click(r, k)) }
+        act("tank_km", KmActivity::class.java) { a -> for (k in "185900") click(a.window.decorView, "$k") }
         act("tank_neu_frage", TankEntryActivity::class.java) { a -> val r = a.window.decorView; click(r, "9"); click(r, "9"); click(r, "Speichern") }
         act("tank_aendern", TankEntryActivity::class.java, android.content.Intent().putExtra("t", Tankbuch.all(c)[3].t))
         act("tacho_tank", TachoActivity::class.java); act("telemetrie_tabs", TelemetryActivity::class.java)

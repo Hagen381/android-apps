@@ -77,7 +77,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
             led.num(c, "${th(l.total)} THB", 638f, 282f, 26f, maxW = 190f)
             led.fade(c, 546f, 734f, 304f)
             dp.text(c, "Danach gefahren", 640f, 338f, 17f, Dc.DIM)
-            led.num(c, "${th((d.since ?: 0.0).toFloat())} km", 638f, 378f, 32f, maxW = 190f)
+            led.num(c, d.since?.let { "${th(it.toFloat())} km" } ?: "–", 638f, 378f, 32f, maxW = 190f)
             val r = d.left
             dp.text(c, if (r != null) "Rest ca. ${r.roundToInt()} l" else "Rest erst nach der", 640f, if (r != null) 432f else 420f, if (r != null) 20f else 16f, if (r != null) Dc.WHITE else Dc.DIM)
             if (r == null) dp.text(c, "2. Volltankung", 640f, 442f, 16f, Dc.DIM)
@@ -105,6 +105,7 @@ class TankStatsActivity : Activity() {
         place(root, segTabs(TankStatsPage.TABS, tab) { tab = it; build() }, 232, 12, 600, 46)
         placeBadge(root)
         if (tab == 0) {
+            tapBox(root, 30, 634, 592, 58, "Kilometerstand eintragen") { startActivity(Intent(this, KmActivity::class.java)) }
             place(root, plateButton("−") { Tankbuch.resize(this, -1); page.show(Tankbuch.data(this)) }.apply { textSize = 28f }, 664, 474, 74, 66)
             place(root, plateButton("+") { Tankbuch.resize(this, 1); page.show(Tankbuch.data(this)) }.apply { textSize = 28f }, 912, 474, 74, 66)
         }
@@ -199,7 +200,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         kv(c, 46f, 560f, 506f, "Passt hinein", need?.let { "${it.roundToInt()}" }, "l"); line(c, 46f, 560f, 524f)
         kv(c, 46f, 560f, 558f, "Kostet etwa${pr?.let { " (à ${dp.num(it, 2)})" } ?: ""}", need?.let { n -> pr?.let { th(n * it) } }, "THB"); line(c, 46f, 560f, 576f)
         kv(c, 46f, 560f, 610f, "Seit dem letzten Tanken", d.since?.let { th(it.toFloat()) }, "km"); line(c, 46f, 560f, 628f)
-        kv(c, 46f, 560f, 662f, "Kilometerstand", d.odo?.let { th(it.toInt().toFloat()) }, "km")
+        kv(c, 46f, 560f, 662f, if (d.odo == null) "Kilometerstand eintragen ›" else "Kilometerstand ›", d.odo?.let { th(it.toInt().toFloat()) }, "km")
         led.num(c, "${d.size} l", 824f, 519f, 34f, maxW = 160f)
     }
 
@@ -262,7 +263,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
             line(c, 44f, 1192f, y - 47f)
             dp.text(c, day(f.t, "dd.MM.yyyy"), 50f, y, 23f, Dc.WHITE, left); dp.text(c, day(f.t, "HH:mm"), 190f, y, 18f, Dc.DIM, left)
             led.num(c, dp.num(f.liters, 1), 300f, y, 24f, align = left); led.num(c, dp.num(f.price, 2), 440f, y, 24f, align = left); led.num(c, th(f.total), 580f, y, 24f, align = left)
-            led.num(c, th(f.odo.toFloat()), 720f, y, 24f, align = left); dp.text(c, if (f.full) "voll" else "teilweise", 930f, y, 21f, Dc.SUB, left)
+            led.num(c, if (f.odo > 0) th(f.odo.toFloat()) else "–", 720f, y, 24f, align = left); dp.text(c, if (f.full) "voll" else "teilweise", 930f, y, 21f, Dc.SUB, left)
             led.num(c, by[f.t]?.let { dp.num(it.cons, 1) } ?: "–", 1060f, y, 24f, align = left); dp.text(c, "ändern ›", 1240f, y, 17f, ACC, right)
         }
         dp.text(c, "${first + 1} bis ${minOf(first + ROWS, all.size)} von ${all.size}", 640f, 692f, 19f, Dc.SUB)
@@ -278,15 +279,15 @@ class TankEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val all = Tankbuch.all(this); val old = intent.getLongExtra("t", 0L).let { t -> all.firstOrNull { it.t == t } }
-        val form = FillForm(all.lastOrNull()?.price, Km.now(this)?.toInt(), old)
+        val form = FillForm(all.lastOrNull()?.price, { Km.at(this, it)?.toInt() }, old)
         page = TankEntryPage(this, form, old != null)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46); placeBadge(root)
         for (i in 0..3) tapBox(root, 24, 84 + i * 96, 640, 84, TankEntryPage.NAMES[i]) { form.pick(i); say("") }
         listOf("7", "8", "9", "4", "5", "6", "1", "2", "3", ",", "0", "⌫").forEachIndexed { i, k ->
             place(root, plateButton(k) { form.key(k); say("") }.apply { textSize = 40f; if (k != "⌫") typeface = orbitron(true); contentDescription = if (k == "⌫") "Löschen" else k }, 696 + i % 3 * 190, 84 + i / 3 * 123, 178, 111) }
-        place(root, plateButton("‹") { form.time -= 86_400_000L; say("") }.apply { textSize = 26f }, 24, 502, 56, 68)
-        place(root, plateButton("›") { if (form.time + 86_400_000L <= System.currentTimeMillis() + 3_600_000L) form.time += 86_400_000L; say("") }.apply { textSize = 26f }, 278, 502, 56, 68)
+        place(root, plateButton("‹") { form.shift(-86_400_000L); say("") }.apply { textSize = 26f }, 24, 502, 56, 68)
+        place(root, plateButton("›") { if (form.time + 86_400_000L <= System.currentTimeMillis() + 3_600_000L) form.shift(86_400_000L); say("") }.apply { textSize = 26f }, 278, 502, 56, 68)
         val tank = FrameLayout(this); place(root, tank, 354, 502, 310, 68)
         fun toggle() { tank.removeAllViews(); tank.addView(segTabs(listOf("Voll", "Teilweise"), if (form.full) 0 else 1) { form.full = it == 0; say(""); toggle() }, FrameLayout.LayoutParams(-1, -1)) }
         toggle()
@@ -322,7 +323,7 @@ class TankEntryPage(ctx: Context, private val f: FillForm, private val edit: Boo
     override fun drawLive(c: Canvas) {
         val l = Paint.Align.LEFT; val r = Paint.Align.RIGHT; val p = dp.p
         dp.text(c, note.ifEmpty { if (edit) "Tankung ändern" else "Tanken eintragen" }, 104f, 44f, if (note.isEmpty()) 25f else 21f, if (note.isEmpty()) Dc.WHITE else Dc.YELLOW, l, maxW = 930f)
-        val hint = listOf("", "", "", if (edit || f.s[3].isEmpty()) "vom Tacho ablesen" else "geschätzt – mit dem Tacho vergleichen")
+        val hint = listOf("", "", "", if (f.kmTyped) "selbst eingetragen" else if (f.s[3].isEmpty()) "vom Tacho ablesen oder leer lassen" else "automatisch, antippen zum Ändern")
         for (i in 0..3) {
             val y = 84f + i * 96f; val on = i == f.sel; val h = if (i < 3 && i == f.auto) "wird ausgerechnet" else hint[i]
             if (on) { p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = ACC; c.drawRoundRect(25f, y + 1, 663f, y + 83f, 12f, 12f, p); p.style = Paint.Style.FILL }
@@ -332,5 +333,38 @@ class TankEntryPage(ctx: Context, private val f: FillForm, private val edit: Boo
             led.num(c, f.s[i].ifEmpty { if (on) "_" else "–" }, 590f, y + 55f, 36f, if (i < 3 && i == f.auto) Dc.SUB else Dc.WHITE, r, maxW = 250f)
         }
         dp.text(c, day(f.time, "dd.MM.yyyy"), 179f, 545f, 24f, Dc.WHITE, maxW = 170f)
+    }
+}
+
+/** Nur den aktuellen Kilometerstand eintragen; danach zählt das Radio selbst weiter. */
+class KmActivity : Activity() {
+    private var s = ""
+    private lateinit var page: KmPage
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        page = KmPage(this, Km.now(this)?.toInt())
+        val root = pageRoot(page); place(root, whiteHome(), 24, 12, 60, 46); placeBadge(root)
+        listOf("7", "8", "9", "4", "5", "6", "1", "2", "3", "", "0", "⌫").forEachIndexed { i, k -> if (k.isNotEmpty())
+            place(root, plateButton(k) { s = if (k == "⌫") s.dropLast(1) else if (s.length < 6) (s + k).trimStart('0') else s; page.s = s; page.note = ""; page.invalidate() }.apply { textSize = 40f; if (k != "⌫") typeface = orbitron(true) }, 696 + i % 3 * 190, 84 + i / 3 * 123, 178, 111) }
+        place(root, plateButton("Abbrechen") { finish() }.apply { textSize = 24f }, 24, 596, 640, 100)
+        place(root, plateButton("Speichern") {
+            val v = s.toIntOrNull() ?: 0; val last = Tankbuch.all(this).lastOrNull { it.odo > 0 }?.odo ?: 0
+            if (v <= 0) { page.note = "Kilometerstand fehlt"; page.invalidate() } else if (v < last) { page.note = "Beim letzten Tanken waren es schon $last"; page.invalidate() }
+            else { Km.set(this, v, System.currentTimeMillis()); finish() }
+        }.apply { textSize = 30f; background = plate(true) }, 696, 596, 558, 100)
+        setContentView(root)
+    }
+}
+class KmPage(ctx: Context, private val now: Int?) : DialPage(ctx) {
+    override val carbon = true
+    var s = ""; var note = ""
+    override fun drawBase(c: Canvas) {
+        led.background(c, emptyList()); led.box(c, 24f, 86f, 640f, 150f)
+        dp.para(c, "Den Stand vom Tacho deines Autos ablesen. Danach zählt das Radio selbst weiter und trägt ihn beim Tanken automatisch ein.", 30f, 300f, 21f, Dc.SUB, 620f, 4)
+        if (now != null) dp.text(c, "Bisher gezählt: ${th(now.toFloat())} km", 30f, 470f, 21f, Dc.WHITE, Paint.Align.LEFT)
+    }
+    override fun drawLive(c: Canvas) {
+        dp.text(c, note.ifEmpty { "Kilometerstand eintragen" }, 104f, 44f, if (note.isEmpty()) 25f else 21f, if (note.isEmpty()) Dc.WHITE else Dc.YELLOW, Paint.Align.LEFT)
+        led.num(c, s.toIntOrNull()?.let { th(it.toFloat()) } ?: "_", 560f, 184f, 64f, align = Paint.Align.RIGHT, maxW = 500f, glow = true); dp.text(c, "km", 640f, 182f, 26f, ACC, Paint.Align.RIGHT)
     }
 }

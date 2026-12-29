@@ -13,7 +13,7 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Eine Tankung; [t] ist Zeitpunkt und Kennung zugleich, [odo] der Kilometerstand vom Tacho des Autos. */
+/** Eine Tankung; [t] ist Zeitpunkt und Kennung zugleich, [odo] der Kilometerstand vom Tacho des Autos, 0 = nicht bekannt. */
 class Fill(val t: Long, val liters: Float, val price: Float, val total: Float, val odo: Int, val full: Boolean)
 
 /** Von Volltankung zu Volltankung; Teiltankungen dazwischen sind mitgezählt. */
@@ -30,7 +30,8 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
         for (f in fills) {
             val s = start
             if (s != null) { l += f.liters; k += f.total }
-            if (f.full) { if (s != null && f.odo > s.odo) add(Seg(f, f.odo - s.odo, l, k)); start = f; l = 0f; k = 0f }
+            // Ohne Kilometerstand zählt die Tankung nur als Menge; ausgewertet wird bis zur nächsten vollen mit Kilometerstand
+            if (f.full && f.odo > 0) { if (s != null && f.odo > s.odo) add(Seg(f, f.odo - s.odo, l, k)); start = f; l = 0f; k = 0f }
         }
     }
     val km = segs.sumOf { it.km }
@@ -42,14 +43,14 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
     val cost = fills.sumOf { it.total.toDouble() }.toFloat()
     val avgPrice: Float? = if (liters > 0) cost / liters else null
     /** Seit der letzten Eintragung gefahren. */
-    val since: Double? = if (last != null && odo != null) (odo - last.odo).coerceAtLeast(0.0) else null
+    val since: Double? = if (last != null && last.odo > 0 && odo != null) (odo - last.odo).coerceAtLeast(0.0) else null
 
     /** Geschätzter Tankinhalt in Litern: voll minus gefahrene km mal Durchschnitt, Teiltankungen dazu. */
     val left: Float? = run {
         val i = fills.indexOfLast { it.full }; val a = avg
-        if (i < 0 || a == null || odo == null) return@run null
+        if (i < 0 || fills[i].odo <= 0 || a == null || odo == null) return@run null
         var lv = size.toFloat(); var at = fills[i].odo.toDouble()
-        for (f in fills.drop(i + 1)) { lv = (lv - ((f.odo - at) * a / 100).toFloat()).coerceAtLeast(0f); lv = (lv + f.liters).coerceAtMost(size.toFloat()); at = f.odo.toDouble() }
+        for (f in fills.drop(i + 1)) { if (f.odo <= 0) { lv = (lv + f.liters).coerceAtMost(size.toFloat()); continue }; lv = (lv - ((f.odo - at) * a / 100).toFloat()).coerceAtLeast(0f); lv = (lv + f.liters).coerceAtMost(size.toFloat()); at = f.odo.toDouble() }
         (lv - ((odo - at).coerceAtLeast(0.0) * a / 100).toFloat()).coerceAtLeast(0f)
     }
     fun rangeAt(cons: Float?, rest: Float = 0f): Int? { val l = left; return if (l == null || cons == null || cons <= 0f) null else ((l - rest).coerceAtLeast(0f) / cons * 100f).toInt() }
@@ -59,7 +60,7 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
     val gauge: Float? get() = left?.let { ((it - Tankbuch.RESERVE) / (size - Tankbuch.RESERVE)).coerceIn(0f, 1f) }
     /** Erst ab drei Tagen Tankbuch aussagekräftig. */
     val kmPerDay: Double? = run {
-        val f = fills.firstOrNull(); if (f == null || odo == null) return@run null
+        val f = fills.firstOrNull { it.odo > 0 }; if (f == null || odo == null) return@run null
         val d = (now - f.t) / 86_400_000.0
         if (d < 3 || odo - f.odo < 20) null else (odo - f.odo) / d
     }
@@ -95,10 +96,10 @@ object Tankbuch {
     @SuppressLint("ApplySharedPref")
     @Synchronized private fun store(c: Context, l: List<Fill>) { cache = l.sortedBy { it.t }; p(c).edit().putString("fills", write(cache!!)).commit() }
 
-    /** Neue Tankung oder, mit [old], eine geänderte. Der jüngste Eintrag stellt den Kilometerzähler. */
+    /** Neue Tankung oder, mit [old], eine geänderte. Der jüngste Eintrag mit Kilometerstand stellt den Zähler. */
     fun save(c: Context, f: Fill, old: Long? = null) {
         store(c, all(c).filter { it.t != old && it.t != f.t } + f)
-        if (all(c).last().t == f.t) Km.set(c, f.odo, fresh = old == null)
+        if (f.odo > 0 && all(c).last { it.odo > 0 }.t == f.t) Km.set(c, f.odo, f.t)
     }
     fun delete(c: Context, t: Long) = store(c, all(c).filter { it.t != t })
     fun size(c: Context) = p(c).getInt("size", SIZE)
@@ -134,8 +135,15 @@ class KmFilter {
 object Km {
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("km", Context.MODE_PRIVATE)
     private val pool = Executors.newSingleThreadExecutor()
-    private var base = -1
-    private var meters = 0.0
+    private val clock = System::currentTimeMillis
+    private var loaded = false
+    /** Gezählte Meter seit der Installation; läuft nur vorwärts. */
+    private var total = 0.0
+    /** Bekannter Tachostand [odo] und die gezählten Meter zu diesem Zeitpunkt. */
+    private var odo = 0; private var odoAt = 0.0
+    /** Verlauf Zeit → gezählte Meter, damit auch ein früheres Datum seinen Kilometerstand bekommt. */
+    private val trail = ArrayList<Pair<Long, Double>>()
+    private var ecu = -1; private var ecuAt = 0.0
     private var saved = 0.0
     private var savedAt = 0L
     private var on = false
@@ -143,24 +151,64 @@ object Km {
     /** true, solange das Radio-GPS brauchbare Ortungen liefert. */
     fun active() = lastFix > 0 && SystemClock.elapsedRealtime() - lastFix < 5000
 
-    @Synchronized private fun load(c: Context) { if (base < 0) { base = p(c).getInt("base", 0); meters = p(c).getFloat("m", 0f).toDouble(); saved = meters } }
-    @Synchronized fun reload() { base = -1 }
-    /** null, solange noch nie ein Kilometerstand eingetragen wurde. */
-    @Synchronized fun now(c: Context): Double? { load(c); return if (base <= 0) null else base + meters / 1000 }
-    /** [fresh] = gerade getankt: ab hier neu zählen. Bei einer Korrektur bleibt die Strecke seitdem erhalten. */
+    @Synchronized fun reload() { loaded = false }
+    private fun load(c: Context) {
+        if (loaded) return
+        val q = p(c); total = q.getString("total", null)?.toDoubleOrNull() ?: 0.0; odo = q.getInt("odo", 0); odoAt = q.getString("odoAt", null)?.toDoubleOrNull() ?: 0.0
+        ecu = q.getInt("ecu", -1); ecuAt = q.getString("ecuAt", null)?.toDoubleOrNull() ?: 0.0
+        trail.clear(); q.getString("trail", "")!!.split(';').forEach { val a = it.split(','); if (a.size == 2) trail.add(a[0].toLong() to a[1].toDouble()) }
+        if (trail.isEmpty()) trail.add(clock() to total)
+        saved = total; loaded = true
+    }
+    private fun edit(c: Context) = p(c).edit().putString("total", "%.0f".format(Locale.US, total)).putInt("odo", odo).putString("odoAt", "%.0f".format(Locale.US, odoAt))
+        .putInt("ecu", ecu).putString("ecuAt", "%.0f".format(Locale.US, ecuAt)).putString("trail", trail.joinToString(";") { "${it.first},${"%.0f".format(Locale.US, it.second)}" })
+
+    /** Kilometerstand jetzt; null, solange noch nie einer eingetragen wurde. */
+    @Synchronized fun now(c: Context): Double? { load(c); return if (odo <= 0) null else odo + (total - odoAt) / 1000 }
+    /** Kilometerstand zu einem früheren Zeitpunkt; null, wenn er vor der Aufzeichnung liegt. */
+    @Synchronized fun at(c: Context, t: Long): Double? {
+        load(c); if (odo <= 0) return null
+        if (t >= clock() - 60_000) return now(c)
+        return if (t < trail.first().first) null else odo + (metersAt(t) - odoAt) / 1000
+    }
+    private fun metersAt(t: Long): Double {
+        val i = trail.indexOfLast { it.first <= t }; if (i < 0) return trail.first().second
+        val a = trail[i]; val b = trail.getOrNull(i + 1) ?: (clock() to total)
+        return if (b.first <= a.first) a.second else a.second + (b.second - a.second) * ((t - a.first).toDouble() / (b.first - a.first)).coerceIn(0.0, 1.0)
+    }
+    /** Tachostand [v] zum Zeitpunkt [t] eintragen. Vor Beginn der Aufzeichnung nur, wenn noch keiner bekannt ist. */
     @SuppressLint("ApplySharedPref")
-    @Synchronized fun set(c: Context, odo: Int, fresh: Boolean) {
-        load(c); base = odo; if (fresh) meters = 0.0; saved = meters
-        p(c).edit().putInt("base", base).putFloat("m", meters.toFloat()).commit()
+    @Synchronized fun set(c: Context, v: Int, t: Long) {
+        load(c); if (odo > 0 && t < trail.first().first) return
+        odo = v; odoAt = if (t >= clock() - 60_000) total else metersAt(t); edit(c).commit()
+    }
+    /**
+     * Streckenzähler des Motorsteuergeräts („Distance from DTC Cleared“, ganze km). Er zählt auch bei ausgeschaltetem Radio
+     * und füllt Lücken des GPS. Kleinerer Wert als zuvor = Fehlercodes wurden gelöscht, dann neuer Bezug.
+     */
+    @Synchronized fun engine(c: Context, d: Int) {
+        load(c)
+        if (ecu < 0 || d < ecu) { ecu = d; ecuAt = total; edit(c).apply(); return }
+        val want = ecuAt + (d - ecu) * 1000.0
+        if (want - total > 1500) { trail.add(clock() to total); total = want; trail.add(clock() to total); edit(c).apply() }
     }
     @SuppressLint("ApplySharedPref")
-    @Synchronized private fun count(c: Context, m: Float, stop: Boolean) {
-        load(c); meters += m
+    @Synchronized fun count(c: Context, m: Float, stop: Boolean) {
+        load(c); total += m
         val t = SystemClock.elapsedRealtime()
         // Beim Anhalten und sonst alle 30 s sichern – das Radio geht ohne Vorwarnung aus
-        if (meters - saved < 1 || (!stop && t - savedAt < 30_000)) return
-        saved = meters; savedAt = t; val v = meters.toFloat(); val b = base
-        pool.execute { synchronized(this) { if (b == base) p(c).edit().putFloat("m", v).commit() } }
+        if (total - saved < 1 || (!stop && t - savedAt < 30_000)) return
+        saved = total; savedAt = t
+        val n = clock()
+        if (total - trail.last().second >= 500) { trail.add(n to total); thin(n) }
+        val e = edit(c); pool.execute { e.commit() }
+    }
+    /** Älter als zehn Tage: nur noch der letzte Punkt je Tag, nach zwei Jahren weg. */
+    private fun thin(n: Long) {
+        val old = n - 10 * 86_400_000L; if (trail.size < 400 || trail.first().first > old) return
+        val tz = java.util.TimeZone.getDefault(); fun day(t: Long) = (t + tz.getOffset(t)) / 86_400_000L
+        val k = trail.filterIndexed { i, p -> i == 0 || p.first > old || trail.getOrNull(i + 1)?.let { day(it.first) != day(p.first) } != false }.filter { it.first > n - 730 * 86_400_000L }
+        if (k.isNotEmpty()) { trail.clear(); trail.addAll(k) }
     }
 
     @SuppressLint("MissingPermission")
@@ -190,19 +238,23 @@ object Km {
 /**
  * Eingabe einer Tankung. Von Liter, Preis und Summe gelten die beiden zuletzt getippten; der dritte Wert wird gerechnet.
  */
-class FillForm(lastPrice: Float?, odo: Int?, private val old: Fill? = null) {
+class FillForm(lastPrice: Float?, private val odoAt: (Long) -> Int?, private val old: Fill? = null) {
     companion object { const val L = 0; const val P = 1; const val S = 2; const val KM = 3
         fun de(v: Float, dec: Int) = String.format(Locale.GERMANY, "%.${dec}f", v) }
-    val s = arrayOf("", lastPrice?.let { de(it, 2) } ?: "", "", odo?.toString() ?: "")
+    val s = arrayOf("", lastPrice?.let { de(it, 2) } ?: "", "", "")
     var sel = L; private set
     var full = old?.full ?: true
     var time = old?.t ?: System.currentTimeMillis()
     private var typed = listOf(S, P)      // zuletzt getippt steht hinten
     private var replace = true
+    /** Der Kilometerstand kommt automatisch, bis man ihn selbst tippt. */
+    var kmTyped = old != null && old.odo > 0; private set
+    fun shift(ms: Long) { time += ms; autoKm() }
+    fun autoKm() { if (!kmTyped) s[KM] = odoAt(time)?.toString() ?: "" }
     /** Gerechnetes Feld. */
     val auto get() = (0..2).first { it !in typed }
 
-    init { if (old != null) { s[L] = de(old.liters, 2).trimEnd('0').trimEnd(','); s[P] = de(old.price, 2); s[S] = de(old.total, 2).removeSuffix(",00"); s[KM] = old.odo.toString(); }; typed = listOf(L, P) }
+    init { if (old != null) { s[L] = de(old.liters, 2).trimEnd('0').trimEnd(','); s[P] = de(old.price, 2); s[S] = de(old.total, 2).removeSuffix(",00"); s[KM] = if (old.odo > 0) old.odo.toString() else "" }; typed = listOf(L, P); autoKm() }
 
     fun v(i: Int): Float = s[i].replace(',', '.').toFloatOrNull() ?: 0f
     val km get() = s[KM].toIntOrNull() ?: 0
@@ -218,7 +270,7 @@ class FillForm(lastPrice: Float?, odo: Int?, private val old: Fill? = null) {
                 if (dec == "-" && t.length >= if (sel == KM) 6 else 5) return
                 t = if (t == "0") k else t + k }
         }
-        s[sel] = t
+        s[sel] = t; if (sel == KM) kmTyped = t.isNotEmpty()
         if (sel != KM) { typed = (typed - sel + sel).takeLast(2); calc() }
     }
     private fun calc() {
@@ -229,12 +281,12 @@ class FillForm(lastPrice: Float?, odo: Int?, private val old: Fill? = null) {
 
     /** Fehler, der das Speichern verhindert, oder null. */
     fun error(all: List<Fill>): String? {
-        val o = all.filter { it.t != old?.t }
+        val o = all.filter { it.t != old?.t && it.odo > 0 }
         val a = o.filter { it.t < time }.maxByOrNull { it.t }; val b = o.filter { it.t > time }.minByOrNull { it.t }
         return when {
             v(L) <= 0f -> "Liter fehlen"
             v(P) <= 0f -> "Preis fehlt"
-            km <= 0 -> "Kilometerstand fehlt"
+            km <= 0 -> null
             a != null && km <= a.odo -> "Kilometerstand muss über ${a.odo} liegen"
             b != null && km >= b.odo -> "Kilometerstand muss unter ${b.odo} liegen"
             else -> null
@@ -243,6 +295,7 @@ class FillForm(lastPrice: Float?, odo: Int?, private val old: Fill? = null) {
     /** Unwahrscheinliche Angabe, die man bestätigen kann, oder null. */
     fun doubt(all: List<Fill>, size: Int): String? {
         if (v(L) > size) return "${s[L]} l passen nicht in $size l"
+        if (km <= 0) return "Ohne Kilometerstand kein Verbrauch"
         val f = fill(); val g = TankData(all.filter { it.t != old?.t } + f, null, size, time).segs.firstOrNull { it.to.t == f.t } ?: return null
         return if (g.cons < 4f || g.cons > 20f) "Ergibt ${de(g.cons, 1)} l/100 km" else null
     }
