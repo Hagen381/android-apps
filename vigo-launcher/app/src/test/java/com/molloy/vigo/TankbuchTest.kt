@@ -16,7 +16,7 @@ class TankbuchTest {
     @Test fun verbrauchVonVollZuVoll() {
         val d = TankData(listOf(f(t(12, 20), 50f, 30f, 10_500), f(t(12, 10), 60f, 30f, 10_000)), 10_600.0, 76, t(12, 29))
         assertEquals(1, d.segs.size); assertEquals(10f, d.avg!!, 0.01f); assertEquals(3f, d.perKm!!, 0.01f)
-        assertEquals(66f, d.left!!, 0.01f); assertEquals(660, d.range); assertEquals(100.0, d.since!!, 0.01)
+        assertEquals(66f, d.left!!, 0.01f); assertEquals("bis E, nicht bis trocken", 540, d.range); assertEquals(54f / 64f, d.gauge!!, 0.001f); assertEquals(660, d.rangeAt(d.avg)); assertEquals(100.0, d.since!!, 0.01)
         assertEquals(560, d.rangeAt(d.avg, 10f))
     }
     @Test fun teiltankungZaehltMit() {

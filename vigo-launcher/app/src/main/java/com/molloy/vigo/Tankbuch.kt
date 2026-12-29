@@ -53,7 +53,10 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
         (lv - ((odo - at).coerceAtLeast(0.0) * a / 100).toFloat()).coerceAtLeast(0f)
     }
     fun rangeAt(cons: Float?, rest: Float = 0f): Int? { val l = left; return if (l == null || cons == null || cons <= 0f) null else ((l - rest).coerceAtLeast(0f) / cons * 100f).toInt() }
-    val range get() = rangeAt(avg)
+    /** Bis zur Marke E, wie die Restreichweite im Auto. */
+    val range get() = rangeAt(avg, Tankbuch.RESERVE)
+    /** Stellung der Tankanzeige von 0 (E) bis 1 (F). */
+    val gauge: Float? get() = left?.let { ((it - Tankbuch.RESERVE) / (size - Tankbuch.RESERVE)).coerceIn(0f, 1f) }
     /** Erst ab drei Tagen Tankbuch aussagekräftig. */
     val kmPerDay: Double? = run {
         val f = fills.firstOrNull(); if (f == null || odo == null) return@run null
@@ -77,7 +80,10 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
 
 /** Speicher der Tankungen; liegt nur auf dem Radio. */
 object Tankbuch {
+    /** Laut Toyota-Handbuch Hilux 08/2008 (OM0K034E); Testbericht zum Prerunner 3.0 Automatik nennt denselben Wert. */
     const val SIZE = 76
+    /** So viel ist bei E noch im Tank: Hagen hat bei 23 km Restreichweite rund 62 l getankt, blieben 14 l, davon etwa 2 l bis E. */
+    const val RESERVE = 12f
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("tankbuch", Context.MODE_PRIVATE)
     private var cache: List<Fill>? = null
 
@@ -138,6 +144,7 @@ object Km {
     fun active() = lastFix > 0 && SystemClock.elapsedRealtime() - lastFix < 5000
 
     @Synchronized private fun load(c: Context) { if (base < 0) { base = p(c).getInt("base", 0); meters = p(c).getFloat("m", 0f).toDouble(); saved = meters } }
+    @Synchronized fun reload() { base = -1 }
     /** null, solange noch nie ein Kilometerstand eingetragen wurde. */
     @Synchronized fun now(c: Context): Double? { load(c); return if (base <= 0) null else base + meters / 1000 }
     /** [fresh] = gerade getankt: ab hier neu zählen. Bei einer Korrektur bleibt die Strecke seitdem erhalten. */
@@ -248,7 +255,7 @@ class TankLive(private val ctx: Context) {
     val on get() = d.left != null
     val range get() = d.range?.toString()
     fun real(k: String) = Obd.live || (on && (k == "tank" || k == "avgTank"))
-    fun value(k: String): Float? { if (k == "tank") d = Tankbuch.data(ctx); return if (!on) null else when (k) { "tank" -> d.left!! / d.size * 4f; "avgTank" -> d.avg; else -> null } }
+    fun value(k: String): Float? { if (k == "tank") d = Tankbuch.data(ctx); return if (!on) null else when (k) { "tank" -> d.gauge!! * 4f; "avgTank" -> d.avg; else -> null } }
     /** true, wenn aus Beispielwerten gerade echte wurden oder umgekehrt. */
     fun changed() = (on != was).also { was = on }
 }

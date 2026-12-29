@@ -49,6 +49,7 @@ class SeitenBildTest {
         val day = 86_400_000L; val t0 = System.currentTimeMillis() - 2 * day; var odo = 184_300
         for ((i, x) in listOf(Triple(0, 60f, 32.44f), Triple(540, 51.2f, 31.94f), Triple(498, 44.1f, 31.94f), Triple(610, 57.9f, 31.44f), Triple(455, 40.5f, 31.44f), Triple(408, 38.4f, 31.44f), Triple(300, 25f, 30.94f), Triple(198, 22.8f, 30.94f), Triple(512, 56.1f, 30.94f)).withIndex()) {
             odo += x.first; Tankbuch.save(c, Fill(t0 - (8 - i) * 11 * day, x.second, x.third, x.second * x.third, odo, i != 6)) }
+        c.getSharedPreferences("km", 0).edit().putFloat("m", 128_000f).commit(); Km.reload()
         for (b in listOf(true, false)) { Theme.blue = b; val s = if (b) "_blau" else "_rot"
             act("tank$s", TankActivity::class.java)
             for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }

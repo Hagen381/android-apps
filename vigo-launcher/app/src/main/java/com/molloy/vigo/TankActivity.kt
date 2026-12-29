@@ -51,7 +51,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
     val tank = ledDial(270f, 344f, 262f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F")).apply { ledZones = emptyList() }
     val cons = ledDial(1010f, 344f, 262f, Gauges.of("avgTank"), 0.14f, 0.745f, leds = 60)
     private var d = TankData(emptyList(), null, Tankbuch.SIZE, 0)
-    fun show(x: TankData) { d = x; value("tank", (x.left ?: 0f) / x.size * 4f); value("cons", x.avg ?: 0f); invalidate() }
+    fun show(x: TankData) { d = x; value("tank", (x.gauge ?: 0f) * 4f); value("cons", x.avg ?: 0f); invalidate() }
     private fun mx(i: Int) = 30f + 1220f / 6 * (i + 0.5f)
 
     override fun drawBase(c: Canvas) {
@@ -64,7 +64,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
     }
     override fun drawLive(c: Canvas) {
         led.live(c, tank, v("tank")); led.live(c, cons, v("cons"))
-        led.num(c, d.range?.toString() ?: "–", 267f, 338f, 66f, if (d.left != null && d.left!! < 10f) Dc.RED_HI else Dc.WHITE, maxW = 200f, glow = true)
+        led.num(c, d.range?.toString() ?: "–", 267f, 338f, 66f, if (d.left != null && d.left!! < Tankbuch.RESERVE + 8f) Dc.RED_HI else Dc.WHITE, maxW = 200f, glow = true)
         led.num(c, d.avg?.let { dp.num(it, 1) } ?: "–", 1007f, 338f, 66f, maxW = 200f, glow = true)
         val l = d.last; val m = d.months(1)[0]
         if (l == null) {
@@ -119,7 +119,7 @@ class TankStatsActivity : Activity() {
 }
 
 class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
-    companion object { val TABS = listOf("Reichweite", "Verbrauch", "Kosten", "Tankbuch"); const val ROWS = 7; const val RESERVE = 10f }
+    companion object { val TABS = listOf("Reichweite", "Verbrauch", "Kosten", "Tankbuch"); const val ROWS = 7; private const val RESERVE = Tankbuch.RESERVE }
     override val carbon = true
     var first = 0
     private var d = TankData(emptyList(), null, Tankbuch.SIZE, 0)
@@ -132,8 +132,8 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         led.background(c, emptyList())
         fun b(x: Float, y: Float, w: Float, h: Float, s: String) { dp.box(c, x, y, w, h); head(c, s, x, y) }
         when (tab) {
-            0 -> { b(26f, 78f, 600f, 336f, "IM TANK (GESCHÄTZT)"); b(640f, 78f, 614f, 336f, "SO WEIT KOMMST DU"); b(26f, 428f, 600f, 270f, "WENN DU JETZT VOLLTANKST"); b(640f, 428f, 614f, 270f, "TANKGRÖSSE")
-                dp.para(c, "Voreingestellt sind 76 l, das ist nur angenommen. Genau steht es in der Bedienungsanleitung.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
+            0 -> { b(26f, 78f, 600f, 336f, "IM TANK (GESCHÄTZT)"); b(640f, 78f, 614f, 336f, "SO WEIT KOMMST DU BIS E"); b(26f, 428f, 600f, 270f, "WENN DU JETZT VOLLTANKST"); b(640f, 428f, 614f, 270f, "TANKGRÖSSE")
+                dp.para(c, "76 l laut Toyota-Handbuch. Ändern nur, wenn deine Tankungen etwas anderes zeigen.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
                 dp.para(c, "Der Rest wird aus den Kilometern und deinem Durchschnitt gerechnet.", 660f, 654f, 18f, Dc.SUB, 570f, 2) }
             1 -> { b(26f, 78f, 800f, 336f, "VERBRAUCH JE FÜLLUNG (l/100 km)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "KILOMETER JE FÜLLUNG"); b(840f, 428f, 414f, 270f, "AUFFÄLLIG?") }
             2 -> { b(26f, 78f, 800f, 336f, "AUSGABEN JE MONAT (THB)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "DIESELPREIS JE TANKUNG (THB/l)"); b(840f, 428f, 414f, 270f, "PREIS") }
@@ -180,16 +180,18 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         p.style = Paint.Style.FILL; p.color = 0xFF22252A.toInt(); rr.set(x, y, x + w, y + h); c.drawRoundRect(rr, 10f, 10f, p)
         if (l != null && l > 0f) { c.save(); c.clipRect(x, y, x + w * l / d.size, y + h); p.color = if (l < RESERVE) Dc.RED_HI else ACC; c.drawRoundRect(rr, 10f, 10f, p); c.restore() }
         p.color = Dc.RED_HI; c.drawRect(x, y + h + 6f, x + w * RESERVE / d.size, y + h + 11f, p)
-        p.color = 0x66FFFFFF; for (i in 1..3) c.drawRect(x + w * i / 4 - 1f, y, x + w * i / 4 + 1f, y + h, p)
-        listOf("E", "¼", "½", "¾", "F").forEachIndexed { i, s -> dp.text(c, s, x + 6f + (w - 12f) * i / 4, y + h + 38f, 20f, if (i == 0) Dc.RED_HI else Dc.WHITE) }
-        dp.text(c, "Rot: letzte ${RESERVE.toInt()} l", x + 150f, y + h + 82f, 16f, Dc.DIM, left)
+        // E steht nicht bei 0: Darunter liegt die Reserve
+        val e = w * RESERVE / d.size
+        p.color = 0x66FFFFFF; for (i in 0..3) { val m = x + e + (w - e) * i / 4; c.drawRect(m - 1f, y, m + 1f, y + h, p) }
+        listOf("E", "¼", "½", "¾", "F").forEachIndexed { i, s -> dp.text(c, s, x + e + (w - e - 8f) * i / 4, y + h + 38f, 20f, if (i == 0) Dc.RED_HI else Dc.WHITE) }
+        dp.text(c, "Rot: Reserve unter E, etwa ${RESERVE.toInt()} l", x, y + h + 78f, 17f, Dc.DIM, left)
         // Reichweiten
         val rx = 660f; val rw = 574f
         fun km(v: Int?) = v?.let { th(it.toFloat()) }
         kv(c, rx, rw, 156f, "Wie im Durchschnitt${a?.let { " (${dp.num(it, 1)} l)" } ?: ""}", km(d.range), "km"); line(c, rx, rw, 174f)
-        kv(c, rx, rw, 208f, "Sparsam wie bei der besten Füllung", km(d.rangeAt(d.best?.cons)), "km"); line(c, rx, rw, 226f)
-        kv(c, rx, rw, 260f, "Durstig wie bei der schlechtesten", km(d.rangeAt(d.worst?.cons)), "km"); line(c, rx, rw, 278f)
-        kv(c, rx, rw, 312f, "Spätestens tanken in", km(d.rangeAt(a, RESERVE)), "km"); line(c, rx, rw, 330f)
+        kv(c, rx, rw, 208f, "Sparsam wie bei der besten Füllung", km(d.rangeAt(d.best?.cons, RESERVE)), "km"); line(c, rx, rw, 226f)
+        kv(c, rx, rw, 260f, "Durstig wie bei der schlechtesten", km(d.rangeAt(d.worst?.cons, RESERVE)), "km"); line(c, rx, rw, 278f)
+        kv(c, rx, rw, 312f, "Reserve danach, nicht einplanen", a?.let { th(minOf(RESERVE, l ?: 0f) / it * 100f) }.takeIf { l != null }, "km"); line(c, rx, rw, 330f)
         val days = d.kmPerDay?.let { k -> d.range?.let { (it / k).roundToInt() } }
         kv(c, rx, rw, 364f, "Reicht bei deinem Alltag noch etwa", days?.toString(), if (days == 1) "Tag" else "Tage")
         // Volltanken
