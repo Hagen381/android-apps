@@ -767,7 +767,11 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val vd = vdId
             if (android.os.SystemClock.elapsedRealtime() - lastTouch > 6000) { prev = null; continue }
             if (prev == null) { prev = topTasks()[0]; continue }
-            val now = topTasks()[0] ?: continue
+            val tops = topTasks()
+            val now = tops[0] ?: continue
+            // Ist die bisher oberste Handy-App selbst aufs Radio gewandert (Neustart im Kühlmodus), kommt darunter
+            // nur eine ältere App zum Vorschein – das ist kein geöffneter Link.
+            if (now.first != prev.first && tops[vd]?.first == prev.first) { prev = now; continue }
             if (now.first != prev.first && skip.none { now.second.startsWith(it) } && vd >= 0) {
                 val r = sh2("am display move-stack ${now.first} $vd 2>&1").trim()
                 log("Link geöffnet: ${now.second} → Radio-Anzeige" + if (r.isNotEmpty()) " ($r)" else "")
@@ -838,7 +842,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val n = i.read(buf)
                 if (n < 0) break
                 synchronized(ctrlLock) { o.write(buf, 0, n); o.flush() }
-                lastTouch = android.os.SystemClock.elapsedRealtime()
+                // Nur echte Berührungen (Typ 2) zählen, nicht App-Start (16) oder Größenänderung (21)
+                if (n > 0 && buf[0].toInt() == 2) lastTouch = android.os.SystemClock.elapsedRealtime()
             }
         } catch (_: Exception) { }
     }
