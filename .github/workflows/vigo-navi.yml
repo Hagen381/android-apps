@@ -46,7 +46,7 @@ jobs:
           else
             echo "::warning::Secret SIGNING_KEYSTORE_B64 fehlt – APK wird mit Zufallsschlüssel signiert, Updates scheitern."
           fi
-      - run: gradle assembleDebug --no-daemon
+      - run: gradle testDebugUnitTest assembleDebug --no-daemon
         working-directory: vigo-navi
       - run: cp app/build/outputs/apk/debug/app-debug.apk Vigo-Navi.apk
         working-directory: vigo-navi

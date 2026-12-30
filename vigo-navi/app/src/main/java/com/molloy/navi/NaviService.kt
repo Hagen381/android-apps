@@ -1056,7 +1056,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     private fun headWatchLoop() {
         btAdapter() // meldet auch die Mediendienste an, muss zuerst laufen
-        try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen)") }
+        try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen, letzte Berührung ${Pause.lastTouch(sh2("dumpsys power | grep -i lastUserActivityTime"))?.let { "vor ${(android.os.SystemClock.uptimeMillis() - it) / 1000} s" } ?: "nicht lesbar"})") }
         catch (e: Throwable) { log("Kopfhörer-Wache: kein Medienzugriff – ${(e.cause ?: e).message}") }
         var player: android.media.session.MediaController? = null
         var head: android.bluetooth.BluetoothDevice? = null
