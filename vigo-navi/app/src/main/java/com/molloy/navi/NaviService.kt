@@ -164,6 +164,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     try { findSock?.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }
                     continue
                 }
+                if (p.address.isLoopbackAddress && String(p.data, 0, p.length).startsWith("VIGONAVI-PAUSE")) { radioTapAt = android.os.SystemClock.elapsedRealtime(); continue }
                 lastRadioAt = android.os.SystemClock.elapsedRealtime()
                 if (String(p.data, 0, p.length).startsWith("VIGONAVI-HALLO")) {
                     val hold = String(p.data, 0, p.length).trim().endsWith("1")
@@ -1041,6 +1042,18 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         }
     }
 
+    /** Zeitpunkt der letzten Pause-Taste am Radio (kommt vom Benachrichtigungsdienst, nur vom Handy selbst). */
+    @Volatile private var radioTapAt = 0L
+
+    /** Wiedergabe steht, Auto ist noch verbunden: Hat jemand von Hand angehalten oder war es das Radio beim Ausschalten? */
+    private fun stopWindow(playedAt: Long): Long {
+        val up = android.os.SystemClock.uptimeMillis(); val off = android.os.SystemClock.elapsedRealtime() - up
+        val touch = Pause.lastTouch(sh2("dumpsys power | grep -i lastUserActivityTime"))?.plus(off)
+        val hand = Pause.byHand(playedAt, touch, radioTapAt)
+        log("Wiedergabe hält an: ${if (hand) "von Hand" else "nicht von Hand"} (letzte Berührung ${if (touch == null) "unbekannt" else "vor ${(up + off - touch) / 1000} s"})")
+        return Pause.window(hand)
+    }
+
     private fun headWatchLoop() {
         btAdapter() // meldet auch die Mediendienste an, muss zuerst laufen
         try { log("Kopfhörer-Wache bereit (Medienzugriff ok, ${mediaSessions().size} Sitzungen)") }
@@ -1052,6 +1065,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         var lastA: android.bluetooth.BluetoothDevice? = null
         var jumpHead: android.bluetooth.BluetoothDevice? = null; var jumpAt = 0L
         var playing = false; var playStart = 0L; var radioCon = false
+        var window = 0L   // 0 = Wiedergabe lief zuletzt noch
         while (running) {
             var pause = 5000L
             try {
@@ -1060,7 +1074,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val con = isConnected(radio)
                     // Nur wenn bis kurz vor dem Wechsel gespielt wurde – eine frühere Pause von Hand bleibt eine Pause
                     val p0 = player; val h0 = head
-                    if (wasCon != null && con != wasCon && p0 != null && h0 != null && android.os.SystemClock.elapsedRealtime() - playedAt < 8000) {
+                    if (wasCon != null && con != wasCon && p0 != null && h0 != null && android.os.SystemClock.elapsedRealtime() - playedAt < (if (con || window == 0L) 8000L else window)) {
                         if (con) keepOnHead(ad, radio, p0, h0) else keepPlaying(ad, p0, h0)
                         wasCon = isConnected(radio)   // kann sich inzwischen geändert haben (Radio nur kurz an)
                     } else wasCon = con
@@ -1089,9 +1103,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                         }
                     }
                     val p = if (a != null && a.address != radio.address) any else null
-                    if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime() }
+                    if (p != null) { player = p; head = a; playedAt = android.os.SystemClock.elapsedRealtime(); window = 0L }
                     // Ton bewusst aufs Auto gelegt: dann soll er mit dem Radio enden
                     else if (a != null && a.address == radio.address) { player = null; head = null }
+                    else if (con && any == null && player != null && window == 0L) window = stopWindow(playedAt)
                     if (con || p != null) pause = 1000L
                 }
             } catch (e: Throwable) { log("Kopfhörer-Wache: ${(e.cause ?: e).message}"); pause = 10_000L }
@@ -1109,14 +1124,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         log("Radio an, Kopfhörer spielen gerade – Ton bleibt auf den Kopfhörern")
         val start = android.os.SystemClock.elapsedRealtime()
         var event = start; var switches = 0; var resumes = 0; var still = 0
-        var playedAt = start
+        var playedAt = start; var window = 0L
         while (running && android.os.SystemClock.elapsedRealtime() - start < 90_000) {
             if (audioWishAt > start) { log("Ausgabe am Radio gewählt – Kopfhörer-Wache endet"); return }
             if (!isConnected(h)) { log("Kopfhörer nicht mehr verbunden – Wiedergabe bleibt wie sie ist"); return }
-            if (plays(p)) playedAt = android.os.SystemClock.elapsedRealtime()
+            if (plays(p)) { playedAt = android.os.SystemClock.elapsedRealtime(); window = 0L }
+            else if (window == 0L && android.os.SystemClock.elapsedRealtime() - playedAt > 900 && isConnected(radio)) window = stopWindow(playedAt)
             if (!isConnected(radio)) {
                 // Radio nach kurzer Zeit wieder aus: auch dann soll die Wiedergabe weiterlaufen
-                if (android.os.SystemClock.elapsedRealtime() - playedAt < 8000) keepPlaying(ad, p, h)
+                if (android.os.SystemClock.elapsedRealtime() - playedAt < (if (window == 0L) 8000L else window)) keepPlaying(ad, p, h)
                 return
             }
             if (activeA2dp(ad)?.address == radio.address) {

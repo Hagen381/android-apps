@@ -216,6 +216,10 @@ class NavListener : NotificationListenerService() {
     private fun mediaCmd(cmd: String) {
         val c = mediaCtl() ?: return
         val t = c.transportControls
+        // Der Brücke sagen, dass diese Pause gewollt ist – sonst hebt sie sie beim Ausschalten des Radios wieder auf
+        if (cmd == "pause" || cmd == "toggle") try {
+            DatagramSocket().use { s -> val q = "VIGONAVI-PAUSE".toByteArray(); s.send(DatagramPacket(q, q.size, java.net.InetAddress.getLoopbackAddress(), 27185)) }
+        } catch (_: Exception) { }
         when (cmd) {
             "play" -> t.play()
             "pause" -> t.pause()
