@@ -151,7 +151,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
         var got = false
         for (p in now) read(p)?.let { sink.put(p.key, it); got = true }
-        if (0x42 !in pids && n % 20 == 0) volt()?.let { sink.put("bat", it) }
+        if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }
         if (got) misses = 0 else misses++
         n++
     }

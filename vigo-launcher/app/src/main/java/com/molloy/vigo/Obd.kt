@@ -14,7 +14,7 @@ object Obd : ObdSink {
     /** Zählt bei jeder Änderung von Zustand oder Fehlercodes hoch. */
     @Volatile var rev = 0; private set
     val live get() = state != OFF
-    val label get() = when (state) { ECU -> "OBD ● verbunden"; ADAPTER -> "OBD ○ Auto antwortet nicht"; else -> "Nur Beispielwerte" }
+    val label get() = when (state) { ECU -> "OBD ● verbunden"; ADAPTER -> "OBD ○ kein Signal"; else -> "Nur Beispielwerte" }
 
     private const val FRESH = 20_000L
     private val SLOW = setOf("baro", "kmMil", "kmClear")
