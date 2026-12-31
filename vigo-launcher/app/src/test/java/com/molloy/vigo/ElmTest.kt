@@ -18,7 +18,7 @@ class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean =
         "${if (echo) "$s\r" else ""}$r\r\r>".forEach { out += it.code.toByte() }
     }
     private fun at(s: String): String { when {
-        s.startsWith("ATSH") -> { sh = s.drop(4); up = false }
+        s.startsWith("ATSH") -> { sh = s.drop(4) }
         s == "ATZ" -> { sh = ""; echo = true; up = false; head = false; return "\r\rELM327 v1.5" }
         s == "ATI" -> return "ELM327 v1.5"; s == "ATRV" -> return "12.6V"; s == "ATE0" -> echo = false; s == "ATH1" -> head = true; s == "ATH0" -> head = false
         s.startsWith("ATSP") -> { sp = s[4]; up = false } }
@@ -28,7 +28,7 @@ class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean =
         var s = s0; if (s.length == 5) { if (!short) return "?"; s = s.dropLast(1) }
         val pre = if (up) "" else "BUS INIT: OK\r"; up = true
         val r = replies[s] ?: if (s.startsWith("21")) "7F2112" else "NO DATA"
-        return pre + if (head && r[0] in '0'..'9' && r != "NO DATA") "8${r.length / 2}F110${r}A5" else r
+        return pre + if (head && r[0] in '0'..'9' && r != "NO DATA") "8${r.length / 2 % 10}F1${if (toyo) 13 else 10}${r}A5" else r
     }
     override fun read(buf: ByteArray, ms: Int): Int { var n = 0; while (n < 3 && out.isNotEmpty()) buf[n++] = out.removeFirst(); return n }
     companion object {
