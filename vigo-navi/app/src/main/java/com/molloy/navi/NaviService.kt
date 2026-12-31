@@ -406,9 +406,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 val target = if (mode == "auto") radio else kopf
                 if (target == null) return if (mode == "kopf") "AUDIO FEHLER keine Kopfhörer verbunden" else "AUDIO FEHLER Radio nicht per Bluetooth verbunden"
                 try {
-                    val ok = synchronized(switchLock) { if (mode == "auto") activate(ad, target) else toHead(ad, target, true) }
+                    val ok = synchronized(switchLock) { if (mode == "auto") toRadio(ad, target) else toHead(ad, target, true) }
                     log("Audio auf ${target.name}: ${if (ok) "umgeschaltet" else "NICHT umgeschaltet"} – ${musicState(ad)}")
-                    if (!ok) return if (mode == "kopf") "AUDIO FEHLER Kopfhörer nehmen keine Musik an" else "AUDIO FEHLER Auto nimmt keine Musik an"
+                    if (!ok) return if (mode == "kopf") "AUDIO FEHLER Kopfhörer nehmen keine Musik an" else if (musicOn(ad, target) == false) "AUDIO FEHLER Musikverbindung zum Auto steht noch nicht – gleich noch mal tippen" else "AUDIO FEHLER Auto nimmt keine Musik an"
                 } catch (e: Throwable) {
                     val m = "${(e.cause ?: e).javaClass.simpleName}: ${(e.cause ?: e).message}"
                     log("Audio umschalten verweigert: $m"); return "AUDIO FEHLER $m".take(300)
@@ -994,6 +994,22 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val ok = waitFor(7000) { musicOn(ad, d) == true }
         log("Musikkanal von ${d.name} fehlte – neu aufgebaut: ${if (ok) "ok" else "nein ($r)"}")
         return ok
+    }
+
+    /** Ton aufs Auto. Kurz nach dem Einschalten steht oft nur die Telefonie: erst kurz warten, dann den Musikkanal
+     *  selbst aufbauen (höchstens zweimal). Das Radio wartet bis zu 45 s auf die Antwort. */
+    private fun toRadio(ad: android.bluetooth.BluetoothAdapter, r: android.bluetooth.BluetoothDevice): Boolean {
+        if (musicOn(ad, r) == false) {
+            log("Musikkanal zum Auto steht noch nicht – warte")
+            var da = waitFor(4000) { musicOn(ad, r) != false }
+            var n = 0
+            while (!da && n < 2 && isConnected(r)) { n++; da = openMusic(ad, r) }
+            if (!da) return false
+        }
+        // Direkt nach dem Aufbau lehnt Android die Wahl manchmal noch ab
+        if (activate(ad, r)) return true
+        Thread.sleep(1000)
+        return activate(ad, r)
     }
 
     /** Ton auf die Kopfhörer. Fehlt der Musikkanal, wird er aufgebaut; mit [hard] notfalls die Bluetooth-Verbindung der
