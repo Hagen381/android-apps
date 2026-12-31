@@ -1,0 +1,223 @@
+package com.molloy.vigo
+
+/** Serielle Leitung zum Adapter; im Test durch einen nachgebauten Adapter ersetzt. */
+interface Wire {
+    fun baud(b: Int)
+    fun write(b: ByteArray)
+    /** Liest, was da ist; 0 = in [ms] kam nichts. */
+    fun read(buf: ByteArray, ms: Int): Int
+}
+class WireLost(m: String) : java.io.IOException(m)
+
+/** Befehle an den ELM327 und das Zerlegen seiner Antworten. Ohne Android, damit es testbar ist. */
+class Elm(private val w: Wire, private val log: (String) -> Unit = { }) {
+    var quiet = false
+    private var late = false
+    private val buf = ByteArray(4096)
+
+    /** Antwortzeilen bis zum Eingabezeichen „>“; null = keine vollständige Antwort. */
+    fun cmd(s: String, ms: Int = 3000): List<String>? {
+        if (late) { val end = System.nanoTime() + 1_500_000_000L; while (w.read(buf, 250) > 0 && System.nanoTime() < end) { }; late = false }
+        w.write("$s\r".toByteArray(Charsets.US_ASCII))
+        val sb = StringBuilder(); val end = System.nanoTime() + ms * 1_000_000L
+        while (sb.indexOf(">") < 0 && System.nanoTime() < end) {
+            val n = w.read(buf, 250)
+            for (i in 0 until n) { val c = buf[i].toInt() and 0xFF; if (c in 32..126 || c == 13 || c == 10) sb.append(c.toChar()) }
+        }
+        val full = sb.indexOf(">") >= 0
+        if (!full) late = true
+        val out = clean(sb.toString().substringBefore('>'), s)
+        if (!quiet) log("$s -> ${if (full) "" else "(unvollständig) "}${out.joinToString(" | ")}")
+        return if (full) out else null
+    }
+
+    /** Baudrate finden: Der Adapter muss sich mit seinem Namen melden. */
+    fun find(): String? {
+        for (b in BAUDS) {
+            w.baud(b); cmd("", 500)
+            val r = cmd("ATI", 1000)?.firstOrNull { it.contains("ELM", true) || it.contains("OBD", true) } ?: continue
+            log("Adapter „$r“ mit $b Baud"); return r
+        }
+        return null
+    }
+
+    companion object {
+        val BAUDS = intArrayOf(38400, 115200, 9600, 57600, 230400)
+        private val NOISE = Regex("""SEARCHING\.*|BUS INIT: ?\.*(OK)?""")
+        fun clean(s: String, sent: String) = s.replace(NOISE, "\r").split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() && it != sent }
+
+        /** Datenbytes der Zeilen, die mit dem erwarteten Kopf beginnen; je Steuergerät eine Zeile. */
+        fun data(lines: List<String>?, vararg head: Int): List<IntArray> = lines.orEmpty().mapNotNull { l ->
+            val h = l.replace(" ", "")
+            if (h.length < 2 || h.length % 2 != 0 || h.any { it !in '0'..'9' && it !in 'A'..'F' }) return@mapNotNull null
+            val b = IntArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16) }
+            if (b.size < head.size || head.indices.any { b[it] != head[it] }) null else b.copyOfRange(head.size, b.size)
+        }
+
+        /** Nummern der unterstützten Werte aus den 4 Bytes einer Abfrage 00/20/40/60. */
+        fun mask(base: Int, d: IntArray): List<Int> = if (d.size < 4) emptyList() else (0 until 32).filter { d[it / 8] and (0x80 shr (it % 8)) != 0 }.map { base + it + 1 }
+
+        fun dtc(a: Int, b: Int) = "PCBU"[a shr 6] + "%d%X%02X".format(a shr 4 and 3, a and 15, b)
+        fun dtcs(rows: List<IntArray>): List<String> = rows.flatMap { r -> (0 until r.size / 2).filter { r[2 * it] != 0 || r[2 * it + 1] != 0 }.map { dtc(r[2 * it], r[2 * it + 1]) } }.distinct()
+    }
+}
+
+/** Genormte Werte (Dienst 01). Fehlt einer in der Auskunft des Steuergeräts, bleibt die Anzeige leer. */
+object Pids {
+    class Pid(val id: Int, val key: String, val len: Int, val f: (IntArray) -> Float)
+    private fun w(b: IntArray) = (b[0] * 256 + b[1]).toFloat()
+    val all = listOf(
+        Pid(0x0C, "rpm", 2) { w(it) / 4 },
+        Pid(0x0D, "kmh", 1) { it[0].toFloat() },
+        Pid(0x04, "load", 1) { it[0] * 100f / 255 },
+        Pid(0x05, "cool", 1) { it[0] - 40f },
+        Pid(0x0B, "map", 1) { it[0].toFloat() },
+        Pid(0x0F, "iat", 1) { it[0] - 40f },
+        Pid(0x10, "maf", 2) { w(it) / 100 },
+        Pid(0x1F, "run", 2) { w(it) },
+        Pid(0x21, "kmMil", 2) { w(it) },
+        Pid(0x23, "rail", 2) { w(it) / 10 },      // 10 kPa je Schritt
+        Pid(0x2C, "egr", 1) { it[0] * 100f / 255 },
+        Pid(0x31, "kmClear", 2) { w(it) },
+        Pid(0x33, "baro", 1) { it[0].toFloat() },
+        Pid(0x42, "bat", 2) { w(it) / 1000 },
+        Pid(0x49, "pedal", 1) { it[0] * 100f / 255 },
+    )
+    val fast = setOf(0x0C, 0x0D)
+    /** Ändern sich kaum und brauchen nicht dauernd Platz auf der langsamen Leitung. */
+    val rare = setOf(0x21, 0x31, 0x33)
+}
+
+/** Wohin die gelesenen Werte gehen. */
+interface ObdSink {
+    fun put(key: String, v: Float)
+    fun codes(stored: List<String>?, pending: List<String>?, lamp: Boolean?, frameCode: String, frame: Map<String, Float>)
+}
+
+/**
+ * Eine Verbindung zum Motorsteuergerät. Fragt ausschließlich ab (Dienste 01, 02, 03, 07, 09 und Toyota 21);
+ * Löschen (04) und Stellglied-Tests (30) kommen im Programm nicht vor.
+ */
+class ObdSession(private val elm: Elm, private val sink: ObdSink, private val log: (String) -> Unit = { }) {
+    var name = ""; private set
+    var proto = ""; private set
+    var pids: List<Int> = emptyList(); private set
+    var ids21: List<Int> = emptyList()
+    private var one = false      // nur ein Steuergerät antwortet: Adapter muss nicht auf weitere warten
+    private var n = 0; private var slow = 0
+    var misses = 0; private set
+
+    fun adapter(): Boolean {
+        name = elm.find() ?: return false
+        elm.cmd("ATZ", 4000)
+        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAL")) elm.cmd(c)
+        volt(); return true
+    }
+    /** Spannung am Stecker; geht auch bei ausgeschalteter Zündung. */
+    fun volt(): Float? = elm.cmd("ATRV")?.firstNotNullOfOrNull { Regex("""(\d+\.\d+)\s*V?""").matchEntire(it)?.groupValues?.get(1)?.toFloat() }?.takeIf { it in 5f..20f }
+
+    /** K-Line: schneller KWP-Start, langsamer KWP-Start, ISO 9141. CAN gibt es an der Buchse nicht. */
+    fun ecu(): Boolean {
+        for ((k, s) in listOf("5" to "KWP2000 schnell", "4" to "KWP2000 langsam", "3" to "ISO 9141-2")) {
+            elm.cmd("ATPC"); elm.cmd("ATSP$k")
+            val r = Elm.data(elm.cmd("0100", 15_000), 0x41, 0x00); if (r.isEmpty()) continue
+            proto = s; one = r.size == 1; misses = 0; n = 0; slow = 0
+            val found = sortedSetOf<Int>(); r.forEach { found += Elm.mask(0, it) }
+            var base = 0x20
+            while (base in found && base <= 0xC0) { Elm.data(ask("01%02X".format(base)), 0x41, base).forEach { found += Elm.mask(base, it) }; base += 0x20 }
+            pids = found.filter { it % 32 != 0 }
+            log("Verbunden über $s; Werte: " + pids.joinToString(" ") { "%02X".format(it) })
+            return true
+        }
+        return false
+    }
+    private fun ask(s: String) = elm.cmd(s, 5000)
+
+    fun read(p: Pids.Pid): Float? {
+        val q = "01%02X".format(p.id)
+        var l = ask(if (one) q + "1" else q)
+        fun value() = Elm.data(l, 0x41, p.id).firstOrNull { it.size >= p.len }?.let(p.f)
+        val x = value(); if (x != null || !one) return x
+        // manche Nachbauten kennen die Kurzform nicht
+        l = ask(q); return value()?.also { one = false }
+    }
+
+    /** Ein Durchgang: Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel. */
+    fun step() {
+        val have = Pids.all.filter { it.id in pids }
+        val f = have.filter { it.id in Pids.fast }; val s = have.filter { it.id !in Pids.fast && it.id !in Pids.rare }; val r = have.filter { it.id in Pids.rare }
+        val now = ArrayList(f)
+        if (n % 300 == 0) now += r 
+        if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
+        var got = false
+        for (p in now) read(p)?.let { sink.put(p.key, it); got = true }
+        if (0x42 !in pids && n % 20 == 0) volt()?.let { sink.put("bat", it) }
+        if (got) misses = 0 else misses++
+        n++
+    }
+
+    fun codes() {
+        val st = Elm.data(ask("0101"), 0x41, 0x01).firstOrNull { it.isNotEmpty() }
+        val none = st != null && st[0] and 0x7F == 0
+        val a = Elm.data(ask("03"), 0x43); val b = Elm.data(ask("07"), 0x47)
+        val stored = if (a.isNotEmpty()) Elm.dtcs(a) else if (none) emptyList() else null
+        var code = ""; val frame = LinkedHashMap<String, Float>()
+        if (!stored.isNullOrEmpty()) {
+            Elm.data(ask("020200"), 0x42, 0x02).firstOrNull { it.size >= 3 && (it[1] != 0 || it[2] != 0) }?.let { code = Elm.dtc(it[1], it[2]) }
+            if (code.isNotEmpty()) for (p in Pids.all) if (p.id in pids && p.id !in Pids.rare)
+                Elm.data(ask("02%02X00".format(p.id)), 0x42, p.id).firstOrNull { it.size > p.len }?.let { frame[p.key] = p.f(it.copyOfRange(1, it.size)) }
+        }
+        sink.codes(stored, if (b.isNotEmpty()) Elm.dtcs(b) else null, st?.let { it[0] and 0x80 != 0 }, code, frame)
+    }
+
+    /** Vollständige Bestandsaufnahme im Stand; alles steht danach im Protokoll. [go] false = abbrechen. */
+    fun scan(progress: (String) -> Unit, go: () -> Boolean = { true }) {
+        log("=== Volltest Anfang ===")
+        for (c in listOf("ATI", "AT@1", "ATDP", "ATDPN", "ATRV")) elm.cmd(c)
+        elm.cmd("ATH1")
+        val head = elm.cmd("0100", 15_000).orEmpty().map { it.replace(" ", "") }.firstOrNull { it.length >= 12 && it.drop(6).startsWith("41") }
+        val ecu = head?.substring(4, 6) ?: "10"
+        log("Adresse des Motorsteuergeräts: $ecu" + if (head == null) " (angenommen)" else "")
+        for (p in listOf(0x20, 0x40, 0x60) + pids) { if (!go()) return; progress("Genormte Werte: %02X".format(p)); ask("01%02X".format(p)) }
+        for (c in listOf("0101", "03", "07", "020000", "020200", "0900")) { if (!go()) return; ask(c) }
+        // Toyota-Werte: Dienst 21 geht nur direkt an ein Steuergerät
+        elm.cmd("ATSH82${ecu}F1"); val ok = ArrayList<Int>(); var silent = 0
+        for (i in 0..255) {
+            if (!go()) return
+            progress("Toyota-Werte: ${i + 1} von 256, gefunden ${ok.size}")
+            val r = ask("21%02X".format(i))
+            if (r.orEmpty().any { it.replace(" ", "").contains("61%02X".format(i)) }) ok += i
+            silent = if (r == null || r.any { it.contains("NO DATA") || it.contains("ERROR") || it.contains("UNABLE") }) silent + 1 else 0
+            if (silent >= 40 && ok.isEmpty()) { log("Dienst 21: 40-mal keine Antwort, abgebrochen"); break }
+        }
+        ids21 = ok; log("Toyota-Werte vorhanden: " + ok.joinToString(" ") { "%02X".format(it) })
+        log("=== Volltest Ende ==="); progress("Fertig: ${pids.size} genormte, ${ok.size} Toyota-Werte gefunden")
+    }
+
+    /** Gefundene Toyota-Werte wiederholt mitschreiben, um sie später der Drehzahl zuzuordnen. */
+    fun series(ms: Long, progress: (String) -> Unit, go: () -> Boolean = { true }) {
+        log("=== Messreihe Anfang ==="); elm.cmd("ATH1")
+        val end = System.nanoTime() + ms * 1_000_000L; var i = 0
+        while (System.nanoTime() < end && go()) {
+            progress("Messreihe: noch ${(end - System.nanoTime()) / 1_000_000_000L} s"); log("Runde ${++i}")
+            for (c in listOf("010C", "0104", "010B") + ids21.map { "21%02X".format(it) }) ask(c)
+        }
+        log("=== Messreihe Ende ==="); progress("Messreihe fertig, $i Runden")
+    }
+}
+
+/** Verbrauch der laufenden Fahrt aus Einspritzmenge und Drehzahl. */
+class TripFuel {
+    var liters = 0.0; private set
+    var km = 0.0; private set
+    private var last = 0L
+    /** Vier Zylinder, Viertakt: zwei Einspritzungen je Umdrehung. */
+    fun perHour(mm3: Float, rpm: Float) = mm3 * rpm * 120f / 1_000_000f
+    fun add(t: Long, mm3: Float, rpm: Float, kmh: Float) {
+        val h = (t - last) / 3_600_000.0
+        if (last > 0 && t - last in 1..5000 && !mm3.isNaN() && !rpm.isNaN() && !kmh.isNaN()) { liters += perHour(mm3, rpm) * h; km += kmh * h }
+        last = t
+    }
+    fun per100(mm3: Float, rpm: Float, kmh: Float) = if (kmh >= 5f) perHour(mm3, rpm) / kmh * 100f else Float.NaN
+    val average get() = if (km < 0.5) Float.NaN else (liters / km * 100).toFloat()
+}

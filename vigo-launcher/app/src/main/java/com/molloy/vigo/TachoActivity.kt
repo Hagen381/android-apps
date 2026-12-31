@@ -190,8 +190,8 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         val demo = if (Obd.live) Dc.WHITE else Dc.YELLOW   // Beispielwerte gelb, echte Werte weiß
         led.live(c, speed, v("speed")); led.live(c, rpm, v("rpm")); led.live(c, tank, v("tank")); led.live(c, cons, v("cons"))
         led.num(c, "${v("speed").roundToInt()}", 266f, 334f, 78f, maxW = 190f, glow = true)
-        led.num(c, "${v("rpm").toInt() / 10 * 10}", 1008f, 331f, 46f, demo, maxW = 190f, glow = true)
-        led.num(c, tb.range ?: if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", 269f, 492f, 18f, if (tb.on) Dc.WHITE else demo, maxW = 58f)
+        led.num(c, dp.tens(v("rpm")), 1008f, 331f, 46f, demo, maxW = 190f, glow = true)
+        led.num(c, tb.range ?: if (Obd.live) "–" else "540", 269f, 492f, 18f, if (tb.on) Dc.WHITE else demo, maxW = 58f)
         led.num(c, dp.num(v("cons"), 1), 1009f, 493f, 20f, demo, maxW = 56f)
         val sp = Gauges.of("speed")
         if (Alarms.image(context, sp) && Alarms.active(context, sp, v("speed"))) {

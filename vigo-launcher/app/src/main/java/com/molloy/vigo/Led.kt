@@ -164,6 +164,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     private val rc = RectF()
 
     fun live(c: Canvas, d: Dial, v: Float) {
+        if (v.isNaN()) return   // kein Wert: kein Zeiger
         val f = d.f; val ri = f * d.ri
         val zero = d.angle(if (d.min < 0f) 0f else d.min); val a = d.angle(v); val back = a < zero; val span = abs(a - zero)
         c.save(); c.translate(d.x, d.y); c.rotate(a); if (back) c.scale(1f, -1f)

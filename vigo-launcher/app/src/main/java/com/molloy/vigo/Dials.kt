@@ -198,7 +198,9 @@ class DialPainter(ctx: Context) {
         c.drawRect(x0, y, x0 + w * s.length, y + h, p); p.shader = null
     }
 
-    fun num(v: Float, dec: Int): String = String.format(java.util.Locale.GERMANY, "%.${dec}f", v).let { if (it.trimStart('-').all { ch -> ch == '0' || ch == ',' }) it.trimStart('-') else it }.replace('-', '−')
+    /** Drehzahl auf Zehner gerundet. */
+    fun tens(v: Float) = if (v.isNaN()) "–" else "${v.toInt() / 10 * 10}"
+    fun num(v: Float, dec: Int): String = if (v.isNaN()) "–" else String.format(java.util.Locale.GERMANY, "%.${dec}f", v).let { if (it.trimStart('-').all { ch -> ch == '0' || ch == ',' }) it.trimStart('-') else it }.replace('-', '−')
 }
 
 /** Seite mit fester Ebene (einmal als Bild gezeichnet) und beweglicher Ebene (Zeiger, Zahlen). */
@@ -218,8 +220,10 @@ abstract class DialPage(ctx: Context) : View(ctx) {
     protected open val fieldH = 720f
     private fun virtual(c: Canvas) { c.scale(width / fieldW, height / fieldH) }
 
+    private var rev = Obd.rev
     override fun onDraw(c: Canvas) {
         if (width == 0 || height == 0) return
+        if (rev != Obd.rev) { rev = Obd.rev; base?.recycle(); base = null }   // Adapter gesteckt oder gezogen, Codes gelesen
         val b = base?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
             base?.recycle(); base = it
             val bc = Canvas(it)

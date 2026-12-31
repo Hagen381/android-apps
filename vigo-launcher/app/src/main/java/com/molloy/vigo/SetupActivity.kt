@@ -107,6 +107,9 @@ class SetupActivity : Activity() {
         col.addView(live)
         info("Bei eingelegtem Rückwärtsgang muss hier „Rückwärts=ja“ stehen.")
 
+        head("4 · OBD-Adapter")
+        btn("Verbindung, Volltest und Messreihe") { open(Intent(this, ObdActivity::class.java)) }
+
         setContentView(ScrollView(this).apply { setBackgroundColor(Col.BG); addView(col) })
     }
 

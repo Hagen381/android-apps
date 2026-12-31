@@ -29,6 +29,7 @@ class TelemetryActivity : Activity() {
             setOnClickListener { postDelayed({ if (!isFinishing) startActivity(android.content.Intent(this@TelemetryActivity, FaultActivity::class.java)) }, 120) }
         }
         place(root, faults, 728, 460, 258, 170)
+        tapBox(root, 800, 12, 256, 46, "OBD-Adapter") { startActivity(android.content.Intent(this, ObdActivity::class.java)) }
         setContentView(root)
     }
     override fun onResume() { super.onResume(); h.post(tick) }
@@ -68,20 +69,20 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(x, 37f, 7f, dp.p)
             dp.text(c, s, x + 14f, 43f, 18f, 0xFFDDDDDD.toInt(), left); x += dp.width(s, 18f) + 40f
         }
-        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte", 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
+        dp.text(c, Obd.label, 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         for (g in gTop) { led.face(c, g.d); if (g.key != "rail") dp.text(c, g.title, g.d.x, 278f, 16f, Dc.WHITE) }
         for (g in gMid) { led.face(c, g.d); dp.text(c, g.title, g.d.x, 443f, 17f, Dc.WHITE) }
         led.box(c, 26f, 460f, 690f, 170f); dp.text(c, "EINSPRITZKORREKTUR JE ZYLINDER (mm³)", 46f, 484f, 15f, Dc.DIM, left)
         for (g in zyl) { led.face(c, g.d); dp.text(c, "ZYL", g.d.x - 82f, 550f, 13f, Dc.DIM); led.num(c, g.title, g.d.x - 82f, 577f, 24f) }
         led.box(c, 728f, 460f, 258f, 170f); dp.text(c, "FEHLERCODES", 748f, 484f, 15f, Dc.DIM, left)
-        dp.text(c, "nicht gelesen", 748f, 536f, 30f, Dc.WHITE, left)
-        dp.text(c, "erst mit OBD-Adapter", 748f, 574f, 17f, 0xFFDDDDDD.toInt(), left)
+        dp.text(c, codesText().first, 748f, 536f, 30f, Dc.WHITE, left, maxW = 220f)
+        dp.text(c, codesText().second, 748f, 574f, 17f, 0xFFDDDDDD.toInt(), left)
         dp.text(c, "Menü öffnen ›", 748f, 610f, 18f, Dc.WHITE, left)
         led.box(c, 998f, 460f, 256f, 170f)
         listOf("Drehzahl", "Motor läuft seit", "Klimaanlage", "Luftdruck außen").forEachIndexed { i, s ->
             val y = 494f + i * 39f
             dp.text(c, s, 1016f, y, 16f, Dc.DIM, left)
-            if (i > 0) dp.text(c, listOf("", "42 min", "an", "1008 hPa")[i], 1238f, y, 18f, Dc.WHITE, Paint.Align.RIGHT)
+            if (i == 2) dp.text(c, if (Obd.live) "–" else "an", 1238f, y, 18f, Dc.WHITE, Paint.Align.RIGHT)
             if (i < 3) { dp.p.color = 0x24FFFFFF; c.drawRect(1016f, y + 13f, 1238f, y + 14f, dp.p) }
         }
     }
@@ -98,15 +99,16 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     override fun drawLive(c: Canvas) {
         // Sollwert Raildruck als blaue Marke am Rand
         val rail = gTop[3].d
-        c.save(); c.translate(rail.x, rail.y); c.rotate(rail.angle(v("railSoll")))
+        if (!v("railSoll").isNaN()) { c.save(); c.translate(rail.x, rail.y); c.rotate(rail.angle(v("railSoll")))
         dp.p.style = Paint.Style.FILL; dp.p.color = 0xFF1466FF.toInt()
         c.drawPath(mark.apply { reset(); moveTo(rail.f * 0.84f, 0f); lineTo(rail.f * 0.99f, -rail.f * 0.06f); lineTo(rail.f * 0.99f, rail.f * 0.06f); close() }, dp.p)
-        c.restore()
+        c.restore() }
         for (g in gTop) live(c, g, 0.31f, 0.07f, 0.15f)
         dp.text(c, "RAILDRUCK × 100 · SOLL ${dp.num(v("railSoll"), 0)}", rail.x, 278f, 16f, Dc.WHITE)
         for (g in gMid) live(c, g, 0.30f, 0.07f, 0.2f)
         for (g in zyl) live(c, g, 0.30f, 0.11f, 0f)
-        dp.text(c, "${v("rpm").toInt() / 10 * 10} U/min", 1238f, 494f, 18f, Dc.WHITE, Paint.Align.RIGHT)
+        dp.text(c, "${dp.tens(v("rpm"))} U/min", 1238f, 494f, 18f, Dc.WHITE, Paint.Align.RIGHT)
+        dp.text(c, Obd.runtime(), 1238f, 533f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.pressure(), 1238f, 611f, 18f, Dc.WHITE, Paint.Align.RIGHT)
         firstWarning(context, dp, order) { v(it) }?.let {
             dp.box(c, 26f, 642f, 1228f, 56f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
             dp.text(c, "!", 56f, 683f, 36f, Dc.WHITE, bold = true)
@@ -116,6 +118,10 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
     private val mark = android.graphics.Path()
     private val order = (zyl + gTop + gMid).map { it.key }
 }
+
+/** Kasten „Fehlercodes“: Hauptzeile und Zusatz. */
+fun codesText(): Pair<String, String> = if (!Obd.live) "nicht gelesen" to "erst mit OBD-Adapter" else if (!Obd.codesRead) "nicht gelesen" to "Auto antwortet nicht"
+    else if (Obd.stored.isEmpty()) "keine" to if (Obd.pending.isEmpty()) "Speicher ist leer" else "${Obd.pending.size} vorläufig" else Obd.stored.first() to if (Obd.stored.size > 1) "und ${Obd.stored.size - 1} weitere" else "gespeichert"
 
 /** Die erste Warnung im Klartext; Grenze und „Bild“ sind auf der Detailseite einstellbar. */
 fun firstWarning(ctx: Context, dp: DialPainter, keys: List<String>, v: (String) -> Float): String? {

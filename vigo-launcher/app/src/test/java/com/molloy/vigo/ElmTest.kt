@@ -1,0 +1,94 @@
+package com.molloy.vigo
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Nachgebauter Adapter: antwortet wie ein ELM327 an einer K-Line, in kleinen Stücken und mit Störtext. */
+class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean = true, val replies: Map<String, String> = CAR) : Wire {
+    val sent = ArrayList<String>()
+    private var rate = 0; private var sp = '0'; private var up = false; private var echo = true; private var head = false
+    private val out = ArrayDeque<Byte>()
+    var dead = false
+    override fun baud(b: Int) { rate = b }
+    override fun write(b: ByteArray) {
+        if (rate != baud) { "\u0000x".forEach { out += it.code.toByte() }; return }
+        val s = String(b).trim(); sent += s
+        val r = if (s.isEmpty()) "?" else if (s.startsWith("AT")) at(s) else obd(s)
+        "${if (echo) "$s\r" else ""}$r\r\r>".forEach { out += it.code.toByte() }
+    }
+    private fun at(s: String): String { when {
+        s == "ATZ" -> { echo = true; up = false; head = false; return "\r\rELM327 v1.5" }
+        s == "ATI" -> return "ELM327 v1.5"; s == "ATRV" -> return "12.6V"; s == "ATE0" -> echo = false; s == "ATH1" -> head = true; s == "ATH0" -> head = false
+        s.startsWith("ATSP") -> { sp = s[4]; up = false } }
+        return "OK" }
+    private fun obd(s0: String): String {
+        if (dead || sp != proto) return "BUS INIT: ...ERROR"
+        var s = s0; if (s.length == 5) { if (!short) return "?"; s = s.dropLast(1) }
+        val pre = if (up) "" else "BUS INIT: OK\r"; up = true
+        val r = replies[s] ?: if (s.startsWith("21")) "7F2112" else "NO DATA"
+        return pre + if (head && r[0] in '0'..'9' && r != "NO DATA") "8${r.length / 2}F110${r}A5" else r
+    }
+    override fun read(buf: ByteArray, ms: Int): Int { var n = 0; while (n < 3 && out.isNotEmpty()) buf[n++] = out.removeFirst(); return n }
+    companion object {
+        // 0C 0D 04 05 0B 0F 10 + 20; 23 31 33; 49
+        val CAR = mapOf("0100" to "4100" + bits(0, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x20), "0120" to "4120" + bits(0x20, 0x23, 0x31, 0x33, 0x40), "0140" to "4140" + bits(0x40, 0x49),
+            "010C" to "410C0BB8", "010D" to "410D00", "0104" to "410433", "0105" to "41057B", "010B" to "410B97", "010F" to "410F50", "0110" to "41100514", "0123" to "41230DAC", "0131" to "413104D2", "0133" to "413365", "0149" to "41492E",
+            "0101" to "410182000000", "03" to "43029901100000\r43000000000000", "07" to "47000000000000", "020200" to "4202000299", "020C00" to "420C002648", "2101" to "61011122", "21A5" to "61A50102")
+        fun bits(base: Int, vararg p: Int): String { val b = IntArray(4); for (x in p) { val i = x - base - 1; b[i / 8] = b[i / 8] or (0x80 shr (i % 8)) }; return b.joinToString("") { "%02X".format(it) } }
+    }
+}
+
+class ElmTest {
+    private class Store : ObdSink {
+        val m = HashMap<String, Float>(); var st: List<String>? = null; var pe: List<String>? = null; var lamp: Boolean? = null; var code = ""; var frame = emptyMap<String, Float>()
+        override fun put(key: String, v: Float) { m[key] = v }
+        override fun codes(stored: List<String>?, pending: List<String>?, lamp: Boolean?, frameCode: String, frame: Map<String, Float>) { st = stored; pe = pending; this.lamp = lamp; code = frameCode; this.frame = frame }
+    }
+    private val log = ArrayList<String>()
+    private fun session(w: SimWire, s: Store) = ObdSession(Elm(w) { log += it }, s) { log += it }
+
+    @Test fun werte() {
+        for (w in listOf(SimWire(), SimWire(115200, '4'), SimWire(9600, '3', short = false))) {
+            val s = Store(); val o = session(w, s)
+            assertTrue(o.adapter()); assertTrue(o.ecu()); assertEquals(listOf(4, 5, 0xB, 0xC, 0xD, 0xF, 0x10, 0x23, 0x31, 0x33, 0x49), o.pids)
+            repeat(30) { o.step() }
+            val soll = mapOf("rpm" to 750f, "kmh" to 0f, "load" to 20f, "cool" to 83f, "map" to 151f, "iat" to 40f, "maf" to 13f, "rail" to 350f, "kmClear" to 1234f, "baro" to 101f, "pedal" to 18.04f, "bat" to 12.6f)
+            assertEquals(soll.keys, s.m.keys); for ((k, v) in soll) assertEquals(k, v, s.m[k]!!, 0.01f)
+            assertEquals(0, o.misses)
+        }
+    }
+    @Test fun codes() {
+        val s = Store(); val o = session(SimWire(), s); o.adapter(); o.ecu(); o.codes()
+        assertEquals(listOf("P0299", "P0110"), s.st); assertEquals(emptyList<String>(), s.pe); assertEquals(true, s.lamp); assertEquals("P0299", s.code); assertEquals(mapOf("rpm" to 2450f), s.frame)
+        assertEquals("U0100", Elm.dtc(0xC1, 0x00)); assertEquals("P1229", Elm.dtc(0x12, 0x29))
+        // Lampe aus, keine Antwort auf 03: Speicher ist leer. Gar keine Auskunft: nicht gelesen
+        for ((r, soll) in listOf(mapOf("0101" to "410100000000") to emptyList<String>(), mapOf("0100" to "410000000000") to null)) {
+            val t = Store(); val p = session(SimWire(replies = mapOf("0100" to "410000100000") + r), t); p.adapter(); assertTrue(p.ecu()); p.codes(); assertEquals(soll, t.st) }
+    }
+    @Test fun keinAuto() {
+        val s = Store(); val o = session(SimWire(proto = '9'), s); assertTrue(o.adapter()); assertFalse(o.ecu()); assertEquals(12.6f, o.volt()!!, 0.01f)
+        val w = SimWire(); val p = session(w, s); p.adapter(); assertTrue(p.ecu()); w.dead = true; repeat(5) { p.step() }; assertEquals(5, p.misses)
+    }
+    @Test fun falschesGeraet() { val w = object : Wire { override fun baud(b: Int) {}; override fun write(b: ByteArray) {}; override fun read(buf: ByteArray, ms: Int): Int { Thread.sleep(20); return 0 } }
+        assertFalse(ObdSession(Elm(w), Store()).adapter()) }
+    @Test fun volltestLiestNur() {
+        val w = SimWire(); val o = session(w, Store()); o.adapter(); o.ecu(); o.step(); o.codes(); o.scan({ }); assertEquals(listOf(0x01, 0xA5), o.ids21)
+        o.series(100, { })
+        assertTrue(log.any { it.contains("Adresse des Motorsteuergeräts: 10") && !it.contains("angenommen") }); assertTrue("ATSH8210F1" in w.sent)
+        // Erlaubt sind nur Lesedienste, nie Löschen (04), Stellglieder (30) oder Schreiben (3B)
+        for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertTrue(c, c.take(2) in setOf("01", "02", "03", "07", "09", "21"))
+        assertFalse(w.sent.any { it == "0902" })
+        var k = 0; val x = session(SimWire(), Store()); x.adapter(); x.ecu(); x.scan({ }) { ++k < 5 }; assertEquals(emptyList<Int>(), x.ids21)
+    }
+    @Test fun stoertext() {
+        assertEquals(listOf("410C0BB8"), Elm.clean("010C\rSEARCHING...410C0BB8\r\r", "010C"))
+        assertEquals(emptyList<IntArray>(), Elm.data(listOf("NO DATA", "?", "410", "<DATA ERROR"), 0x41, 0x0C)); assertEquals(0, Elm.data(null, 0x41).size)
+    }
+    @Test fun verbrauch() {
+        val t = TripFuel(); assertEquals(0.9f, t.perHour(10f, 750f), 0.001f)
+        assertEquals(10.8f, t.per100(30f, 2500f, 83.333f), 0.01f); assertTrue(t.per100(10f, 750f, 0f).isNaN()); assertTrue(t.average.isNaN())
+        for (i in 0..3600) t.add(1000L + i * 1000, 30f, 2500f, 90f)
+        assertEquals(9.0, t.liters, 0.01); assertEquals(90.0, t.km, 0.1); assertEquals(10f, t.average, 0.01f)
+        val l = t.liters; t.add(9_000_000, 30f, 2500f, 90f); assertEquals(l, t.liters, 0.0)   // Lücke zählt nicht
+    }
+}

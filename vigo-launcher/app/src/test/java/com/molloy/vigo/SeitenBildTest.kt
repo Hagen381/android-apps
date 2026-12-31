@@ -103,6 +103,29 @@ class SeitenBildTest {
         org.junit.Assert.assertEquals(200, CoverArt.trim(dark).height)
     }
     @Test fun telemetrie() = both("telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
+    /** Mit Adapter: echte Werte weiß, fehlende als Strich, keine Beispiele. */
+    @Test fun obdSeiten() {
+        try {
+            Obd.link(Obd.ADAPTER); Obd.put("bat", 12.6f)
+            org.junit.Assert.assertTrue(Obd.get("rpm").isNaN()); shot("obd_ohne_auto", tabs(1, TelemetryPage(ctx).apply { refresh() }))
+            Obd.link(Obd.ECU)
+            val s = ObdSession(Elm(SimWire()), Obd); s.adapter(); s.ecu(); s.codes()
+            repeat(60) { s.step(); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(700)) }
+            org.junit.Assert.assertEquals(0.5f, Obd.get("boost"), 0.001f); org.junit.Assert.assertTrue(Obd.get("zyl1").isNaN()); org.junit.Assert.assertTrue(Obd.get("cons").isNaN())
+            both("obd_telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
+            shot("obd_tacho", tabs(0, TachoPage(ctx).apply { value("speed", 0f); refreshObd() }))
+            for (k in listOf("cool", "zyl3")) shot("obd_detail_$k", DetailPage(ctx, Gauges.of(k)).apply { span = 300; refresh() })
+            for (t in listOf(0, 1, 2, 3)) act("obd_codes_$t", FaultActivity::class.java, android.content.Intent()) { a -> a.window.decorView.let { v -> click(v, listOf("Gespeichert (2)", "Vorläufig (0)", "Momentaufnahme", "Motorstatus")[t]) } }
+            val a = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).get()
+            val host = object : SplitHost { override fun splitTab(i: Int) {}; override fun splitGrow() {}; override fun splitApps() {}; override fun splitZiel(nr: Int) {}; override fun splitDetail(key: String) {} }
+            for (tab in 1..2) shot("obd_split_$tab", android.widget.FrameLayout(ctx).apply { addView(SplitPanel(a, host, 2, tab).apply { preview() }, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[2], -1)) })
+            // Mit bekannter Einspritzmenge rechnet der Verbrauch
+            Obd.put("inj", 30f); Obd.put("kmh", 90f); Obd.put("rpm", 2500f); org.junit.Assert.assertEquals(10f, Obd.get("cons"), 0.01f)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30)); org.junit.Assert.assertTrue(Obd.get("rpm").isNaN())
+        } finally { Obd.link(Obd.OFF) }
+        org.junit.Assert.assertFalse(Obd.get("rpm").isNaN())
+    }
+    @Test fun obdVerbindung() = act("obd_adapter", ObdActivity::class.java)
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
     /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */
     @Test fun split() {

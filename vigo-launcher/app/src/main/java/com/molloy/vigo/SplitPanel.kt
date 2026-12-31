@@ -401,15 +401,15 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
         val demo = if (Obd.live) Dc.WHITE else Dc.YELLOW
         led.live(c, speed, v("speed")); led.live(c, tank, v("tank"))
         led.num(c, "${v("speed").roundToInt()}", cx - 4f * k, cy - 10f * k, 78f * k, maxW = 190f * k, glow = true)
-        led.num(c, tb.range ?: if (Obd.live) "${(v("tank") * 25).roundToInt()} %" else "540", cx - 1f, cy + 148f * k, 18f * k, if (tb.on) Dc.WHITE else demo, maxW = 58f * k)
+        led.num(c, tb.range ?: if (Obd.live) "–" else "540", cx - 1f, cy + 148f * k, 18f * k, if (tb.on) Dc.WHITE else demo, maxW = 58f * k)
         if (rpm != null && cons != null) {
             led.live(c, rpm, v("rpm")); led.live(c, cons, v("cons"))
-            led.num(c, "${v("rpm").toInt() / 10 * 10}", rx - 2f, cy - 13f * k, 46f * k, demo, maxW = 190f * k, glow = true)
+            led.num(c, dp.tens(v("rpm")), rx - 2f, cy - 13f * k, 46f * k, demo, maxW = 190f * k, glow = true)
             led.num(c, dp.num(v("cons"), 1), rx - 1f, cy + 149f * k, 20f * k, demo, maxW = 56f * k)
         }
         for (z in cells) {
             val (s, u, col) = when (z.key) {
-                "rpm" -> Triple("${v("rpm").toInt() / 10 * 10}", "U/min", demo)
+                "rpm" -> Triple(dp.tens(v("rpm")), "U/min", demo)
                 "slope" -> Triple(slope.removeSuffix(" %"), "%", Dc.WHITE)
                 "speed" -> Triple(dp.num((trip / 1000).toFloat(), 1), "km", Dc.WHITE)
                 "height" -> Triple(alt.removeSuffix(" m"), "m", Dc.WHITE)
@@ -454,7 +454,7 @@ class SplitMotorPage(ctx: Context, private val size: Int) : DialPage(ctx) {
     private val zyl = (1..4).map { "zyl$it" }
     private val order = zyl + gs.map { it.key }
     /** Zylinder mit der größten Korrektur. */
-    fun worst() = (1..4).maxByOrNull { kotlin.math.abs(v("zyl$it")) } ?: 1
+    fun worst() = (1..4).maxByOrNull { kotlin.math.abs(v("zyl$it")).let { x -> if (x.isNaN()) -1f else x } } ?: 1
 
     fun taps(f: (Dial, String, String) -> Unit) { for (g in gs) f(g.d, g.key, g.title) }
     fun refresh() { for (k in order) { val x = Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, Obd.live) } }
@@ -464,7 +464,7 @@ class SplitMotorPage(ctx: Context, private val size: Int) : DialPage(ctx) {
         for (g in gs) { led.face(c, g.d); dp.text(c, g.title, g.d.x, g.ty, if (g.small) 16f else 17f, Dc.WHITE) }
         fun box(b: IntArray) = led.box(c, b[0].toFloat(), b[1].toFloat(), b[2].toFloat(), b[3].toFloat())
         box(codes); val mx = codes[0] + codes[2] / 2f; val y = codes[1] + codes[3] / 2f
-        dp.text(c, "Fehlercodes", mx, y - 24f, 19f, Dc.WHITE); dp.text(c, "nicht gelesen", mx, y + 6f, 18f, Dc.SUB); dp.text(c, "Menü ›", mx, y + 38f, 18f, Dc.WHITE)
+        dp.text(c, "Fehlercodes", mx, y - 24f, 19f, Dc.WHITE); dp.text(c, codesText().first, mx, y + 6f, 18f, Dc.SUB, maxW = codes[2] - 12f); dp.text(c, "Menü ›", mx, y + 38f, 18f, Dc.WHITE)
         corr?.let { box(it); dp.text(c, "Einspritzkorrektur ›", it[0] + it[2] / 2f, it[1] + 27f, 17f, Dc.SUB) }
         if (!Obd.live && size == 2) dp.text(c, "Nur Beispielwerte", 690f, 540f, 17f, Dc.YELLOW)
     }

@@ -91,6 +91,7 @@ class ReverseService : Service() {
         WheelMirror.start(this)
         KeysService.guard(this)
         Km.start(this)
+        ObdLink.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

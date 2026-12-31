@@ -114,7 +114,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     fun show(d: GaugeDef) { def = d; dial = big(); redrawBase(); refresh() }
     fun refresh() {
         if (isGps) { secs = if (span == 0) log.seconds(now()) else span; pts = log.series(secs, n, now()) }
-        else { secs = if (span == 0) Obd.TRIP else span; pts = Obd.series(def.key, secs, n); value(def.key, Obd.get(def.key)); for (k in def.related) value(k, Obd.get(k)) }
+        else { secs = if (span == 0) Obd.seconds else span; pts = Obd.series(def.key, secs, n); value(def.key, Obd.get(def.key)); for (k in def.related) value(k, Obd.get(k)) }
         invalidate()
     }
     private fun show(v: Float, d: GaugeDef = def): String { val s = dp.num(v * d.mul, d.dec); return if (d.key.startsWith("zyl") && v > 0 && s.any { it in '1'..'9' }) "+$s" else s }
@@ -168,7 +168,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
             dp.para(c, "Startet von selbst aus dem Stand. Das GPS misst etwa einmal pro Sekunde, daher auf rund 1 s genau.", 336f, 580f, 16f, Dc.SUB, 310f, 4)
             dp.text(c, "Zählt immer mit, solange das Radio an ist.", 46f, 680f, 16f, Dc.SUB, left)
         } else {
-            val (s, k) = if (isGps) (if (def.key == "height") "Über dem Meer" else if (cur > 1f) "Bergauf" else if (cur < -1f) "Bergab" else "Eben") to Dc.DIM else when (zone) { Dc.GREEN -> "Normal" to Dc.GREEN; Dc.YELLOW -> "Beobachten" to Dc.YELLOW; Dc.RED -> "Schlecht" to Dc.RED
+            val (s, k) = if (cur.isNaN()) "Kein Wert vom Auto" to Dc.DIM else if (isGps) (if (def.key == "height") "Über dem Meer" else if (cur > 1f) "Bergauf" else if (cur < -1f) "Bergab" else "Eben") to Dc.DIM else when (zone) { Dc.GREEN -> "Normal" to Dc.GREEN; Dc.YELLOW -> "Beobachten" to Dc.YELLOW; Dc.RED -> "Schlecht" to Dc.RED
                 else -> (if (def.zones.isEmpty()) "Ohne feste Grenze" else if (def.key == "cool" || def.key == "atf") "Noch nicht warm" else "Normal") to Dc.DIM }
             dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(54f, 558f, 8f, dp.p); dp.text(c, s, 72f, 565f, 21f, Dc.WHITE, left)
         }
@@ -193,10 +193,11 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     private fun numbers(): List<Pair<String, String>> {
         val pts = this.pts.filter { !it.isNaN() }
         if (isGps) return listOf("KLEINSTER", "GRÖSSTER", "DURCHSCHNITT").zip(if (pts.isEmpty()) listOf("–", "–", "–") else listOf(show(pts.min()), show(pts.max()), show(pts.average().toFloat())))
-        if (pts.size < n) return emptyList()
+        if (pts.size < 2) return listOf("KLEINSTER", "GRÖSSTER", "DURCHSCHNITT", "GELB ODER ROT", "JE MINUTE").map { it to "–" }
+        val raw = this.pts
         val out = pts.count { val z = dial.colorOf(it); z == Dc.YELLOW || z == Dc.RED }
         val back = (60f / secs * (n - 1)).toInt().coerceIn(1, n - 1)
-        val ch = (pts[n - 1] - pts[n - 1 - back]) * def.mul * 60f / (back.toFloat() * secs / (n - 1))
+        val ch = (raw[n - 1] - raw[n - 1 - back]) * def.mul * 60f / (back.toFloat() * secs / (n - 1))
         val cs = dp.num(ch, def.dec).let { if (it[0] != '−' && it.any { x -> x in '1'..'9' }) "+$it" else it }
         return listOf("KLEINSTER" to show(pts.min()), "GRÖSSTER" to show(pts.max()), "DURCHSCHNITT" to show(pts.average().toFloat()),
             "GELB ODER ROT" to if (def.zones.isEmpty()) "–" else time(out.toLong() * secs / n), "JE MINUTE" to cs)

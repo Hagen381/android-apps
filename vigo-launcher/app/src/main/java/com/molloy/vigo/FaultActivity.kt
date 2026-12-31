@@ -18,18 +18,19 @@ class FaultActivity : Activity() {
     private lateinit var box: LinearLayout
     private lateinit var tabs: List<Pair<Tab, TextView>>
     private var cur = 0
+    private lateinit var page: DialPage
     private var open: Dtc? = null
     private var listY = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = pageRoot(FaultPage(this))
+        page = FaultPage(this); val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
         placeBadge(root)
         place(root, plateButton("‹ Zurück") { back() }, 96, 12, 120, 46)
         tabs = listOf(
-            Tab("Gespeichert (${Obd.stored.size})") { list(Obd.stored, "Diese Fehler hat das Steuergerät fest gespeichert.", "Kein Fehler gespeichert.") },
-            Tab("Vorläufig (${Obd.pending.size})") { list(Obd.pending, "Einmal aufgetreten. Kommt der Fehler bei der nächsten Fahrt wieder, geht die Motorlampe an.", "Kein vorläufiger Fehler.") },
+            Tab(tabName(0)) { list(Obd.stored, "Diese Fehler hat das Steuergerät fest gespeichert.", "Kein Fehler gespeichert.", Obd.codesRead) },
+            Tab(tabName(1)) { list(Obd.pending, "Einmal aufgetreten. Kommt der Fehler bei der nächsten Fahrt wieder, geht die Motorlampe an.", "Kein vorläufiger Fehler.", Obd.pendingRead) },
             Tab("Momentaufnahme") { frame() },
             Tab("Motorstatus") { status() },
             Tab("Alle Codes (${Dtcs.all.size})") { all() },
@@ -47,6 +48,16 @@ class FaultActivity : Activity() {
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putInt("tab", cur); o.putString("code", open?.code) }
     private fun back() { if (open != null) { open = null; show(listY) } else finish() }
     @Deprecated("") override fun onBackPressed() = back()
+
+    // Kommt der Adapter dazu oder sind neue Codes gelesen, Listen neu füllen
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+    private var rev = Obd.rev
+    private val tick = object : Runnable { override fun run() {
+        if (rev != Obd.rev) { rev = Obd.rev; tabs[0].second.text = tabName(0); tabs[1].second.text = tabName(1); page.invalidate(); if (open == null) show(scroll.scrollY) }
+        h.postDelayed(this, 1000) } }
+    override fun onResume() { super.onResume(); h.post(tick) }
+    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
+    private fun tabName(i: Int) = if (i == 0) "Gespeichert (${if (Obd.live && !Obd.codesRead) "–" else "${Obd.stored.size}"})" else "Vorläufig (${if (Obd.live && !Obd.pendingRead) "–" else "${Obd.pending.size}"})"
 
     private fun show(y: Int = 0) {
         tabs.forEachIndexed { i, (_, b) -> b.background = plate(i == cur) }
@@ -86,8 +97,9 @@ class FaultActivity : Activity() {
 
     // ---------- Seiten ----------
 
-    private fun list(codes: List<String>, info: String, none: String) {
+    private fun list(codes: List<String>, info: String, none: String, read: Boolean) {
         example()
+        if (Obd.live && !read) { text("Noch nicht gelesen", 28f, Dc.WHITE, true, 6); text("Das Auto hat diese Liste nicht herausgegeben. Zündung an?", 19f, 0xFFDDDDDD.toInt(), top = 6); return }
         text(info, 18f, 0xFFDDDDDD.toInt(), top = if (Obd.live) 0 else 6)
         if (codes.isEmpty()) { text(none, 28f, Dc.WHITE, true, 24); return }
         for (c in codes) codeRow(Dtcs.find(c) ?: Dtc(c, "", "Steht nicht in der Liste deines Motors", listOf("In der Werkstatt prüfen lassen"), page = "–"))
@@ -111,6 +123,7 @@ class FaultActivity : Activity() {
     private fun frame() {
         example()
         text("Das Steuergerät merkt sich, wie der Motor lief, als der Fehler auftrat. So sieht man, ob es zum Beispiel kalt, im Stand oder unter Last passiert ist.", 18f, 0xFFDDDDDD.toInt(), top = 6)
+        if (Obd.live && Obd.frame.isEmpty()) { text(if (Obd.codesRead && Obd.stored.isEmpty()) "Kein Fehler gespeichert, darum auch keine Momentaufnahme." else "Das Auto hat keine Momentaufnahme geliefert.", 22f, Dc.WHITE, true, 18); return }
         head("Zustand bei ${Obd.frameCode}")
         for ((a, b) in Obd.frame) row(a, b)
         text("Welche dieser Werte der Vigo wirklich ablegt, zeigt erst der Adapter.", 16f, Dc.DIM, top = 10)
@@ -145,7 +158,7 @@ class FaultActivity : Activity() {
 
     private fun clear() {
         text("Fehlercodes löschen", 25f, Dc.WHITE, true)
-        text("Das geht erst, wenn der OBD-Adapter angeschlossen und geprüft ist.", 20f, Dc.YELLOW, true, 6)
+        text("Diese App kann noch nicht löschen, sie liest nur.", 20f, Dc.YELLOW, true, 6)
         head("Vorher wichtig")
         listOf("Löschen repariert nichts. Ist die Ursache noch da, kommt der Code wieder.", "Codes und Momentaufnahme vorher notieren, beides wird zusammen gelöscht.",
             "Während der Garantie erst dem Händler zeigen, dann löschen.", "Zündung an, Motor aus.").forEach { text("•  $it", 20f, top = 6) }
@@ -155,7 +168,7 @@ class FaultActivity : Activity() {
 private class FaultPage(ctx: Context) : DialPage(ctx) {
     override fun drawBase(c: Canvas) {
         dp.text(c, "FEHLERCODES", 236f, 46f, 27f, Dc.WHITE, Paint.Align.LEFT, true)
-        dp.text(c, if (Obd.live) "OBD ● verbunden" else "Nur Beispielwerte – kein OBD", 1040f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
+        dp.text(c, Obd.label + if (Obd.live) "" else " – kein OBD", 1040f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         dp.box(c, 274f, 78f, 980f, 620f)
     }
     override fun drawLive(c: Canvas) {}
