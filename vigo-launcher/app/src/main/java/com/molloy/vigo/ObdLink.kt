@@ -93,6 +93,12 @@ object ObdLink {
         while (true) {
             // Bei ausgeschalteter Zündung antwortet das Auto nicht: weiter versuchen, aber nur die ersten Male mitschreiben
             elm?.quiet = tries >= 3
+            val f = File(c.getExternalFilesDir(null), "obd.txt")
+            if (f.exists()) {
+                val l = f.readLines(); f.delete(); busy = true; stop = false; status = "${s.name}: Startversuche laufen …"
+                elm?.let { Probe.run(it, l, ::log) { !stop } }; busy = false
+                if (!s.adapter()) return 3
+            }
             status = "${s.name}: suche Motorsteuergerät …"
             if (!s.ecu()) {
                 Obd.link(Obd.ADAPTER); val v = s.volt() ?: s.volt()

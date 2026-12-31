@@ -12,6 +12,8 @@ class WireLost(m: String) : java.io.IOException(m)
 /** Befehle an den ELM327 und das Zerlegen seiner Antworten. Ohne Android, damit es testbar ist. */
 class Elm(private val w: Wire, private val log: (String) -> Unit = { }) {
     var quiet = false
+    /** Letzte Antwort ungekürzt, für die Startversuche. */
+    var raw = ""; private set
     private var late = false
     private val buf = ByteArray(4096)
 
@@ -27,6 +29,7 @@ class Elm(private val w: Wire, private val log: (String) -> Unit = { }) {
         val full = sb.indexOf(">") >= 0
         if (!full) late = true
         val out = clean(sb.toString().substringBefore('>'), s)
+        raw = sb.toString().substringBefore('>').replace('\r', ' ').replace('\n', ' ').trim()
         if (!quiet) log("$s -> ${if (full) "" else "(unvollständig) "}${out.joinToString(" | ")}")
         return if (full) out else null
     }
@@ -86,6 +89,23 @@ object Pids {
     val fast = setOf(0x0C, 0x0D)
     /** Ändern sich kaum und brauchen nicht dauernd Platz auf der langsamen Leitung. */
     val rare = setOf(0x21, 0x31, 0x33)
+}
+
+/** Startversuche aus einer Datei am Radio. Durchgelassen werden nur Einstellungen des Adapters, die er nach ATZ vergisst, und Lesedienste. */
+object Probe {
+    private val AT = Regex("""AT(Z|I|RV|DP|DPN|PC|KW|FI|SI|BI|E0|L0|S0|H[01]|AL|SP ?A?[0-9]|TP ?A?[0-9]|IB ?(10|48|96)|IIA ?[0-9A-F]{2}|SH ?[0-9A-F]{6}|SR ?[0-9A-F]{2}|SW ?[0-9A-F]{2}|ST ?[0-9A-F]{2}|AT[0-2])""")
+    private val READ = Regex("""(01|02|03|07|09|13|21|3E|81)([0-9A-F]{2}){0,3}""")
+    private val WAIT = Regex("""WARTE (\d{1,2})""")
+    fun ok(l: String) = AT.matches(l) || WAIT.matches(l) || (READ.matches(l) && !l.startsWith("0902"))
+    fun run(elm: Elm, lines: List<String>, log: (String) -> Unit, go: () -> Boolean = { true }) {
+        log("=== Startversuche Anfang ==="); val q = elm.quiet; elm.quiet = true
+        for (l in lines.map { it.trim().uppercase() }.filter { it.isNotEmpty() && it[0] != '#' }.take(400)) {
+            if (!go()) break
+            if (!ok(l)) { log("nicht erlaubt: $l"); continue }
+            WAIT.matchEntire(l)?.let { Thread.sleep(it.groupValues[1].toLong() * 1000) } ?: run { elm.cmd(l, 12_000); log("$l -> ${elm.raw}") }
+        }
+        elm.quiet = q; log("=== Startversuche Ende ===")
+    }
 }
 
 /** Wohin die gelesenen Werte gehen. */

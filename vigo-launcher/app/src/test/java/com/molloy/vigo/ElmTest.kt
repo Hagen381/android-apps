@@ -80,6 +80,13 @@ class ElmTest {
         assertFalse(w.sent.any { it == "0902" })
         var k = 0; val x = session(SimWire(), Store()); x.adapter(); x.ecu(); x.scan({ }) { ++k < 5 }; assertEquals(emptyList<Int>(), x.ids21)
     }
+    @Test fun startversucheLesenNur() {
+        for (x in listOf("ATIB96", "ATIIA13", "ATSH8113F1", "ATSPA4", "ATSP5", "ATFI", "0100", "2101", "81", "WARTE 5")) assertTrue(x, Probe.ok(x))
+        for (x in listOf("04", "0400", "14FF00", "3001", "3B01", "2701", "1081", "1101", "0902", "09021", "ATPP0CSV23", "ATSD12", "AT@3ABC", "ATBRD23", "ATLP", "")) assertFalse(x, Probe.ok(x))
+        val w = SimWire(); val e = Elm(w); e.find(); log.clear(); w.sent.clear()
+        Probe.run(e, listOf("# Notiz", "atsp5", "04", "0100"), { log += it }); assertEquals(listOf("ATSP5", "0100"), w.sent)
+        assertTrue(log.any { it == "nicht erlaubt: 04" }); assertTrue(log.any { it.startsWith("0100 -> ") && it.contains("BUS INIT: OK") })
+    }
     @Test fun stoertext() {
         assertEquals(listOf("410C0BB8"), Elm.clean("010C\rSEARCHING...410C0BB8\r\r", "010C"))
         assertEquals(emptyList<IntArray>(), Elm.data(listOf("NO DATA", "?", "410", "<DATA ERROR"), 0x41, 0x0C)); assertEquals(0, Elm.data(null, 0x41).size)
