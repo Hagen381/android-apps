@@ -19,7 +19,12 @@ class GpsFeed(ctx: Context, private val record: Boolean = true, private val poll
     private val h = Handler(Looper.getMainLooper())
     private val log = SpeedLog.now
     private var lastFix = 0L
-    var speed = 0f; private set
+    /** Tempo aus dem GPS, 0 ohne Empfang. */
+    var gpsSpeed = 0f; private set
+        get() = if (ok()) field else 0f
+    /** Angezeigtes Tempo: vom Auto (OBD); das GPS springt nur ein, wenn das Auto keines liefert. */
+    val speed get() = Obd.speed() ?: gpsSpeed
+    fun hasSpeed() = Obd.speed() != null || ok()
     var accuracy: Float? = null; private set
     var slopeText = "0 %"; private set
     var altText = "– m"; private set
@@ -43,8 +48,6 @@ class GpsFeed(ctx: Context, private val record: Boolean = true, private val poll
 
     private fun age() = android.os.SystemClock.elapsedRealtime() - lastFix
     fun ok() = lastFix > 0 && age() < 5000
-    /** Empfang war da und ist weg: Tempo auf 0. */
-    fun lost(): Boolean { val x = lastFix > 0 && age() > 5000; if (x) speed = 0f; return x }
     fun status() = if (ok()) (if (src == "Radio" && phoneNote.isNotEmpty()) "GPS ● Radio · Handy: $phoneNote" else "GPS ● $src") else if (noAccess) "kein GPS-Zugriff" else "suche GPS …"
     private var noAccess = false
     fun direction() = directionText(heading)
@@ -53,8 +56,10 @@ class GpsFeed(ctx: Context, private val record: Boolean = true, private val poll
     fun fill(p: DetailPage) {
         when (p.def.key) { "speed" -> p.value("speed", speed); "slope" -> p.value("slope", slopePct.toFloat()); "height" -> p.value("height", if (alt.isNaN()) 0f else alt.toFloat()) }
         val ok = ok()
-        p.extra = listOf("Tempo" to "${speed.roundToInt()} km/h", "Quelle" to if (ok) src else "kein Empfang", "Genauigkeit" to (accuracy?.takeIf { ok }?.let { "${it.roundToInt()} m" } ?: "–"),
-            "Richtung" to direction(), "Steigung" to slopeText, "Höhe" to altText).filter { (a, _) -> !a.equals(p.def.title, true) }
+        val sp = p.def.key == "speed"; val car = Obd.speed() != null
+        p.extra = listOf("Tempo" to "${speed.roundToInt()} km/h", "Quelle" to if (sp && car) "Auto (OBD)" else if (ok) src else "kein Empfang",
+            "Laut GPS" to if (!sp) "" else if (ok) "${gpsSpeed.roundToInt()} km/h" else "–", "Genauigkeit" to (accuracy?.takeIf { ok }?.let { "${it.roundToInt()} m" } ?: "–"),
+            "Richtung" to direction(), "Steigung" to if (sp) "" else slopeText, "Höhe" to altText).filter { (a, b) -> b.isNotEmpty() && !a.equals(p.def.title, true) }
     }
 
     @SuppressLint("MissingPermission")
@@ -159,13 +164,13 @@ class GpsFeed(ctx: Context, private val record: Boolean = true, private val poll
             else if (p != null && l.time > p.time) p.distanceTo(l) / ((l.time - p.time) / 1000f) * 3.6f else 0f
         val v = speedFilter.add(kmh, lastFix, acc)
         if (v >= 6f && l.hasBearing()) heading = l.bearing
-        speed = v
-        if (record) Alarms.check(app, Gauges.of("speed"), v, true)
+        gpsSpeed = v
+        if (record) Alarms.check(app, Gauges.of("speed"), speed, true)
 
         val m = if (p != null) p.distanceTo(l).toDouble() else 0.0
         dist += m
         // Strecke und Tempoverlauf schreibt sonst der dauerhafte Zähler mit dem Radio-GPS; hier nur, wenn der nichts empfängt
-        if (record && !Km.active()) log.add(v, kmh, if (m < 500) m else 0.0, lastFix)
+        if (record && !Km.active()) log.add(Obd.speed() ?: v, Obd.speed() ?: kmh, if (m < 500) m else 0.0, lastFix)
         prev = l
         // Anzeige: Meereshöhe vom Handy, sonst GPS-Höhe. Steigung: Luftdruck vom Handy, sonst GPS-Höhe.
         val msl = l.extras?.getDouble("msl", -9999.0) ?: -9999.0

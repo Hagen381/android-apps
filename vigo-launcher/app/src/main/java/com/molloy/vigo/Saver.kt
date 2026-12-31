@@ -293,7 +293,9 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
     private var shown = ""
     private val gps = GpsFeed(ctx, record = false, pollMs = 1000) { }
     /** Tempo in km/h; ohne GPS bleibt die Stelle leer. */
-    var speed: () -> Int? = { if (gps.ok()) gps.speed.roundToInt() else null }
+    var speed: () -> Int? = { if (gps.hasSpeed()) gps.speed.roundToInt() else null }
+    /** Gang der Automatik, nur mit OBD und laufendem Motor. */
+    var gear: () -> Int? = { Obd.gearNow() }
     var music: () -> SaverMusic? = { SaverMusic.now() }
     private val onMedia: () -> Unit = { }
     private val race = paint(R.font.orbitron_bold, 104f, 128).apply { textSkewX = -0.2f }
@@ -305,7 +307,7 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
 
     init { setBackgroundColor(0xFF000000.toInt()); isFocusableInTouchMode = true }
 
-    private fun key() = tf.format(now()) + temp() + ph + "|" + speed() + music()?.let { "|" + it.title + it.artist + System.identityHashCode(it.art) + (it.fraction * 500).toInt() }
+    private fun key() = tf.format(now()) + temp() + ph + "|" + speed() + "|" + gear() + music()?.let { "|" + it.title + it.artist + System.identityHashCode(it.art) + (it.fraction * 500).toInt() }
 
     // Musik und Tempo nur abfragen, solange der Schoner zu sehen ist
     override fun onAttachedToWindow() { super.onAttachedToWindow(); MediaHub.listen(context, onMedia); gps.start() }
@@ -329,7 +331,7 @@ class SaverView(ctx: Context, private val close: () -> Unit) : View(ctx) {
         c.drawText(tf.format(d), 70f, 255f, clock)
         c.drawText(df.format(d).uppercase(Locale.GERMANY), 76f, 320f, date)
         temp()?.let { c.drawText("$it °C", 76f, 360f, deg) }
-        speed()?.let { v -> val s = "$v"; c.drawText(s, 76f, 502f, race); c.drawText("km/h", 76f + race.measureText(s) + 16f, 502f, kmh) }
+        speed()?.let { v -> val s = "$v"; c.drawText(s, 76f, 502f, race); val x = 76f + race.measureText(s) + 16f; c.drawText("km/h", x, 502f, kmh); gear()?.let { c.drawText("GANG $it", x, 462f, kmh) } }
         ph?.let { c.save(); c.translate(0f, 58f); drawPhone(c, it); c.restore() }
     }
 

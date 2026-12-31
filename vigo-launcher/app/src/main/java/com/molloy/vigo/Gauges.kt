@@ -41,8 +41,8 @@ object Gauges {
         GaugeDef("rail", "RAILDRUCK", "bar", 0, 0f, 1800f, 300f, 3,
             info = "Druck in der Einspritzleitung. Laut Handbuch im Leerlauf 300 bis 400 bar, bei 3000 U/min ohne Last 500 bis 700 bar. Wichtig ist, dass Soll und Ist dicht beieinander liegen.",
             related = listOf("railSoll", "inj", "rpm", "load")),
-        GaugeDef("bat", "BATTERIE", "Volt", 1, 10f, 16f, 1f, 2, listOf(Zone(0f, 11.8f, r), Zone(11.8f, 13f, y), Zone(13f, 14.8f, g), Zone(14.8f, 99f, r)),
-            info = "Bordspannung bei laufendem Motor. Bleibt sie während der Fahrt niedrig, lädt die Lichtmaschine nicht richtig. $PH",
+        GaugeDef("bat", "BATTERIE", "Volt", 1, 10f, 16f, 1f, 2, listOf(Zone(0f, 11.8f, r), Zone(11.8f, 12.2f, y), Zone(12.2f, 14.8f, g), Zone(14.8f, 15.2f, y), Zone(15.2f, 99f, r)),
+            info = "Bei stehendem Motor sind etwa 12,2 bis 12,8 V normal, bei laufendem Motor waren es auf deiner ersten Fahrt 13,2 bis 13,9 V. Bleibt sie während der Fahrt unter 13 V, lädt die Lichtmaschine nicht richtig. $PH",
             related = listOf("alt", "rpm"), alarm = AlarmDef(11.8f, 0.1f, 11f, 13.5f, below = true)),
         GaugeDef("load", "MOTORLAST", "%", 0, 0f, 100f, 20f, 4, info = "Wie stark der Motor gerade arbeitet. Laut Handbuch im Leerlauf 11 bis 16 %, bei 2500 U/min ohne Last 13 bis 19 %.",
             related = listOf("pedal", "rpm", "boost", "cons")),
@@ -75,6 +75,8 @@ object Gauges {
         GaugeDef("speed", "TEMPO", "km/h", 0, 0f, 180f, 20f, 4, info = "", related = emptyList(), alarm = AlarmDef(120f, 5f, 30f, 160f)),
     )
     private val byKey = all.associateBy { it.key }
+    /** Farbbereich eines Werts. Bei laufendem Motor ist eine Spannung unter 13 V nicht mehr „normal“. */
+    fun colorOf(key: String, d: Dial, v: Float): Int { val z = d.colorOf(v); return if (key == "bat" && z == g && v < 13f && Obd.get("rpm") > 500f) y else z }
     fun of(key: String): GaugeDef = byKey.getValue(key)
     /** Vom GPS: diese Seiten liegen im Tacho, damit die Messung weiterläuft. */
     val gps = setOf("speed", "slope", "height")

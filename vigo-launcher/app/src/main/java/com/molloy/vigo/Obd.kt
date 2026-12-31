@@ -98,7 +98,13 @@ object Obd : ObdSink {
         "map" to Triple("Druck im Ansaugrohr", "kPa", 0), "maf" to Triple("Luftmasse", "g/s", 1), "rail" to Triple("Raildruck", "bar", 0), "egr" to Triple("AGR-Ventil", "%", 0), "bat" to Triple("Batterie", "V", 1), "pedal" to Triple("Gaspedal", "%", 0))
     private fun n(key: String, u: String) = fresh(key).let { if (it.isNaN()) "–" else "%.0f %s".format(java.util.Locale.GERMANY, it, u) }
     fun runtime() = if (!live) "42 min" else fresh("run").let { if (it.isNaN()) "–" else "${(it / 60).toInt()} min" }
-    fun gear() = if (!live) "4" else n("gear", "").trim()
+    /** Wie [fresh], aber nur, wenn der Wert höchstens [max] ms alt ist. */
+    private fun recent(key: String, max: Long) = vals[key]?.takeIf { live && ms() - it.t < max }?.v
+    /** Tempo vom Auto in km/h; null = kein aktueller Wert, dann springt das GPS ein. */
+    fun speed(): Float? = recent("kmh", 4000)
+    /** Eingelegter Gang der Automatik; null = unbekannt oder Motor aus. */
+    fun gearNow(): Int? = recent("gear", 6000)?.toInt()?.takeIf { it in 1..5 && (recent("rpm", 6000) ?: 0f) > 0f }
+    fun gear() = if (!live) "4" else gearNow()?.toString() ?: "–"
     fun pressure() = if (!live) "1008 hPa" else fresh("baro").let { if (it.isNaN()) "–" else "${(it * 10).toInt()} hPa" }
     val status: List<Pair<String, String>> get() = if (live) listOf("Motorlampe" to when (lamp) { true -> "an"; false -> "aus"; null -> "–" }, "Gespeicherte Codes" to if (codesRead) "${stored.size}" else "–",
             "Vorläufige Codes" to if (pendingRead) "${pending.size}" else "–", "Strecke mit Motorlampe an" to n("kmMil", "km"), "Strecke seit dem letzten Löschen" to n("kmClear", "km"), "Motorlaufzeit" to runtime())

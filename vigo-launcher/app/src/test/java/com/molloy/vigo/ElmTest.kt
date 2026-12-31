@@ -116,7 +116,7 @@ class ElmTest {
     @Test fun vigoReihenfolge() {
         // Nach dem Verbinden: Einspritzmenge und Drehzahl in jedem Durchgang, jeder andere Wert spätestens nach 12
         val w = SimWire(replies = SimWire.FAHRT, toyo = true); val o = session(w, Store()); o.adapter(); o.ecu(false); o.step()
-        repeat(3) { w.sent.clear(); repeat(12) { o.step() }; assertEquals(12, w.sent.count { it == "21AD" }); assertEquals(12, w.sent.count { it == "210C1" })
+        repeat(3) { w.sent.clear(); repeat(12) { o.step() }; assertEquals(12, w.sent.count { it == "21AD" }); assertEquals(12, w.sent.count { it == "210C1" }); assertEquals(12, w.sent.count { it == "21B5" }); assertEquals(24, w.sent.count { it == "210D1" })
             for (q in listOf("210B", "21DD", "21DF", "21DE", "21B5", "21041", "21051", "210F1", "21101", "21231", "21421", "21491")) assertTrue(q, q in w.sent) }
     }
     @Test fun stoertext() {

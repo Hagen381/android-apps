@@ -336,7 +336,7 @@ class SplitPanel(private val a: Activity, private val host: SplitHost, private v
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
-            if (tab <= 1 && gps.lost()) { showSpeed(); tacho?.value("speed", 0f) }
+            if (tab <= 1) { showSpeed(); tacho?.value("speed", gps.speed) }
             when (tab) { 0 -> { showClock(); Weather.askIfOld(a) { showClock() }; showProgress() }; 1 -> tacho?.refreshObd(); 2 -> motor?.refresh(); 3 -> showProgress() }
             if (tab == 4 && sec % 3 == 0 || tab == 0 && sec % 10 == 0) askGlow()
             refreshDetail(); sec++
@@ -404,9 +404,11 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
         led.num(c, tb.range ?: if (Obd.live) "–" else "540", cx - 1f, cy + 148f * k, 18f * k, if (tb.on) Dc.WHITE else demo, maxW = 58f * k)
         if (rpm != null && cons != null) {
             led.live(c, rpm, v("rpm")); led.live(c, cons, v("cons"))
+            dp.text(c, "Gang", rx, cy - 94f * k, 17f * k, Dc.SUB); led.num(c, Obd.gear(), rx - 1f, cy - 57f * k, 34f * k, demo)
             led.num(c, dp.tens(v("rpm")), rx - 2f, cy - 13f * k, 46f * k, demo, maxW = 190f * k, glow = true)
             led.num(c, dp.num(v("cons"), 1), rx - 1f, cy + 149f * k, 20f * k, demo, maxW = 56f * k)
         }
+        else dp.text(c, "Gang ${Obd.gear()}", cx, cy - 84f * k, 23f * k, demo)
         for (z in cells) {
             val (s, u, col) = when (z.key) {
                 "rpm" -> Triple(dp.tens(v("rpm")), "U/min", demo)
@@ -471,7 +473,7 @@ class SplitMotorPage(ctx: Context, private val size: Int) : DialPage(ctx) {
     override fun drawLive(c: Canvas) {
         for (g in gs) {
             val x = v(g.key); val d = g.d; led.live(c, d, x)
-            val col = when (d.colorOf(x)) { Dc.YELLOW -> Dc.YELLOW; Dc.RED -> Dc.RED_HI; else -> Dc.WHITE }
+            val col = when (Gauges.colorOf(g.key, d, x)) { Dc.YELLOW -> Dc.YELLOW; Dc.RED -> Dc.RED_HI; else -> Dc.WHITE }
             led.num(c, dp.num(x, g.def.dec), d.x - 1f, d.y + d.f * 0.07f, d.f * (if (g.small) 0.30f else 0.31f), col, maxW = d.f * d.ri * 1.78f)
             dp.text(c, g.def.unit, d.x, d.y + d.f * 0.29f, d.f * (if (g.small) 0.2f else 0.15f), Dc.SUB)
         }

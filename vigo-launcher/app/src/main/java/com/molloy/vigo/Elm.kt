@@ -91,7 +91,7 @@ object Pids {
     /** Ändern sich kaum und brauchen nicht dauernd Platz auf der langsamen Leitung. */
     val rare = setOf(0x21, 0x31, 0x33)
     /** Temperaturen und Spannung ändern sich langsam und kommen seltener dran. */
-    val calm = setOf(0x05, 0x0F, 0x1F, 0x42, 0xB5, 0xDE)
+    val calm = setOf(0x05, 0x0F, 0x1F, 0x42, 0xDE)
 }
 
 /**
@@ -113,6 +113,8 @@ object Blocks {
     )
     /** Für den Verbrauch in jedem Durchgang nötig. */
     const val INJ = 0xAD
+    /** Gang und Getriebeöl: jeden Durchgang, sonst hinkt die Ganganzeige hinterher. */
+    const val GEAR = 0xB5
 }
 
 /** Startversuche aus einer Datei am Radio. Durchgelassen werden nur Einstellungen des Adapters, die er nach ATZ vergisst, und Lesedienste. */
@@ -209,12 +211,15 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     /** Ein Durchgang: Einspritzmenge, Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel und jedes zweite Mal ein langsamer. */
     fun step() {
         val b = blocks.map { it.id }; val have = b + pids
-        val s = have.filter { it != Blocks.INJ && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
+        val s = have.filter { it != Blocks.INJ && it != Blocks.GEAR && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
         // Einspritzmenge zuerst: Der Verbrauch wird mit der Drehzahl gerechnet
         val now = ArrayList(have.filter { it == Blocks.INJ } + have.filter { it in Pids.fast })
         if (n % 300 == 0) now += have.filter { it in Pids.rare }
         if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
+        now += have.filter { it == Blocks.GEAR }
         if (c.isNotEmpty() && n % 2 == 0) now += c[calm++ % c.size]
+        // Tempo zweimal je Durchgang, damit der Tacho flüssiger läuft
+        now += have.filter { it == 0x0D }
         var got = false
         for (id in now) {
             val x = blocks.firstOrNull { it.id == id }

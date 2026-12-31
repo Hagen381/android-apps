@@ -92,7 +92,7 @@ class SeitenBildTest {
     @Test fun schonerMusik() {
         fun s(name: String, v: Int?, m: SaverMusic?) = shot(name, SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 29, 21, 47) }; temp = { 27 }; phone = { PhoneState("S22 Ultra von Hagen", 78, 34, false, 0) }; speed = { v }; music = { m } })
         val m = SaverMusic("Nachtfahrt", "Beispiel-Band", cover(false), 0.42f)
-        both("schoner_musik") { SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 29, 21, 47) }; temp = { 27 }; phone = { PhoneState("S22 Ultra von Hagen", 78, 34, false, 0) }; speed = { 107 }; music = { m } } }
+        both("schoner_musik") { SaverView(ctx) { }.apply { now = { java.util.Date(126, 11, 29, 21, 47) }; temp = { 27 }; phone = { PhoneState("S22 Ultra von Hagen", 78, 34, false, 0) }; speed = { 107 }; gear = { 4 }; music = { m } } }
         s("schoner_musik_ohne_cover", 8, SaverMusic("Ein sehr langer Titel einer Podcast-Folge, der abgeschnitten werden muss", "", null, -1f))
         s("schoner_tempo", 0, null)
     }
@@ -119,6 +119,14 @@ class SeitenBildTest {
             val a = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).get()
             val host = object : SplitHost { override fun splitTab(i: Int) {}; override fun splitGrow() {}; override fun splitApps() {}; override fun splitZiel(nr: Int) {}; override fun splitDetail(key: String) {} }
             for (tab in 1..2) shot("obd_split_$tab", android.widget.FrameLayout(ctx).apply { addView(SplitPanel(a, host, 2, tab).apply { preview() }, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[2], -1)) })
+            // Tempo kommt vom Auto; Batterie: 12,6 V sind nur bei laufendem Motor auffällig
+            Obd.put("kmh", 43f); Obd.put("gear", 3f); Obd.put("rpm", 1500f); org.junit.Assert.assertEquals(43f, GpsFeed(ctx, record = false) { }.speed, 0f); org.junit.Assert.assertEquals(3, Obd.gearNow())
+            val bat = Gauges.of("bat").dial(0f, 0f, 50f, 0.1f, 0.7f, 0.1f)
+            org.junit.Assert.assertEquals(Dc.YELLOW, Gauges.colorOf("bat", bat, 12.6f)); org.junit.Assert.assertEquals(Dc.GREEN, Gauges.colorOf("bat", bat, 13.5f))
+            shot("obd_tacho_fahrt", tabs(0, TachoPage(ctx).apply { value("speed", 43f); refreshObd() }))
+            for (z in 0..2) shot("obd_split_tacho_$z", android.widget.FrameLayout(ctx).apply { addView(SplitPanel(a, host, z, 1).apply { preview() }, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[z], -1)) })
+            Obd.put("rpm", 0f); org.junit.Assert.assertEquals(Dc.GREEN, Gauges.colorOf("bat", bat, 12.6f)); org.junit.Assert.assertNull(Obd.gearNow())
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5)); org.junit.Assert.assertNull(Obd.speed()); org.junit.Assert.assertEquals(0f, GpsFeed(ctx, record = false) { }.speed, 0f)
             // Mit bekannter Einspritzmenge rechnet der Verbrauch
             Obd.put("inj", 30f); Obd.put("kmh", 90f); Obd.put("rpm", 2500f); org.junit.Assert.assertEquals(10f, Obd.get("cons"), 0.01f)
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30)); org.junit.Assert.assertTrue(Obd.get("rpm").isNaN())

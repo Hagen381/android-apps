@@ -224,7 +224,7 @@ object Km {
                     val m = f.add(kmh, t, if (l.hasAccuracy()) l.accuracy else 20f, d)
                     if (f.move) ref = l
                     count(c, m, !f.moving)
-                    if (!l.hasAccuracy() || l.accuracy <= 50f) { lastFix = SystemClock.elapsedRealtime(); SpeedLog.now.add(f.speed, kmh, m.toDouble(), lastFix) }
+                    if (!l.hasAccuracy() || l.accuracy <= 50f) { lastFix = SystemClock.elapsedRealtime(); val car = Obd.speed(); SpeedLog.now.add(car ?: f.speed, car ?: kmh, m.toDouble(), lastFix) }
                 }
                 @Deprecated("") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
                 override fun onProviderEnabled(p: String) {}

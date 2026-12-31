@@ -88,7 +88,7 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
 
     private fun live(c: Canvas, g: G, size: Float, vy: Float, us: Float) {
         val v = v(g.key); val d = g.d
-        val col = when (d.colorOf(v)) { ye -> ye; rd -> Dc.RED_HI; else -> Dc.WHITE }
+        val col = when (Gauges.colorOf(g.key, d, v)) { ye -> ye; rd -> Dc.RED_HI; else -> Dc.WHITE }
         led.live(c, d, v)
         var s = dp.num(v, g.dec); if (g.unit.isEmpty() && v > 0) s = "+$s"
         led.num(c, s, d.x - 1f, d.y + d.f * vy, d.f * size, col, maxW = d.f * d.ri * 1.78f)

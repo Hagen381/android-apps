@@ -273,7 +273,7 @@ private fun Context.sportPlate() = GradientDrawable(GradientDrawable.Orientation
 }
 
 /** Knopfhintergrund; [on] = eingeschaltet (rot). */
-fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFD8141C.toInt(), 0xFF96090F.toInt())).apply {
+fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tc(0xFFD8141C.toInt()), tc(0xFF96090F.toInt()))).apply {
     cornerRadius = dpf(12f); setStroke(dp(1), Color.WHITE)
 }
 
