@@ -4,7 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** Nachgebauter Adapter: antwortet wie ein ELM327 an einer K-Line, in kleinen Stücken und mit Störtext. */
-class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean = true, val replies: Map<String, String> = CAR) : Wire {
+class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean = true, val replies: Map<String, String> = CAR, val toyo: Boolean = false) : Wire {
+    private var sh = ""
     val sent = ArrayList<String>()
     private var rate = 0; private var sp = '0'; private var up = false; private var echo = true; private var head = false
     private val out = ArrayDeque<Byte>()
@@ -17,12 +18,13 @@ class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean =
         "${if (echo) "$s\r" else ""}$r\r\r>".forEach { out += it.code.toByte() }
     }
     private fun at(s: String): String { when {
-        s == "ATZ" -> { echo = true; up = false; head = false; return "\r\rELM327 v1.5" }
+        s.startsWith("ATSH") -> { sh = s.drop(4); up = false }
+        s == "ATZ" -> { sh = ""; echo = true; up = false; head = false; return "\r\rELM327 v1.5" }
         s == "ATI" -> return "ELM327 v1.5"; s == "ATRV" -> return "12.6V"; s == "ATE0" -> echo = false; s == "ATH1" -> head = true; s == "ATH0" -> head = false
         s.startsWith("ATSP") -> { sp = s[4]; up = false } }
         return "OK" }
     private fun obd(s0: String): String {
-        if (dead || sp != proto) return "BUS INIT: ...ERROR"
+        if (dead || sp != proto || (toyo && sh != "8113F1" && !(up && sh == "8213F1"))) return "BUS INIT: ...ERROR"
         var s = s0; if (s.length == 5) { if (!short) return "?"; s = s.dropLast(1) }
         val pre = if (up) "" else "BUS INIT: OK\r"; up = true
         val r = replies[s] ?: if (s.startsWith("21")) "7F2112" else "NO DATA"
@@ -30,6 +32,9 @@ class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean =
     }
     override fun read(buf: ByteArray, ms: Int): Int { var n = 0; while (n < 3 && out.isNotEmpty()) buf[n++] = out.removeFirst(); return n }
     companion object {
+        // Mitschnitt vom Auto, Zündung an, Motor aus
+        val VIGO = mapOf("2100" to "6100983B0013", "2101" to "610100", "2104" to "610400", "2105" to "610567", "210B" to "610B50", "210C" to "610C0000", "210D" to "610D00", "210F" to "610F58", "2110" to "61100022", "211F" to "611F0000",
+            "2123" to "61230007", "212C" to "612C00", "2131" to "613104BB", "2133" to "613364", "2142" to "614230AC", "2149" to "614928", "21AD" to "61AD00000000000000000000000003B200008040404040000000", "13" to "5300", "07" to "47000000000000")
         // 0C 0D 04 05 0B 0F 10 + 20; 23 31 33; 49
         val CAR = mapOf("0100" to "4100" + bits(0, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x20), "0120" to "4120" + bits(0x20, 0x23, 0x31, 0x33, 0x40), "0140" to "4140" + bits(0x40, 0x49),
             "010C" to "410C0BB8", "010D" to "410D00", "0104" to "410433", "0105" to "41057B", "010B" to "410B97", "010F" to "410F50", "0110" to "41100514", "0123" to "41230DAC", "0131" to "413104D2", "0133" to "413365", "0149" to "41492E",
@@ -86,6 +91,19 @@ class ElmTest {
         val w = SimWire(); val e = Elm(w); e.find(); log.clear(); w.sent.clear()
         Probe.run(e, listOf("# Notiz", "atsp5", "04", "0100"), { log += it }); assertEquals(listOf("ATSP5", "0100"), w.sent)
         assertTrue(log.any { it == "nicht erlaubt: 04" }); assertTrue(log.any { it.startsWith("0100 -> ") && it.contains("BUS INIT: OK") })
+    }
+    @Test fun vigo() {
+        val w = SimWire(replies = SimWire.VIGO, toyo = true); val s = Store(); val o = session(w, s); val t = ArrayList<String>(); o.trace = { t += it }
+        assertTrue(o.adapter()); assertTrue(o.ecu(false)); assertTrue(o.toyo); assertFalse(0x0B in o.pids)
+        repeat(30) { o.step() }; o.codes()
+        val soll = mapOf("rpm" to 0f, "kmh" to 0f, "load" to 0f, "cool" to 63f, "iat" to 48f, "maf" to 0.34f, "run" to 0f, "rail" to 0.7f, "egr" to 0f, "kmClear" to 1211f, "baro" to 100f, "bat" to 12.46f, "pedal" to 15.69f)
+        assertEquals(soll.keys, s.m.keys); for ((k, v) in soll) assertEquals(k, v, s.m[k]!!, 0.01f)
+        assertEquals(emptyList<String>(), s.st); assertEquals(emptyList<String>(), s.pe); assertEquals(false, s.lamp); assertEquals(0, o.misses)
+        assertTrue(t.any { it.startsWith("AD 61AD00") && it.contains("rpm=0.0") })
+        o.scan({ }); assertTrue(0xAD in o.ids21); assertTrue(log.any { it.contains("Adresse des Motorsteuergeräts: 13") })
+        for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertTrue(c, c.take(2) in setOf("07", "13", "21"))
+        w.dead = true; assertFalse(o.ecu(false))
+        val m = Store(); val p = session(SimWire(replies = SimWire.VIGO + ("13" to "5302029912 29".replace(" ", "")), toyo = true), m); p.adapter(); p.ecu(); p.codes(); assertEquals(listOf("P0299", "P1229"), m.st)
     }
     @Test fun stoertext() {
         assertEquals(listOf("410C0BB8"), Elm.clean("010C\rSEARCHING...410C0BB8\r\r", "010C"))

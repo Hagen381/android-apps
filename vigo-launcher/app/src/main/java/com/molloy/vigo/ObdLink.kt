@@ -79,6 +79,7 @@ object ObdLink {
         try {
             port.open(con); status = "Adapter wird gesucht …"
             val s = ObdSession(Elm(PortWire(port), ::log).also { elm = it }, Obd, ::log)
+            s.trace = ::trace
             if (!s.adapter()) { log("Kein ELM327 an diesem USB-Gerät ($info)"); status = "USB-Gerät antwortet nicht wie ein OBD-Adapter"; refused = dev.deviceName; return 60 }
             return talk(s)
         } finally { elm = null; try { port.close() } catch (_: Exception) { }; try { con.close() } catch (_: Exception) { } }
@@ -100,11 +101,11 @@ object ObdLink {
                 if (!s.adapter()) return 3
             }
             status = "${s.name}: suche Motorsteuergerät …"
-            if (!s.ecu()) {
+            if (!s.ecu(tries % 4 == 3)) {
                 Obd.link(Obd.ADAPTER); val v = s.volt() ?: s.volt()
                 if (v == null) return 5
                 Obd.put("bat", v); status = "${s.name}: Auto antwortet nicht. Zündung an? (${"%.1f".format(Locale.GERMANY, v)} V)"; tries++
-                if (wake.poll(if (tries < 5) 5 else 20, TimeUnit.SECONDS) == Job.RECONNECT) return 0
+                if (wake.poll(if (tries < 5) 5 else 10, TimeUnit.SECONDS) == Job.RECONNECT) return 0
                 continue
             }
             tries = 0; Obd.link(Obd.ECU); Obd.price = Tankbuch.all(c).lastOrNull()?.price ?: Float.NaN
@@ -144,6 +145,8 @@ object ObdLink {
     fun file(x: Context) = File(x.getExternalFilesDir(null), "obd.log")
     private val tail = ArrayDeque<String>()
     fun lines(): List<String> = synchronized(tail) { tail.toList() }
+    /** Rohwerte der Fahrt, ohne Ort. */
+    private fun trace(s: String) { try { val f = File(c.getExternalFilesDir(null), "fahrt.log"); if (f.length() < 5_000_000) f.appendText("%tF %<tT.%<tL ".format(Locale.US, Date()) + s + "\n") } catch (_: Exception) { } }
     fun log(s: String) {
         val l = "%tF %<tT ".format(Locale.US, Date()) + s
         synchronized(tail) { tail.addLast(l.substring(11)); while (tail.size > 60) tail.removeFirst() }

@@ -129,15 +129,42 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
 
     fun adapter(): Boolean {
         name = elm.find() ?: return false
-        elm.cmd("ATZ", 4000)
-        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAL")) elm.cmd(c)
-        volt(); return true
+        reset(); volt(); return true
     }
+    private fun reset() { elm.cmd("ATZ", 4000); for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAL")) elm.cmd(c) }
     /** Spannung am Stecker; geht auch bei ausgeschalteter Zündung. */
     fun volt(): Float? = elm.cmd("ATRV")?.firstNotNullOfOrNull { Regex("""(\d+\.\d+)\s*V?""").matchEntire(it)?.groupValues?.get(1)?.toFloat() }?.takeIf { it in 5f..20f }
 
+    /** Vigo 1KD: schneller Start an Adresse 13. Kennt Dienst 01 nicht, Dienst 21 liefert dieselben Werte (am Auto geprüft 31.12.2026). */
+    private fun toyota(): Boolean {
+        for (c in listOf("ATPC", "ATIB10", "ATSH8113F1", "ATSP5")) elm.cmd(c)
+        if (Elm.data(elm.cmd("2100", 15_000), 0x61, 0x00).isEmpty()) return false
+        toyo = true; one = true; proto = "Toyota KWP, Adresse 13"; misses = 0; n = 0; slow = 0
+        // Die Auskunft 2140 nennt nicht alles, darum jeden Wert einmal fragen. 0B passt nicht zum Luftdruck und bleibt leer, bis die Umrechnung klar ist
+        pids = Pids.all.filter { it.id != 0x0B && read(it) != null }.map { it.id }
+        log("Verbunden über $proto; Werte: " + pids.joinToString(" ") { "%02X".format(it) })
+        return pids.isNotEmpty()
+    }
+    var toyo = false; private set
+    private val svc get() = if (toyo) "21" else "01"
+    private val rsp get() = if (toyo) 0x61 else 0x41
+    /** Rohwerte während der Fahrt, zum Entschlüsseln der Toyota-Werte; je Zeile mit den letzten bekannten Werten. */
+    var trace: ((String) -> Unit)? = null
+    private val cur = HashMap<String, Float>(); private var rawAt = 0
+    private fun put(k: String, v: Float) { cur[k] = v; sink.put(k, v) }
+    private fun raw() {
+        val t = trace ?: return
+        repeat(2) { val id = RAW[rawAt++ % RAW.size]
+            val l = ask("21$id").orEmpty().joinToString("|")
+            t("$id $l ; " + listOf("rpm", "kmh", "load", "maf", "rail", "pedal", "cool").joinToString(" ") { k -> k + "=" + (cur[k] ?: "-") }) }
+    }
+
     /** K-Line: schneller KWP-Start, langsamer KWP-Start, ISO 9141. CAN gibt es an der Buchse nicht. */
-    fun ecu(): Boolean {
+    fun ecu(all: Boolean = true): Boolean {
+        toyo = false
+        if (toyota()) return true
+        toyo = false; if (!all) return false
+        reset()
         for ((k, s) in listOf("5" to "KWP2000 schnell", "4" to "KWP2000 langsam", "3" to "ISO 9141-2")) {
             elm.cmd("ATPC"); elm.cmd("ATSP$k")
             val r = Elm.data(elm.cmd("0100", 15_000), 0x41, 0x00); if (r.isEmpty()) continue
@@ -154,9 +181,9 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     private fun ask(s: String) = elm.cmd(s, 5000)
 
     fun read(p: Pids.Pid): Float? {
-        val q = "01%02X".format(p.id)
+        val q = svc + "%02X".format(p.id)
         var l = ask(if (one) q + "1" else q)
-        fun value() = Elm.data(l, 0x41, p.id).firstOrNull { it.size >= p.len }?.let(p.f)
+        fun value() = Elm.data(l, rsp, p.id).firstOrNull { it.size >= p.len }?.let(p.f)
         val x = value(); if (x != null || !one) return x
         // manche Nachbauten kennen die Kurzform nicht
         l = ask(q); return value()?.also { one = false }
@@ -170,19 +197,21 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         if (n % 300 == 0) now += r 
         if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
         var got = false
-        for (p in now) read(p)?.let { sink.put(p.key, it); got = true }
-        if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }
+        for (p in now) read(p)?.let { put(p.key, it); got = true }
+        if (0x42 !in pids && n % 10 == 0) volt()?.let { put("bat", it) }
+        if (toyo && got) raw()
         if (got) misses = 0 else misses++
         n++
     }
 
     fun codes() {
-        val st = Elm.data(ask("0101"), 0x41, 0x01).firstOrNull { it.isNotEmpty() }
+        val st = Elm.data(ask(svc + "01"), rsp, 0x01).firstOrNull { it.isNotEmpty() }
         val none = st != null && st[0] and 0x7F == 0
-        val a = Elm.data(ask("03"), 0x43); val b = Elm.data(ask("07"), 0x47)
+        // Toyota meldet gespeicherte Codes über Dienst 13: erst die Anzahl, dann je zwei Bytes
+        val a = if (toyo) Elm.data(ask("13"), 0x53).filter { it.isNotEmpty() }.map { it.copyOfRange(1, it.size) } else Elm.data(ask("03"), 0x43); val b = Elm.data(ask("07"), 0x47)
         val stored = if (a.isNotEmpty()) Elm.dtcs(a) else if (none) emptyList() else null
         var code = ""; val frame = LinkedHashMap<String, Float>()
-        if (!stored.isNullOrEmpty()) {
+        if (!toyo && !stored.isNullOrEmpty()) {
             Elm.data(ask("020200"), 0x42, 0x02).firstOrNull { it.size >= 3 && (it[1] != 0 || it[2] != 0) }?.let { code = Elm.dtc(it[1], it[2]) }
             if (code.isNotEmpty()) for (p in Pids.all) if (p.id in pids && p.id !in Pids.rare)
                 Elm.data(ask("02%02X00".format(p.id)), 0x42, p.id).firstOrNull { it.size > p.len }?.let { frame[p.key] = p.f(it.copyOfRange(1, it.size)) }
@@ -190,16 +219,18 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         sink.codes(stored, if (b.isNotEmpty()) Elm.dtcs(b) else null, st?.let { it[0] and 0x80 != 0 }, code, frame)
     }
 
+    companion object { val RAW = "0B 2C AD A3 A0 B5 B6 B7 B8 B9 BA C0 D3 DD DE DF E0 E1 E2 E4 E6 EA EE F1".split(" ") }
+
     /** Vollständige Bestandsaufnahme im Stand; alles steht danach im Protokoll. [go] false = abbrechen. */
     fun scan(progress: (String) -> Unit, go: () -> Boolean = { true }) {
         log("=== Volltest Anfang ===")
         for (c in listOf("ATI", "AT@1", "ATDP", "ATDPN", "ATRV")) elm.cmd(c)
         elm.cmd("ATH1")
-        val head = elm.cmd("0100", 15_000).orEmpty().map { it.replace(" ", "") }.firstOrNull { it.length >= 12 && it.drop(6).startsWith("41") }
-        val ecu = head?.substring(4, 6) ?: "10"
+        val head = elm.cmd(svc + "00", 15_000).orEmpty().map { it.replace(" ", "") }.firstOrNull { it.length >= 12 && it.drop(6).startsWith(if (toyo) "61" else "41") }
+        val ecu = head?.substring(4, 6) ?: if (toyo) "13" else "10"
         log("Adresse des Motorsteuergeräts: $ecu" + if (head == null) " (angenommen)" else "")
-        for (p in listOf(0x20, 0x40, 0x60) + pids) { if (!go()) return; progress("Genormte Werte: %02X".format(p)); ask("01%02X".format(p)) }
-        for (c in listOf("0101", "03", "07", "020000", "020200", "0900")) { if (!go()) return; ask(c) }
+        if (!toyo) for (p in listOf(0x20, 0x40, 0x60) + pids) { if (!go()) return; progress("Genormte Werte: %02X".format(p)); ask("01%02X".format(p)) }
+        for (c in if (toyo) listOf("13", "07") else listOf("0101", "03", "07", "020000", "020200", "0900")) { if (!go()) return; ask(c) }
         // Toyota-Werte: Dienst 21 geht nur direkt an ein Steuergerät
         elm.cmd("ATSH82${ecu}F1"); val ok = ArrayList<Int>(); var silent = 0
         for (i in 0..255) {
@@ -211,7 +242,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
             if (silent >= 40 && ok.isEmpty()) { log("Dienst 21: 40-mal keine Antwort, abgebrochen"); break }
         }
         ids21 = ok; log("Toyota-Werte vorhanden: " + ok.joinToString(" ") { "%02X".format(it) })
-        log("=== Volltest Ende ==="); progress("Fertig: ${pids.size} genormte, ${ok.size} Toyota-Werte gefunden")
+        log("=== Volltest Ende ==="); progress("Fertig: ${pids.size} Anzeigewerte, ${ok.size} Toyota-Werte gefunden")
     }
 
     /** Gefundene Toyota-Werte wiederholt mitschreiben, um sie später der Drehzahl zuzuordnen. */
@@ -220,7 +251,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         val end = System.nanoTime() + ms * 1_000_000L; var i = 0
         while (System.nanoTime() < end && go()) {
             progress("Messreihe: noch ${(end - System.nanoTime()) / 1_000_000_000L} s"); log("Runde ${++i}")
-            for (c in listOf("010C", "0104", "010B") + ids21.map { "21%02X".format(it) }) ask(c)
+            for (c in listOf("0C", "04", "0B").map { svc + it } + ids21.map { "21%02X".format(it) }) ask(c)
         }
         log("=== Messreihe Ende ==="); progress("Messreihe fertig, $i Runden")
     }
