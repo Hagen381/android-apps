@@ -46,6 +46,6 @@ class WarnTest {
         val w = l.step(++t); assertEquals(listOf("code", "vorl"), w.map { it.key }); assertTrue(w[0].red); assertEquals("P0299", w[0].value)
     }
     @Test fun nachricht() {
-        assertEquals("VIGONAVI-WARN cool rot 107 °C", WarnGuard.message(Warning("cool", true, "", "", "107 °C"))); assertEquals("VIGONAVI-WARN test rot", WarnGuard.message(Warning("test", true, "", "", "")))
+        assertEquals("VIGONAVI-WARN cool rot 107 °C", Warning("cool", true, "", "", "107 °C").message()); assertEquals("VIGONAVI-WARN test rot", Warning("test", true, "", "", "").message())
     }
 }

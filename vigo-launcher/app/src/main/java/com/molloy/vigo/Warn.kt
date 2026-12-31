@@ -18,7 +18,10 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** Eine Warnung; [gauge] = Instrument, dessen Ton/Bild-Schalter gilt; [phone] = auch aufs Handy. */
-data class Warning(val key: String, val red: Boolean, val title: String, val advice: String, val value: String, val gauge: String? = null, val phone: Boolean = true)
+data class Warning(val key: String, val red: Boolean, val title: String, val advice: String, val value: String, val gauge: String? = null, val phone: Boolean = true) {
+    /** Fürs Handy nur Kennung, Stufe und Wert; den Text setzt es selbst zusammen. */
+    fun message() = "VIGONAVI-WARN ${key} ${if (red) "rot" else "gelb"} ${value}".trim()
+}
 
 /** Was gerade bedenklich ist. Ohne Android, damit es testbar ist. */
 class WarnLogic(private val get: (String) -> Float, private val limit: (String) -> Float) {
@@ -136,15 +139,13 @@ object WarnGuard {
     private fun tell(w: Warning, first: Long) {
         pool.execute {
             val r = try { DatagramSocket().use { s -> s.broadcast = true; s.soTimeout = 1500
-                val q = message(w).toByteArray(); for (a in LightLink.targets(app)) try { s.send(DatagramPacket(q, q.size, a, PORT)) } catch (_: Exception) { }
+                val q = w.message().toByteArray(); for (a in LightLink.targets(app)) try { s.send(DatagramPacket(q, q.size, a, PORT)) } catch (_: Exception) { }
                 val p = DatagramPacket(ByteArray(64), 64); s.receive(p); String(p.data, 0, p.length) } } catch (_: Exception) { null }
             if (r != null && r.startsWith("VIGONAVI-WARN")) ObdLink.log("Warnung ${w.key} am Handy: ${r.removePrefix("VIGONAVI-WARN ")}")
             else if (SystemClock.elapsedRealtime() - first < 300_000) h.postDelayed({ tell(w, first) }, 5000)
             else ObdLink.log("Warnung ${w.key}: Handy nicht erreicht")
         }
     }
-    /** Nur Kennung, Stufe und Wert; den Text setzt das Handy selbst zusammen. */
-    fun message(w: Warning) = "VIGONAVI-WARN ${w.key} ${if (w.red) "rot" else "gelb"} ${w.value}".trim()
 }
 
 /** Balken am oberen Rand, über allen Apps. Tippen schließt ihn. */
