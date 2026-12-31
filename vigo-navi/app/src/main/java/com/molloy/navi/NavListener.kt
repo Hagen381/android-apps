@@ -139,6 +139,7 @@ class NavListener : NotificationListenerService() {
                         m.startsWith("VIGONAVI-MEDIA?") -> mediaReply()
                         m.startsWith("VIGONAVI-COVER?") -> coverReply(m.substringAfter(" ", "").trim())
                         m.startsWith("VIGONAVI-MEDIA ") -> { mediaCmd(m.substringAfter(" ").trim()); mediaReply() }
+                        m.startsWith("VIGONAVI-WARN ") -> try { CarWarn.handle(this, m) } catch (e: Exception) { "VIGONAVI-WARN Fehler" }
                         else -> continue
                     }.toByteArray(Charsets.UTF_8)
                     try { s.send(DatagramPacket(b, b.size, p.address, p.port)) } catch (_: Exception) { }

@@ -125,6 +125,10 @@ class SeitenBildTest {
         } finally { Obd.link(Obd.OFF) }
         org.junit.Assert.assertFalse(Obd.get("rpm").isNaN())
     }
+    @Test fun warnbalken() = shot("warnbalken", android.widget.FrameLayout(ctx).apply {
+        addView(TachoPage(ctx).apply { refreshObd() }, -1, -1)
+        for ((i, w) in listOf(Warning("cool", true, "Motor zu heiß", "Anhalten und abkühlen lassen. Kühlerdeckel nicht öffnen.", "107 °C"), Warning("rail", false, "Raildruck zu niedrig", "Dieselfilter und Einspritzung prüfen lassen.", "240 bar unter Soll")).withIndex())
+            addView(WarnView(ctx, w) { }, android.widget.FrameLayout.LayoutParams(-1, WarnView.H.toInt()).apply { topMargin = i * 130 }) })
     @Test fun obdVerbindung() = act("obd_adapter", ObdActivity::class.java)
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
     /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */

@@ -80,6 +80,7 @@ object Pids {
         Pid(0x1F, "run", 2) { w(it) },
         Pid(0x21, "kmMil", 2) { w(it) },
         Pid(0x23, "rail", 2) { w(it) / 10 },      // 10 kPa je Schritt
+        // Keine Anzeige: stand auf der ersten Fahrt immer auf 0. Wird mitgelesen, bis das AGR-Ventil geklärt ist.
         Pid(0x2C, "egr", 1) { it[0] * 100f / 255 },
         Pid(0x31, "kmClear", 2) { w(it) },
         Pid(0x33, "baro", 1) { it[0].toFloat() },
@@ -105,10 +106,10 @@ object Blocks {
         Block(0xAD, 23) { b -> (1..4).map { "zyl$it" to b[16 + it] * 0.15625f - 10f } + ("inj" to w(b, 21) * 0.0195312f) },
         // Druck im Ansaugrohr: ein Schritt sind 64/51 kPa, bei stehendem Motor gleich dem Luftdruck
         Block(0x0B, 1) { b -> listOf("map" to b[0] * 64f / 51f) },
-        Block(0xDD, 4) { b -> listOf("vnt" to b[3].toByte().toFloat()) },
+        Block(0xDD, 4) { b -> listOf("vnt" to b[3].toByte().toFloat(), "fuelT" to b[0] - 40f) },
         Block(0xDF, 4) { b -> listOf("railSoll" to w(b, 2) / 10f) },
         Block(0xDE, 5) { b -> listOf("alt" to b[4].toFloat()) },
-        Block(0xB5, 4) { b -> listOf("atf" to w(b, 2) / 256f - 40f) },
+        Block(0xB5, 4) { b -> listOf("atf" to w(b, 2) / 256f - 40f, "gear" to b[1] + 1f) },
     )
     /** Für den Verbrauch in jedem Durchgang nötig. */
     const val INJ = 0xAD

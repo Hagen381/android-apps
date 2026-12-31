@@ -53,7 +53,7 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
 
     private val gTop = listOf(big(0, "boost"), big(1, "cool"), big(2, "atf"), big(3, "rail", "RAILDRUCK × 100", 100f), big(4, "bat"))
     private val gMid = listOf(small(0, "load", "Motorlast", 5), small(1, "inj", "Einspritzmenge", 4), small(2, "maf", "Luftmasse", 7), small(3, "iat", "Ansaugluft", 5),
-        small(4, "pedal", "Gaspedal", 5), small(5, "egr", "AGR-Ventil", 5), small(6, "vnt", "Turbosteuerung", 5), small(7, "alt", "Lichtmaschine", 5))
+        small(4, "pedal", "Gaspedal", 5), small(5, "fuelT", "Dieseltemp.", 5), small(6, "vnt", "Turbosteuerung", 5), small(7, "alt", "Lichtmaschine", 5))
     /** Einspritzkorrektur: üblich ±3,0, zulässig ±4,9 mm³ (Werkstatthandbuch 1KD-FTV). */
     private val zyl = (1..4).map { n -> G("zyl$n", "$n", "", 1, ledDial(148f + (n - 1) * 168f, 558f, 62f, Gauges.of("zyl$n"), 0.19f, 0.73f, 0.54f, 31, step = 6f, sub = 6, labels = listOf("−6", "0", "+6"))) }
 
@@ -79,10 +79,9 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
         dp.text(c, codesText().second, 748f, 574f, 17f, 0xFFDDDDDD.toInt(), left)
         dp.text(c, "Menü öffnen ›", 748f, 610f, 18f, Dc.WHITE, left)
         led.box(c, 998f, 460f, 256f, 170f)
-        listOf("Drehzahl", "Motor läuft seit", "Klimaanlage", "Luftdruck außen").forEachIndexed { i, s ->
+        listOf("Drehzahl", "Motor läuft seit", "Gang", "Luftdruck außen").forEachIndexed { i, s ->
             val y = 494f + i * 39f
             dp.text(c, s, 1016f, y, 16f, Dc.DIM, left)
-            if (i == 2) dp.text(c, if (Obd.live) "–" else "an", 1238f, y, 18f, Dc.WHITE, Paint.Align.RIGHT)
             if (i < 3) { dp.p.color = 0x24FFFFFF; c.drawRect(1016f, y + 13f, 1238f, y + 14f, dp.p) }
         }
     }
@@ -108,7 +107,7 @@ class TelemetryPage(ctx: Context) : DialPage(ctx) {
         for (g in gMid) live(c, g, 0.30f, 0.07f, 0.2f)
         for (g in zyl) live(c, g, 0.30f, 0.11f, 0f)
         dp.text(c, "${dp.tens(v("rpm"))} U/min", 1238f, 494f, 18f, Dc.WHITE, Paint.Align.RIGHT)
-        dp.text(c, Obd.runtime(), 1238f, 533f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.pressure(), 1238f, 611f, 18f, Dc.WHITE, Paint.Align.RIGHT)
+        dp.text(c, Obd.runtime(), 1238f, 533f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.gear(), 1238f, 572f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.pressure(), 1238f, 611f, 18f, Dc.WHITE, Paint.Align.RIGHT)
         firstWarning(context, dp, order) { v(it) }?.let {
             dp.box(c, 26f, 642f, 1228f, 56f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
             dp.text(c, "!", 56f, 683f, 36f, Dc.WHITE, bold = true)

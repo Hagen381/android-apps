@@ -99,7 +99,7 @@ class ElmTest {
         assertTrue(o.adapter()); assertTrue(o.ecu(false)); assertTrue(o.toyo); assertFalse(0x0B in o.pids)
         repeat(30) { o.step() }; o.codes()
         val soll = mapOf("rpm" to 0f, "kmh" to 0f, "load" to 0f, "cool" to 63f, "iat" to 48f, "maf" to 0.34f, "run" to 0f, "rail" to 0.7f, "egr" to 0f, "kmClear" to 1211f, "baro" to 100f, "bat" to 12.46f, "pedal" to 15.69f,
-            "map" to 100.39f, "inj" to 0f, "zyl1" to 0f, "zyl2" to 0f, "zyl3" to 0f, "zyl4" to 0f, "vnt" to 90f, "railSoll" to 300f, "alt" to 32f, "atf" to 47.5f)
+            "map" to 100.39f, "inj" to 0f, "zyl1" to 0f, "zyl2" to 0f, "zyl3" to 0f, "zyl4" to 0f, "vnt" to 90f, "fuelT" to 55f, "railSoll" to 300f, "alt" to 32f, "atf" to 47.5f, "gear" to 1f)
         assertEquals(soll.keys, s.m.keys); for ((k, v) in soll) assertEquals(k, v, s.m[k]!!, 0.01f)
         assertEquals(emptyList<String>(), s.st); assertEquals(emptyList<String>(), s.pe); assertEquals(false, s.lamp); assertEquals(0, o.misses)
         o.scan({ }); assertTrue(0xAD in o.ids21); assertTrue(log.any { it.contains("Adresse des Motorsteuergeräts: 13") })
@@ -110,7 +110,7 @@ class ElmTest {
     @Test fun vigoFahrt() {
         val s = Store(); val o = session(SimWire(replies = SimWire.FAHRT, toyo = true), s); o.adapter(); assertTrue(o.ecu(false)); repeat(12) { o.step() }
         // 12 Durchgänge reichen, damit jeder Wert einmal dran war: keiner darf älter als 20 s werden
-        for ((k, v) in mapOf("rpm" to 2102.25f, "kmh" to 43f, "map" to 193.25f, "inj" to 58.09f, "zyl1" to 0.156f, "zyl2" to 0.625f, "zyl3" to -0.156f, "zyl4" to -0.9375f, "railSoll" to 952.9f, "vnt" to 74f, "alt" to 54f, "atf" to 70.625f, "cool" to 63f, "bat" to 12.46f)) assertEquals(k, v, s.m[k] ?: Float.NaN, 0.02f)
+        for ((k, v) in mapOf("rpm" to 2102.25f, "kmh" to 43f, "map" to 193.25f, "inj" to 58.09f, "zyl1" to 0.156f, "zyl2" to 0.625f, "zyl3" to -0.156f, "zyl4" to -0.9375f, "railSoll" to 952.9f, "vnt" to 74f, "alt" to 54f, "atf" to 70.625f, "gear" to 2f, "cool" to 63f, "bat" to 12.46f)) assertEquals(k, v, s.m[k] ?: Float.NaN, 0.02f)
         assertEquals(14.65f, TripFuel().perHour(s.m["inj"]!!, s.m["rpm"]!!), 0.02f)
     }
     @Test fun vigoReihenfolge() {

@@ -88,6 +88,7 @@ object Obd : ObdSink {
     @Synchronized override fun codes(stored: List<String>?, pending: List<String>?, lamp: Boolean?, frameCode: String, frame: Map<String, Float>) {
         codesRead = stored != null; pendingRead = pending != null; storedNow = stored.orEmpty(); pendingNow = pending.orEmpty(); this.lamp = lamp; frameNow = frameCode to frame; rev++
     }
+    val lampOn get() = lamp == true
     val stored: List<String> get() = if (live) storedNow else listOf("P0299")
     val pending: List<String> get() = if (live) pendingNow else listOf("P0110")
     val frameCode: String get() = if (live) frameNow.first else "P0299"
@@ -97,6 +98,7 @@ object Obd : ObdSink {
         "map" to Triple("Druck im Ansaugrohr", "kPa", 0), "maf" to Triple("Luftmasse", "g/s", 1), "rail" to Triple("Raildruck", "bar", 0), "egr" to Triple("AGR-Ventil", "%", 0), "bat" to Triple("Batterie", "V", 1), "pedal" to Triple("Gaspedal", "%", 0))
     private fun n(key: String, u: String) = fresh(key).let { if (it.isNaN()) "–" else "%.0f %s".format(java.util.Locale.GERMANY, it, u) }
     fun runtime() = if (!live) "42 min" else fresh("run").let { if (it.isNaN()) "–" else "${(it / 60).toInt()} min" }
+    fun gear() = if (!live) "4" else n("gear", "").trim()
     fun pressure() = if (!live) "1008 hPa" else fresh("baro").let { if (it.isNaN()) "–" else "${(it * 10).toInt()} hPa" }
     val status: List<Pair<String, String>> get() = if (live) listOf("Motorlampe" to when (lamp) { true -> "an"; false -> "aus"; null -> "–" }, "Gespeicherte Codes" to if (codesRead) "${stored.size}" else "–",
             "Vorläufige Codes" to if (pendingRead) "${pending.size}" else "–", "Strecke mit Motorlampe an" to n("kmMil", "km"), "Strecke seit dem letzten Löschen" to n("kmClear", "km"), "Motorlaufzeit" to runtime())
@@ -125,7 +127,7 @@ object Obd : ObdSink {
             "maf" -> w(52f, 10f)
             "iat" -> 44f + 4f * s(700.0)
             "pedal" -> w(31f, 8f)
-            "egr" -> 18f + 6f * s(120.0)
+            "fuelT" -> 48f + 3f * s(900.0)
             "vnt" -> w(46f, 6f)
             "alt" -> 48f + 7f * s(200.0)
             "zyl1" -> -0.8f + 0.2f * s(500.0)

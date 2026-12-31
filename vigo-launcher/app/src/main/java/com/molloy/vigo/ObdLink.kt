@@ -177,6 +177,7 @@ class ObdActivity : Activity() {
         btn("Neu verbinden") { ObdLink.run(ObdLink.Job.RECONNECT) }
         btn("Volltest (nur lesen)") { ObdLink.run(ObdLink.Job.SCAN) }
         btn("Messreihe 60 s") { ObdLink.run(ObdLink.Job.SERIES) }
+        btn("Warnung testen") { WarnGuard.start(this); WarnGuard.test() }
         halt = btn("Abbrechen") { ObdLink.stop = true }
         place(root, row, 26, 176, 1240, 60)
         log = tx(15f, 0xFFDDDDDD.toInt()).apply { typeface = android.graphics.Typeface.MONOSPACE }

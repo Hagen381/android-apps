@@ -441,7 +441,7 @@ class SplitMotorPage(ctx: Context, private val size: Int) : DialPage(ctx) {
             G(k, t, ledDial(x, y + d / 2, d / 2, Gauges.of(k), 0.14f, 0.745f, 0.53f, 40, div = if (k == "rail") 100f else 1f), false, y + d + 17f)
         }
         val sub = intArrayOf(5, 4, 7, 5, 5, 5, 5, 5)
-        val small = listOf("load" to "Motorlast", "inj" to "Einspritzung", "maf" to "Luftmasse", "iat" to "Ansaugluft", "pedal" to "Gaspedal", "egr" to "AGR-Ventil", "vnt" to "Turbo", "alt" to "Lichtmaschine")
+        val small = listOf("load" to "Motorlast", "inj" to "Einspritzung", "maf" to "Luftmasse", "iat" to "Ansaugluft", "pedal" to "Gaspedal", "fuelT" to "Dieseltemp.", "vnt" to "Turbo", "alt" to "Lichtmaschine")
             .take(intArrayOf(0, 4, 8)[size]).mapIndexed { i, (k, t) ->
                 val x = if (size == 1) 87f + i * 143f else 88f + i % 4 * 144f; val y = if (size == 1) 462f else if (i < 4) 256f else 414f; val q = Gauges.of(k)
                 G(k, t, ledDial(x, y, if (size == 1) 59f else 61f, q, 0.18f, 0.74f, 0.52f, 30, step = q.max / 2, sub = sub[i]), true, y + 80f)
