@@ -190,7 +190,7 @@ class TachoPage(ctx: Context) : DialPage(ctx) {
         val demo = if (Obd.live) Dc.WHITE else Dc.YELLOW   // Beispielwerte gelb, echte Werte weiß
         led.live(c, speed, v("speed")); led.live(c, rpm, v("rpm")); led.live(c, tank, v("tank")); led.live(c, cons, v("cons"))
         led.num(c, "${v("speed").roundToInt()}", 266f, 334f, 78f, maxW = 190f, glow = true)
-        dp.text(c, "Gang", 1010f, 250f, 15f, Dc.SUB); led.num(c, Obd.gear(), 1009f, 287f, 34f, demo)
+        dp.text(c, "Gang", 1009f, 272f, 19f, Dc.SUB, Paint.Align.RIGHT); led.num(c, Obd.gear(), 1018f, 274f, 38f, demo, Paint.Align.LEFT)
         led.num(c, dp.tens(v("rpm")), 1008f, 331f, 46f, demo, maxW = 190f, glow = true)
         led.num(c, tb.range ?: if (Obd.live) "–" else "540", 269f, 492f, 18f, if (tb.on) Dc.WHITE else demo, maxW = 58f)
         led.num(c, dp.num(v("cons"), 1), 1009f, 493f, 20f, demo, maxW = 56f)

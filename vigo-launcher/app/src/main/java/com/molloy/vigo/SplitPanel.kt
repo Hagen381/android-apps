@@ -404,7 +404,7 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
         led.num(c, tb.range ?: if (Obd.live) "–" else "540", cx - 1f, cy + 148f * k, 18f * k, if (tb.on) Dc.WHITE else demo, maxW = 58f * k)
         if (rpm != null && cons != null) {
             led.live(c, rpm, v("rpm")); led.live(c, cons, v("cons"))
-            dp.text(c, "Gang", rx, cy - 94f * k, 17f * k, Dc.SUB); led.num(c, Obd.gear(), rx - 1f, cy - 57f * k, 34f * k, demo)
+            dp.text(c, "Gang", rx, cy - 72f * k, 22f * k, Dc.SUB, android.graphics.Paint.Align.RIGHT); led.num(c, Obd.gear(), rx + 9f * k, cy - 70f * k, 38f * k, demo, android.graphics.Paint.Align.LEFT)
             led.num(c, dp.tens(v("rpm")), rx - 2f, cy - 13f * k, 46f * k, demo, maxW = 190f * k, glow = true)
             led.num(c, dp.num(v("cons"), 1), rx - 1f, cy + 149f * k, 20f * k, demo, maxW = 56f * k)
         }
