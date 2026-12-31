@@ -79,7 +79,6 @@ object ObdLink {
         try {
             port.open(con); status = "Adapter wird gesucht …"
             val s = ObdSession(Elm(PortWire(port), ::log).also { elm = it }, Obd, ::log)
-            s.trace = ::trace
             if (!s.adapter()) { log("Kein ELM327 an diesem USB-Gerät ($info)"); status = "USB-Gerät antwortet nicht wie ein OBD-Adapter"; refused = dev.deviceName; return 60 }
             return talk(s)
         } finally { elm = null; try { port.close() } catch (_: Exception) { }; try { con.close() } catch (_: Exception) { } }
@@ -109,7 +108,7 @@ object ObdLink {
                 continue
             }
             tries = 0; Obd.link(Obd.ECU); Obd.price = Tankbuch.all(c).lastOrNull()?.price ?: Float.NaN
-            status = "Verbunden über ${s.proto}, ${s.pids.size} Werte gemeldet"
+            status = "Verbunden über ${s.proto}, ${s.pids.size + s.blocks.size} Werte gemeldet"
             s.ids21 = ids; s.codes(); var codesAt = SystemClock.elapsedRealtime()
             elm?.quiet = true
             while (s.misses < 5) {
@@ -145,8 +144,6 @@ object ObdLink {
     fun file(x: Context) = File(x.getExternalFilesDir(null), "obd.log")
     private val tail = ArrayDeque<String>()
     fun lines(): List<String> = synchronized(tail) { tail.toList() }
-    /** Rohwerte der Fahrt, ohne Ort. */
-    private fun trace(s: String) { try { val f = File(c.getExternalFilesDir(null), "fahrt.log"); if (f.length() < 5_000_000) f.appendText("%tF %<tT.%<tL ".format(Locale.US, Date()) + s + "\n") } catch (_: Exception) { } }
     fun log(s: String) {
         val l = "%tF %<tT ".format(Locale.US, Date()) + s
         synchronized(tail) { tail.addLast(l.substring(11)); while (tail.size > 60) tail.removeFirst() }

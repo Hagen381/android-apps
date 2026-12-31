@@ -89,6 +89,29 @@ object Pids {
     val fast = setOf(0x0C, 0x0D)
     /** Ändern sich kaum und brauchen nicht dauernd Platz auf der langsamen Leitung. */
     val rare = setOf(0x21, 0x31, 0x33)
+    /** Temperaturen und Spannung ändern sich langsam und kommen seltener dran. */
+    val calm = setOf(0x05, 0x0F, 0x1F, 0x42, 0xB5, 0xDE)
+}
+
+/**
+ * Sammelantworten des Vigo (Dienst 21), in denen mehrere Werte stecken. Definitionen aus Techstream für denselben Motor im Prado,
+ * die Lage der Bytes an einer eigenen Fahrt vom 31.12.2026 geprüft (DD und DF sind hier anders aufgebaut als im Prado).
+ */
+object Blocks {
+    class Block(val id: Int, val len: Int, val f: (IntArray) -> List<Pair<String, Float>>)
+    private fun w(b: IntArray, i: Int) = (b[i] * 256 + b[i + 1]).toFloat()
+    val all = listOf(
+        // Einspritzmenge und Korrektur je Düse in mm³ je Hub
+        Block(0xAD, 23) { b -> (1..4).map { "zyl$it" to b[16 + it] * 0.15625f - 10f } + ("inj" to w(b, 21) * 0.0195312f) },
+        // Druck im Ansaugrohr: ein Schritt sind 64/51 kPa, bei stehendem Motor gleich dem Luftdruck
+        Block(0x0B, 1) { b -> listOf("map" to b[0] * 64f / 51f) },
+        Block(0xDD, 4) { b -> listOf("vnt" to b[3].toByte().toFloat()) },
+        Block(0xDF, 4) { b -> listOf("railSoll" to w(b, 2) / 10f) },
+        Block(0xDE, 5) { b -> listOf("alt" to b[4].toFloat()) },
+        Block(0xB5, 4) { b -> listOf("atf" to w(b, 2) / 256f - 40f) },
+    )
+    /** Für den Verbrauch in jedem Durchgang nötig. */
+    const val INJ = 0xAD
 }
 
 /** Startversuche aus einer Datei am Radio. Durchgelassen werden nur Einstellungen des Adapters, die er nach ATZ vergisst, und Lesedienste. */
@@ -124,7 +147,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     var pids: List<Int> = emptyList(); private set
     var ids21: List<Int> = emptyList()
     private var one = false      // nur ein Steuergerät antwortet: Adapter muss nicht auf weitere warten
-    private var n = 0; private var slow = 0
+    private var n = 0; private var slow = 0; private var calm = 0
     var misses = 0; private set
 
     fun adapter(): Boolean {
@@ -139,36 +162,29 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     private fun toyota(): Boolean {
         for (c in listOf("ATPC", "ATIB10", "ATSH8113F1", "ATSP5")) elm.cmd(c)
         if (Elm.data(elm.cmd("2100", 15_000), 0x61, 0x00).isEmpty()) return false
-        toyo = true; one = true; proto = "Toyota KWP, Adresse 13"; misses = 0; n = 0; slow = 0
-        // Die Auskunft 2140 nennt nicht alles, darum jeden Wert einmal fragen. 0B passt nicht zum Luftdruck und bleibt leer, bis die Umrechnung klar ist
+        toyo = true; one = true; proto = "Toyota KWP, Adresse 13"; misses = 0; n = 0; slow = 0; calm = 0
+        // Die Auskunft 2140 nennt nicht alles, darum jeden Wert einmal fragen. 0B hat bei Toyota eine eigene Umrechnung, siehe Blocks
         pids = Pids.all.filter { it.id != 0x0B && read(it) != null }.map { it.id }
-        log("Verbunden über $proto; Werte: " + pids.joinToString(" ") { "%02X".format(it) })
+        blocks = Blocks.all.filter { block(it) != null }
+        log("Verbunden über $proto; Werte: " + (pids + blocks.map { it.id }).joinToString(" ") { "%02X".format(it) })
         return pids.isNotEmpty()
     }
     var toyo = false; private set
     private val svc get() = if (toyo) "21" else "01"
     private val rsp get() = if (toyo) 0x61 else 0x41
-    /** Rohwerte während der Fahrt, zum Entschlüsseln der Toyota-Werte; je Zeile mit den letzten bekannten Werten. */
-    var trace: ((String) -> Unit)? = null
-    private val cur = HashMap<String, Float>(); private var rawAt = 0
-    private fun put(k: String, v: Float) { cur[k] = v; sink.put(k, v) }
-    private fun raw() {
-        val t = trace ?: return
-        repeat(2) { val id = RAW[rawAt++ % RAW.size]
-            val l = ask("21$id").orEmpty().joinToString("|")
-            t("$id $l ; " + listOf("rpm", "kmh", "load", "maf", "rail", "pedal", "cool").joinToString(" ") { k -> k + "=" + (cur[k] ?: "-") }) }
-    }
+    var blocks: List<Blocks.Block> = emptyList(); private set
+    private fun block(b: Blocks.Block) = Elm.data(ask("21%02X".format(b.id)), 0x61, b.id).firstOrNull { it.size >= b.len }?.let(b.f)
 
     /** K-Line: schneller KWP-Start, langsamer KWP-Start, ISO 9141. CAN gibt es an der Buchse nicht. */
     fun ecu(all: Boolean = true): Boolean {
-        toyo = false
+        toyo = false; blocks = emptyList()
         if (toyota()) return true
         toyo = false; if (!all) return false
         reset()
         for ((k, s) in listOf("5" to "KWP2000 schnell", "4" to "KWP2000 langsam", "3" to "ISO 9141-2")) {
             elm.cmd("ATPC"); elm.cmd("ATSP$k")
             val r = Elm.data(elm.cmd("0100", 15_000), 0x41, 0x00); if (r.isEmpty()) continue
-            proto = s; one = r.size == 1; misses = 0; n = 0; slow = 0
+            proto = s; one = r.size == 1; misses = 0; n = 0; slow = 0; calm = 0
             val found = sortedSetOf<Int>(); r.forEach { found += Elm.mask(0, it) }
             var base = 0x20
             while (base in found && base <= 0xC0) { Elm.data(ask("01%02X".format(base)), 0x41, base).forEach { found += Elm.mask(base, it) }; base += 0x20 }
@@ -189,17 +205,22 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         l = ask(q); return value()?.also { one = false }
     }
 
-    /** Ein Durchgang: Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel. */
+    /** Ein Durchgang: Einspritzmenge, Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel und jedes zweite Mal ein langsamer. */
     fun step() {
-        val have = Pids.all.filter { it.id in pids }
-        val f = have.filter { it.id in Pids.fast }; val s = have.filter { it.id !in Pids.fast && it.id !in Pids.rare }; val r = have.filter { it.id in Pids.rare }
-        val now = ArrayList(f)
-        if (n % 300 == 0) now += r 
+        val b = blocks.map { it.id }; val have = b + pids
+        val s = have.filter { it != Blocks.INJ && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
+        // Einspritzmenge zuerst: Der Verbrauch wird mit der Drehzahl gerechnet
+        val now = ArrayList(have.filter { it == Blocks.INJ } + have.filter { it in Pids.fast })
+        if (n % 300 == 0) now += have.filter { it in Pids.rare }
         if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
+        if (c.isNotEmpty() && n % 2 == 0) now += c[calm++ % c.size]
         var got = false
-        for (p in now) read(p)?.let { put(p.key, it); got = true }
-        if (0x42 !in pids && n % 10 == 0) volt()?.let { put("bat", it) }
-        if (toyo && got) raw()
+        for (id in now) {
+            val x = blocks.firstOrNull { it.id == id }
+            if (x != null) block(x)?.forEach { (k, v) -> sink.put(k, v); got = true }
+            else Pids.all.first { it.id == id }.let { p -> read(p)?.let { sink.put(p.key, it); got = true } }
+        }
+        if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }
         if (got) misses = 0 else misses++
         n++
     }
@@ -218,8 +239,6 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         }
         sink.codes(stored, if (b.isNotEmpty()) Elm.dtcs(b) else null, st?.let { it[0] and 0x80 != 0 }, code, frame)
     }
-
-    companion object { val RAW = "0B 2C AD A3 A0 B5 B6 B7 B8 B9 BA C0 D3 DD DE DF E0 E1 E2 E4 E6 EA EE F1".split(" ") }
 
     /** Vollständige Bestandsaufnahme im Stand; alles steht danach im Protokoll. [go] false = abbrechen. */
     fun scan(progress: (String) -> Unit, go: () -> Boolean = { true }) {

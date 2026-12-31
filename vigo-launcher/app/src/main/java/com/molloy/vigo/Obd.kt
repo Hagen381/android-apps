@@ -16,7 +16,7 @@ object Obd : ObdSink {
     val live get() = state != OFF
     val label get() = when (state) { ECU -> "OBD ● verbunden"; ADAPTER -> "OBD ○ kein Signal"; else -> "Nur Beispielwerte" }
 
-    private const val FRESH = 20_000L
+    private const val FRESH = 30_000L
     private val SLOW = setOf("baro", "kmMil", "kmClear")
     private const val STEP = 2000L
     private const val SLOTS = 5400        // drei Stunden
@@ -71,9 +71,9 @@ object Obd : ObdSink {
         val a = hist[key] ?: return FloatArray(n) { Float.NaN }
         val end = ms() / STEP; val w = sec * 1000.0 / STEP / (n - 1)
         return FloatArray(n) { i ->
-            // jüngster Wert im Abschnitt; langsame Werte kommen nur alle paar Sekunden, darum bis 10 s zurück
+            // jüngster Wert im Abschnitt; langsame Werte kommen nur etwa alle 16 s, darum bis 20 s zurück
             val at = (end - w * (n - 1 - i)).toLong(); var x = Float.NaN
-            for (k in 0..maxOf(5, w.toInt())) { val s = at - k; if (s < 0 || s > slot || s <= slot - SLOTS) continue; x = a[(s % SLOTS).toInt()]; if (!x.isNaN()) break }
+            for (k in 0..maxOf(10, w.toInt())) { val s = at - k; if (s < 0 || s > slot || s <= slot - SLOTS) continue; x = a[(s % SLOTS).toInt()]; if (!x.isNaN()) break }
             x
         }
     }

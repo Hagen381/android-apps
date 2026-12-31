@@ -34,7 +34,9 @@ class SimWire(val baud: Int = 38400, val proto: Char = '5', val short: Boolean =
     companion object {
         // Mitschnitt vom Auto, Zündung an, Motor aus
         val VIGO = mapOf("2100" to "6100983B0013", "2101" to "610100", "2104" to "610400", "2105" to "610567", "210B" to "610B50", "210C" to "610C0000", "210D" to "610D00", "210F" to "610F58", "2110" to "61100022", "211F" to "611F0000",
-            "2123" to "61230007", "212C" to "612C00", "2131" to "613104BB", "2133" to "613364", "2142" to "614230AC", "2149" to "614928", "21AD" to "61AD00000000000000000000000003B200008040404040000000", "13" to "5300", "07" to "47000000000000")
+            "2123" to "61230007", "212C" to "612C00", "2131" to "613104BB", "2133" to "613364", "2142" to "614230AC", "2149" to "614928", "21AD" to "61AD00000000000000000000000003B200008040404040000000", "21DD" to "61DD5F00005A0000000000000081001791", "21DE" to "61DE001C285120", "21DF" to "61DF08BE0BB801FF6664", "21B5" to "61B5000057800000", "13" to "5300", "07" to "47000000000000")
+        // Mitschnitt der ersten Fahrt, Ladedruck und Korrekturen aus Einzelzeilen
+        val FAHRT = VIGO + mapOf("210C" to "610C20D9", "210D" to "610D2B", "210B" to "610B9A", "21AD" to "61AD018501A602CC0000FF45FF9403B200008041443F3A0B9E", "21B5" to "61B500016EA01100", "21DF" to "61DF08BC253901FF66653F", "21DD" to "61DD5B134B4A22420EBF0000007D4B17F4", "21DE" to "61DE0D38285136")
         // 0C 0D 04 05 0B 0F 10 + 20; 23 31 33; 49
         val CAR = mapOf("0100" to "4100" + bits(0, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x20), "0120" to "4120" + bits(0x20, 0x23, 0x31, 0x33, 0x40), "0140" to "4140" + bits(0x40, 0x49),
             "010C" to "410C0BB8", "010D" to "410D00", "0104" to "410433", "0105" to "41057B", "010B" to "410B97", "010F" to "410F50", "0110" to "41100514", "0123" to "41230DAC", "0131" to "413104D2", "0133" to "413365", "0149" to "41492E",
@@ -93,17 +95,29 @@ class ElmTest {
         assertTrue(log.any { it == "nicht erlaubt: 04" }); assertTrue(log.any { it.startsWith("0100 -> ") && it.contains("BUS INIT: OK") })
     }
     @Test fun vigo() {
-        val w = SimWire(replies = SimWire.VIGO, toyo = true); val s = Store(); val o = session(w, s); val t = ArrayList<String>(); o.trace = { t += it }
+        val w = SimWire(replies = SimWire.VIGO, toyo = true); val s = Store(); val o = session(w, s)
         assertTrue(o.adapter()); assertTrue(o.ecu(false)); assertTrue(o.toyo); assertFalse(0x0B in o.pids)
         repeat(30) { o.step() }; o.codes()
-        val soll = mapOf("rpm" to 0f, "kmh" to 0f, "load" to 0f, "cool" to 63f, "iat" to 48f, "maf" to 0.34f, "run" to 0f, "rail" to 0.7f, "egr" to 0f, "kmClear" to 1211f, "baro" to 100f, "bat" to 12.46f, "pedal" to 15.69f)
+        val soll = mapOf("rpm" to 0f, "kmh" to 0f, "load" to 0f, "cool" to 63f, "iat" to 48f, "maf" to 0.34f, "run" to 0f, "rail" to 0.7f, "egr" to 0f, "kmClear" to 1211f, "baro" to 100f, "bat" to 12.46f, "pedal" to 15.69f,
+            "map" to 100.39f, "inj" to 0f, "zyl1" to 0f, "zyl2" to 0f, "zyl3" to 0f, "zyl4" to 0f, "vnt" to 90f, "railSoll" to 300f, "alt" to 32f, "atf" to 47.5f)
         assertEquals(soll.keys, s.m.keys); for ((k, v) in soll) assertEquals(k, v, s.m[k]!!, 0.01f)
         assertEquals(emptyList<String>(), s.st); assertEquals(emptyList<String>(), s.pe); assertEquals(false, s.lamp); assertEquals(0, o.misses)
-        assertTrue(t.any { it.startsWith("AD 61AD00") && it.contains("rpm=0.0") })
         o.scan({ }); assertTrue(0xAD in o.ids21); assertTrue(log.any { it.contains("Adresse des Motorsteuergeräts: 13") })
         for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertTrue(c, c.take(2) in setOf("07", "13", "21"))
         w.dead = true; assertFalse(o.ecu(false))
         val m = Store(); val p = session(SimWire(replies = SimWire.VIGO + ("13" to "5302029912 29".replace(" ", "")), toyo = true), m); p.adapter(); p.ecu(); p.codes(); assertEquals(listOf("P0299", "P1229"), m.st)
+    }
+    @Test fun vigoFahrt() {
+        val s = Store(); val o = session(SimWire(replies = SimWire.FAHRT, toyo = true), s); o.adapter(); assertTrue(o.ecu(false)); repeat(12) { o.step() }
+        // 12 Durchgänge reichen, damit jeder Wert einmal dran war: keiner darf älter als 20 s werden
+        for ((k, v) in mapOf("rpm" to 2102.25f, "kmh" to 43f, "map" to 193.25f, "inj" to 58.09f, "zyl1" to 0.156f, "zyl2" to 0.625f, "zyl3" to -0.156f, "zyl4" to -0.9375f, "railSoll" to 952.9f, "vnt" to 74f, "alt" to 54f, "atf" to 70.625f, "cool" to 63f, "bat" to 12.46f)) assertEquals(k, v, s.m[k] ?: Float.NaN, 0.02f)
+        assertEquals(14.65f, TripFuel().perHour(s.m["inj"]!!, s.m["rpm"]!!), 0.02f)
+    }
+    @Test fun vigoReihenfolge() {
+        // Nach dem Verbinden: Einspritzmenge und Drehzahl in jedem Durchgang, jeder andere Wert spätestens nach 12
+        val w = SimWire(replies = SimWire.FAHRT, toyo = true); val o = session(w, Store()); o.adapter(); o.ecu(false); o.step()
+        repeat(3) { w.sent.clear(); repeat(12) { o.step() }; assertEquals(12, w.sent.count { it == "21AD" }); assertEquals(12, w.sent.count { it == "210C1" })
+            for (q in listOf("210B", "21DD", "21DF", "21DE", "21B5", "21041", "21051", "210F1", "21101", "21231", "21421", "21491")) assertTrue(q, q in w.sent) }
     }
     @Test fun stoertext() {
         assertEquals(listOf("410C0BB8"), Elm.clean("010C\rSEARCHING...410C0BB8\r\r", "010C"))
