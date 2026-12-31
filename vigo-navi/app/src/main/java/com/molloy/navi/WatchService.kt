@@ -58,7 +58,7 @@ class WatchService : Service() {
             null -> "Vigo-Connector bereit" to "Brücke zum Autoradio wird bewacht"
         }
         return Notification.Builder(this, "wache")
-            .setSmallIcon(R.drawable.ic_navi)
+            .setSmallIcon(R.drawable.ic_vigo).setLargeIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_vigo_farbig)).setColor(0xFFC8141A.toInt())
             .setContentTitle(t).setContentText(x)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()
     }
