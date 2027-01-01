@@ -29,7 +29,7 @@ class SeitenBildTest {
 
     /** Seite mit Umschalter an seiner echten Stelle. */
     private fun tabs(sel: Int, p: View) = android.widget.FrameLayout(ctx).apply {
-        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(414, 46).apply { leftMargin = 100; topMargin = 12 }) }
+        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(480, 46).apply { leftMargin = 100; topMargin = 12 }) }
     @Test fun kacheln() = both("kacheln") { android.widget.FrameLayout(ctx).apply {
         setBackgroundColor(0xFF000000.toInt())
         addView(ctx.tileRow(listOf(R.drawable.ic_speed to "Fahrzeug", R.drawable.ic_nav to "Navigation", R.drawable.ic_music to "Musik", R.drawable.ic_cast to "Mirror", R.drawable.ic_light to "Glow").map { (r, t) -> r to (t to { }) }),
@@ -103,6 +103,10 @@ class SeitenBildTest {
         org.junit.Assert.assertEquals(200, CoverArt.trim(dark).height)
     }
     @Test fun telemetrie() = both("telemetrie") { tabs(1, TelemetryPage(ctx).apply { refresh() }) }
+    /** Verlauf der Beispielfahrt: 9 s in Schritten von 100 ms. */
+    private fun motor() = MotorPage(ctx).apply { repeat(90) { sample(); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(100)) }; onFrame() }
+    @Test fun motorseite() = both("motor") { tabs(3, motor()) }
+    @Test fun motorGanz() { Theme.blue = true; act("motor_ganz", MotorActivity::class.java); Obd.fast = false; Theme.blue = false }
     /** Mit Adapter: echte Werte weiß, fehlende als Strich, keine Beispiele. */
     @Test fun obdSeiten() {
         try {
@@ -125,6 +129,7 @@ class SeitenBildTest {
             org.junit.Assert.assertEquals(Dc.YELLOW, Gauges.colorOf("bat", bat, 12.6f)); org.junit.Assert.assertEquals(Dc.GREEN, Gauges.colorOf("bat", bat, 13.5f))
             shot("obd_tacho_fahrt", tabs(0, TachoPage(ctx).apply { value("speed", 43f); refreshObd() }))
             for (z in 0..2) shot("obd_split_tacho_$z", android.widget.FrameLayout(ctx).apply { addView(SplitPanel(a, host, z, 1).apply { preview() }, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[z], -1)) })
+            Obd.put("map", 193f); Obd.put("pedal", 62f); Obd.put("atf", 71f); shot("obd_motor", tabs(3, MotorPage(ctx).apply { onFrame() })); shot("obd_telemetrie_fahrt", tabs(1, TelemetryPage(ctx).apply { refresh() }))
             Obd.put("rpm", 0f); org.junit.Assert.assertEquals(Dc.GREEN, Gauges.colorOf("bat", bat, 12.6f)); org.junit.Assert.assertNull(Obd.gearNow())
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5)); org.junit.Assert.assertNull(Obd.speed()); org.junit.Assert.assertEquals(0f, GpsFeed(ctx, record = false) { }.speed, 0f)
             // Mit bekannter Einspritzmenge rechnet der Verbrauch

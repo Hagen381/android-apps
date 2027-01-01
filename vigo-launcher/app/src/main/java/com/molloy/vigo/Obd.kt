@@ -28,6 +28,10 @@ object Obd : ObdSink {
     private var trip = TripFuel()
     /** Preis je Liter der letzten Tankung. */
     @Volatile var price = Float.NaN
+    /** So viele Gänge zeigt die Gangleiste: vier, mehr nur, wenn das Auto einen höheren meldet (auf der ersten Fahrt kamen 1 bis 4). */
+    @Volatile var gears = 4; private set
+    /** Die Seite „Motor“ ist offen: Drehzahl, Ladedruck und Gaspedal öfter abfragen. */
+    @Volatile var fast = false
 
     private fun ms() = SystemClock.elapsedRealtime()
     private fun now() = ms() / 1000.0
@@ -46,10 +50,11 @@ object Obd : ObdSink {
         val t = ms(); raw(key, v, t)
         when (key) {
             // Ladedruck = Druck im Ansaugrohr minus Luftdruck draußen
+            "gear" -> if (v in 5f..6f) gears = maxOf(gears, v.toInt())
             "map" -> raw("boost", ((v - (fresh("baro").takeIf { !it.isNaN() } ?: 101f)) / 100f).coerceAtLeast(0f), t)
             "rpm" -> fresh("inj").takeIf { !it.isNaN() }?.let { q ->
                 val kmh = fresh("kmh"); trip.add(t, q, v, kmh)
-                raw("cons", trip.per100(q, v, kmh), t); raw("avg", trip.average, t); raw("used", trip.liters.toFloat(), t); raw("cost", trip.liters.toFloat() * price, t)
+                raw("cons", trip.per100(q, v, kmh), t); raw("lph", trip.perHour(q, v), t); raw("avg", trip.average, t); raw("used", trip.liters.toFloat(), t); raw("cost", trip.liters.toFloat() * price, t)
             }
         }
     }
@@ -103,7 +108,7 @@ object Obd : ObdSink {
     /** Tempo vom Auto in km/h; null = kein aktueller Wert, dann springt das GPS ein. */
     fun speed(): Float? = recent("kmh", 4000)
     /** Eingelegter Gang der Automatik; null = unbekannt oder Motor aus. */
-    fun gearNow(): Int? = recent("gear", 6000)?.toInt()?.takeIf { it in 1..5 && (recent("rpm", 6000) ?: 0f) > 0f }
+    fun gearNow(): Int? = recent("gear", 6000)?.toInt()?.takeIf { it in 1..6 && (recent("rpm", 6000) ?: 0f) > 0f }
     fun gear() = if (!live) "4" else gearNow()?.toString() ?: "–"
     fun pressure() = if (!live) "1008 hPa" else fresh("baro").let { if (it.isNaN()) "–" else "${(it * 10).toInt()} hPa" }
     val status: List<Pair<String, String>> get() = if (live) listOf("Motorlampe" to when (lamp) { true -> "an"; false -> "aus"; null -> "–" }, "Gespeicherte Codes" to if (codesRead) "${stored.size}" else "–",
@@ -116,6 +121,8 @@ object Obd : ObdSink {
         fun w(mid: Float, amp: Float) = mid + amp * (0.7f * s(14.0) + 0.3f * s(410.0))
         return when (key) {
             "rpm" -> w(2150f, 350f)
+            "kmh" -> w(82f, 9f)
+            "lph" -> w(7.1f, 1.8f)
             "cons" -> w(8.4f, 1.6f)
             "avg" -> 8.9f + 0.1f * s(800.0)
             "avgTank" -> 9.3f

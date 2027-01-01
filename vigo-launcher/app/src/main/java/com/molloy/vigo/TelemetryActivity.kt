@@ -9,7 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import kotlin.math.abs
 
-/** Motor-Telemetrie im LED-Stil wie der Tacho. Farbgrenzen sind bis auf die Einspritzkorrektur Platzhalter. */
+/** Motor-Telemetrie im Stil „Lichtbogen“ (L3). Farbgrenzen sind bis auf die Einspritzkorrektur Platzhalter. */
 class TelemetryActivity : Activity() {
     private lateinit var page: TelemetryPage
     private val h = Handler(Looper.getMainLooper())
@@ -19,103 +19,104 @@ class TelemetryActivity : Activity() {
         page = TelemetryPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        placeTabs(root, 1) { if (it == 2) startActivity(android.content.Intent(this, TankActivity::class.java)); finish(); overridePendingTransition(0, 0) }
+        placeTabs(root, 1)
         placeBadge(root)
-        page.taps { d, key, title -> dialTap(root, d, title) { openDetail(key) } }
-        val faults = android.view.View(this).apply {
-            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x80FFFFFF.toInt()), null,
-                android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(12f); setColor(android.graphics.Color.WHITE) })
-            contentDescription = "Fehlercodes"; isClickable = true
-            setOnClickListener { postDelayed({ if (!isFinishing) startActivity(android.content.Intent(this@TelemetryActivity, FaultActivity::class.java)) }, 120) }
-        }
-        place(root, faults, 728, 460, 258, 170)
+        page.placeTaps(this, root, "rail") { if (it == "codes") startActivity(android.content.Intent(this, FaultActivity::class.java)) else openDetail(it) }
         tapBox(root, 800, 12, 256, 46, "OBD-Adapter") { startActivity(android.content.Intent(this, ObdActivity::class.java)) }
         setContentView(root)
     }
     override fun onResume() { super.onResume(); h.post(tick) }
-    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
+    override fun onPause() { super.onPause(); h.removeCallbacks(tick); page.play = false }
     private val tick = object : Runnable {
-        override fun run() { page.refresh(); h.postDelayed(this, 1000) }
+        override fun run() { page.refresh(); page.play = Obd.get("rpm") > 0f; h.postDelayed(this, 1000) }
     }
 }
 
-class TelemetryPage(ctx: Context) : DialPage(ctx) {
-    // 17 Zeiger: weniger Bilder pro Sekunde, damit das Radio Luft hat
-    override val frameMs = 80L
-    override val carbon = true
-    private class G(val key: String, val title: String, val unit: String, val dec: Int, val d: Dial)
-    private val gr = Dc.GREEN; private val ye = Dc.YELLOW; private val rd = Dc.RED
+/** Raildruck in der Mitte, Motorlast und Turbosteuerung als Bögen, rundherum alle übrigen Motorwerte. */
+class TelemetryPage(ctx: Context) : RingPage(ctx) {
+    override val frameMs = 50L
+    override val cy = 378f
+    override val scale = Scale(0f, 1800f, 300f, 6)
+    override val hubR = 84f
+    override val dialFs = 20f
+    private val left = Paint.Align.LEFT; private val right = Paint.Align.RIGHT
+    private val arcLoad = Bogen(cy, 128f, 232f, 44) { Rc.gas(it) }
+    private val arcVnt = Bogen(cy, 52f, -52f, 44) { Rc.CY }
+    private val batU = uhr(224f, 383f, 68f, Scale(10f, 16f, 1f, 2, red = 15.2f, low = 11.8f, labels = listOf("10", "", "12", "", "14", "", "16")))
+    private val boostU = uhr(1056f, 383f, 68f, Scale(0f, 1.6f, 0.4f, 4, red = 1.4f))
+    private val railD = ChromeDigits(ctx, 46f, Rc.M); private val batD = ChromeDigits(ctx, 38f, Rc.GRU); private val boostD = ChromeDigits(ctx, 38f, Rc.CY)
+    private val temps = listOf("cool" to Balken("cool", "Kühlmittel", 44f, 112f, 264f, 40f, 120f), "atf" to Balken("atf", "Getriebeöl", 44f, 160f, 264f, 30f, 130f),
+        "iat" to Balken("iat", "Ansaugluft", 44f, 208f, 264f, 20f, 90f), "fuelT" to Balken("fuelT", "Diesel", 44f, 256f, 264f, 20f, 90f))
+    private val zyl = (1..4).map { "zyl$it" }
+    private val strip = listOf(Triple("load", "Motorlast", "%"), Triple("rpm", "Drehzahl", "U/min"), Triple("alt", "Lichtmaschine", "%"), Triple("", "Motor läuft seit", ""), Triple("", "Luftdruck außen", ""), Triple("vnt", "Turbosteuerung", "%"))
+    private val rows = listOf(Triple("inj", "Einspritzmenge", "mm³"), Triple("maf", "Luftmasse", "g/s"), Triple("pedal", "Gaspedal", "%"))
+    private val order = zyl + listOf("boost", "cool", "atf", "rail", "bat", "load", "inj", "maf", "iat", "pedal", "fuelT", "vnt", "alt")
+    private val hLoad = Recent()
 
-    private fun big(i: Int, key: String, title: String? = null, div: Float = 1f): G { val g = Gauges.of(key)
-        return G(key, title ?: g.title, g.unit, g.dec, ledDial(136f + i * 252f, 160f, 98f, g, 0.14f, 0.745f, 0.53f, 40, div = div)) }
-    private fun small(i: Int, key: String, title: String, sub: Int): G { val g = Gauges.of(key)
-        return G(key, title, g.unit, g.dec, ledDial(103f + i * 153.4f, 354f, 66f, g, 0.18f, 0.74f, 0.52f, 30, step = g.max / 2, sub = sub)) }
+    fun refresh() { for (k in order) { val x = Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, Obd.live) }; value("railSoll", Obd.get("railSoll")); value("rpm", Obd.get("rpm")) }
 
-    private val gTop = listOf(big(0, "boost"), big(1, "cool"), big(2, "atf"), big(3, "rail", "RAILDRUCK × 100", 100f), big(4, "bat"))
-    private val gMid = listOf(small(0, "load", "Motorlast", 5), small(1, "inj", "Einspritzmenge", 4), small(2, "maf", "Luftmasse", 7), small(3, "iat", "Ansaugluft", 5),
-        small(4, "pedal", "Gaspedal", 5), small(5, "fuelT", "Dieseltemp.", 5), small(6, "vnt", "Turbosteuerung", 5), small(7, "alt", "Lichtmaschine", 5))
-    /** Einspritzkorrektur: üblich ±3,0, zulässig ±4,9 mm³ (Werkstatthandbuch 1KD-FTV). */
-    private val zyl = (1..4).map { n -> G("zyl$n", "$n", "", 1, ledDial(148f + (n - 1) * 168f, 558f, 62f, Gauges.of("zyl$n"), 0.19f, 0.73f, 0.54f, 31, step = 6f, sub = 6, labels = listOf("−6", "0", "+6"))) }
+    private fun sx(i: Int) = 24f + 1232f / 6 * (i + 0.5f)
+    override val taps = temps.mapIndexed { i, (k, _) -> Tap(k, k, 32, 86 + i * 48, 290, 47) } + Tap("bat", "Batterie", 30, 302, 266, 160) + Tap("codes", "Fehlercodes", 30, 480, 290, 154) +
+        zyl.mapIndexed { i, k -> Tap(k, k, 966, 124 + i * 39, 284, 38) } + Tap("boost", "Ladedruck", 984, 302, 266, 160) + rows.mapIndexed { i, r -> Tap(r.first, r.second, 958, 484 + i * 49, 290, 47) } +
+        strip.withIndex().filter { it.value.first.isNotEmpty() }.map { (i, s) -> Tap(s.first, s.second, (24 + 1232 / 6f * i).toInt() + 4, 652, 197, 58) }
 
-    fun taps(f: (Dial, String, String) -> Unit) { for (g in gTop + gMid + zyl) f(g.d, g.key, Gauges.of(g.key).title) }
-
-    fun refresh() { for (g in gTop + gMid + zyl) { val x = Obd.get(g.key); value(g.key, x); Alarms.check(context, Gauges.of(g.key), x, Obd.live) }; value("railSoll", Obd.get("railSoll")); value("rpm", Obd.get("rpm")) }
-
+    override fun drawFace(c: Canvas) { dp.text(c, "Raildruck ›", 640f, cy + 112f, 15f, Rc.SUB) }
+    override fun drawHub(c: Canvas) { dp.text(c, "bar", 640f, cy + 42f, 17f, Rc.SUB) }
     override fun drawBase(c: Canvas) {
-        val left = Paint.Align.LEFT
-        led.background(c, gTop.map { it.d }, 0x30)
-        var x = 540f
-        for ((s, k) in listOf("normal" to gr, "beobachten" to ye, "schlecht" to rd)) {
-            dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawCircle(x, 37f, 7f, dp.p)
-            dp.text(c, s, x + 14f, 43f, 18f, 0xFFDDDDDD.toInt(), left); x += dp.width(s, 18f) + 40f
-        }
-        dp.text(c, Obd.label, 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
-        for (g in gTop) { led.face(c, g.d); if (g.key != "rail") dp.text(c, g.title, g.d.x, 278f, 16f, Dc.WHITE) }
-        for (g in gMid) { led.face(c, g.d); dp.text(c, g.title, g.d.x, 443f, 17f, Dc.WHITE) }
-        led.box(c, 26f, 460f, 690f, 170f); dp.text(c, "EINSPRITZKORREKTUR JE ZYLINDER (mm³)", 46f, 484f, 15f, Dc.DIM, left)
-        for (g in zyl) { led.face(c, g.d); dp.text(c, "ZYL", g.d.x - 82f, 550f, 13f, Dc.DIM); led.num(c, g.title, g.d.x - 82f, 577f, 24f) }
-        led.box(c, 728f, 460f, 258f, 170f); dp.text(c, "FEHLERCODES", 748f, 484f, 15f, Dc.DIM, left)
-        dp.text(c, codesText().first, 748f, 536f, 30f, Dc.WHITE, left, maxW = 220f)
-        dp.text(c, codesText().second, 748f, 574f, 17f, 0xFFDDDDDD.toInt(), left)
-        dp.text(c, "Menü öffnen ›", 748f, 610f, 18f, Dc.WHITE, left)
-        led.box(c, 998f, 460f, 256f, 170f)
-        listOf("Drehzahl", "Motor läuft seit", "Gang", "Luftdruck außen").forEachIndexed { i, s ->
-            val y = 494f + i * 39f
-            dp.text(c, s, 1016f, y, 16f, Dc.DIM, left)
-            if (i < 3) { dp.p.color = 0x24FFFFFF; c.drawRect(1016f, y + 13f, 1238f, y + 14f, dp.p) }
-        }
+        ground(c)
+        dp.text(c, Obd.label, 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, right)
+        tafel(c, -1, 76f, 286f, Rc.HOT, ""); tafel(c, -1, 298f, 466f, Rc.GRU, "Batterie"); tafel(c, -1, 478f, 640f, Rc.GEL, "Fehlercodes")
+        tafel(c, 1, 76f, 286f, Rc.VIO, ""); tafel(c, 1, 298f, 466f, Rc.CY, "Ladedruck"); tafel(c, 1, 478f, 640f, Rc.GREY, "")
+        arcLoad.base(c); arcVnt.base(c); batU.face(c); boostU.face(c)
+        for ((_, b) in temps) b.base(c)
+        dp.text(c, "Volt", 92f, 416f, 16f, Rc.SUB); dp.text(c, "bar", 1188f, 416f, 16f, Rc.SUB)
+        dp.text(c, codesText().first, 44f, 556f, 28f, Dc.WHITE, left, maxW = 270f); dp.text(c, codesText().second, 44f, 586f, 17f, Rc.SUB, left); dp.text(c, "Menü öffnen ›", 44f, 620f, 18f, Dc.WHITE, left)
+        // Einspritzkorrektur: üblich ±3,0, zulässig ±4,9 mm³ (Werkstatthandbuch 1KD-FTV)
+        dp.text(c, "Einspritzkorrektur mm³", 1236f, 108f, 18f, Rc.SUB, right)
+        for (i in 0..3) { val y = 148f + i * 39
+            dp.text(c, "Zyl ${i + 1} ›", 972f, y + 5, 17f, Rc.SUB, left)
+            dp.p.style = Paint.Style.FILL
+            for ((w, k) in listOf(6f to Rc.HOT, 4.9f to Rc.GEL, 3f to Rc.GRU)) { dp.p.color = Rc.mix(0xFF0A0D14.toInt(), k, 0.28f); c.drawRect(ZX - w * ZK, y - 6, ZX + w * ZK, y + 6, dp.p) }
+            dp.p.color = 0xB0FFFFFF.toInt(); c.drawRect(ZX - 1, y - 10, ZX + 1, y + 10, dp.p) }
+        rows.forEachIndexed { i, r -> rowTitle(c, r.second, 966f, 514f + i * 49); if (i > 0) rowLine(c, 966f, 1236f, 481f + i * 49) }
+        led.box(c, 24f, 652f, 1232f, 58f, 12f)
+        strip.forEachIndexed { i, s -> dp.text(c, s.second + if (s.first.isEmpty()) "" else " ›", sx(i), 674f, 16f, if (i == 0) Rc.GRU else if (i == 5) Rc.CY else Rc.SUB); if (i > 0) { dp.p.color = Rc.al(Rc.M, 0xC0); c.drawRect(24f + 1232f / 6 * i, 660f, 26f + 1232f / 6 * i, 702f, dp.p) } }
     }
 
-    private fun live(c: Canvas, g: G, size: Float, vy: Float, us: Float) {
-        val v = v(g.key); val d = g.d
-        val col = when (Gauges.colorOf(g.key, d, v)) { ye -> ye; rd -> Dc.RED_HI; else -> Dc.WHITE }
-        led.live(c, d, v)
-        var s = dp.num(v, g.dec); if (g.unit.isEmpty() && v > 0) s = "+$s"
-        led.num(c, s, d.x - 1f, d.y + d.f * vy, d.f * size, col, maxW = d.f * d.ri * 1.78f)
-        if (g.unit.isNotEmpty()) dp.text(c, g.unit, d.x, d.y + d.f * (vy + 0.22f), d.f * us, Dc.SUB)
-    }
+    private fun col(k: String) = when (Gauges.colorOf(k, zone(k), v(k))) { Dc.YELLOW -> Rc.GEL; Dc.RED -> 0xFFFF6A5A.toInt(); else -> Dc.WHITE }
+    private val zones = HashMap<String, Dial>()
+    private fun zone(k: String) = zones.getOrPut(k) { Gauges.of(k).dial(0f, 0f, 50f, 0.1f, 0.7f, 0.1f) }
+    private val filters = HashMap<Int, android.graphics.ColorFilter>()
+    private fun tint(k: String) = col(k).let { if (it == Dc.WHITE) null else filters.getOrPut(it) { android.graphics.LightingColorFilter(it and 0xFFFFFF, 0) } }
 
     override fun drawLive(c: Canvas) {
-        // Sollwert Raildruck als blaue Marke am Rand
-        val rail = gTop[3].d
-        if (!v("railSoll").isNaN()) { c.save(); c.translate(rail.x, rail.y); c.rotate(rail.angle(v("railSoll")))
-        dp.p.style = Paint.Style.FILL; dp.p.color = 0xFF1466FF.toInt()
-        c.drawPath(mark.apply { reset(); moveTo(rail.f * 0.84f, 0f); lineTo(rail.f * 0.99f, -rail.f * 0.06f); lineTo(rail.f * 0.99f, rail.f * 0.06f); close() }, dp.p)
-        c.restore() }
-        for (g in gTop) live(c, g, 0.31f, 0.07f, 0.15f)
-        dp.text(c, "RAILDRUCK × 100 · SOLL ${dp.num(v("railSoll"), 0)}", rail.x, 278f, 16f, Dc.WHITE)
-        for (g in gMid) live(c, g, 0.30f, 0.07f, 0.2f)
-        for (g in zyl) live(c, g, 0.30f, 0.11f, 0f)
-        dp.text(c, "${dp.tens(v("rpm"))} U/min", 1238f, 494f, 18f, Dc.WHITE, Paint.Align.RIGHT)
-        dp.text(c, Obd.runtime(), 1238f, 533f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.gear(), 1238f, 572f, 18f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, Obd.pressure(), 1238f, 611f, 18f, Dc.WHITE, Paint.Align.RIGHT)
-        firstWarning(context, dp, order) { v(it) }?.let {
-            dp.box(c, 26f, 642f, 1228f, 56f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
-            dp.text(c, "!", 56f, 683f, 36f, Dc.WHITE, bold = true)
-            dp.text(c, if (Obd.live) it else "Beispiel: $it", 84f, 678f, 23f, Dc.WHITE, Paint.Align.LEFT, maxW = 1150f)
+        val t = now; val load = v("load"); val vnt = v("vnt"); val rail = v("rail"); val soll = v("railSoll"); hLoad.add(t, load)
+        mitte(c, rail, v("rpm") / 4500f, load / 90f)
+        // Sollwert als helle Marke am Rand des Zifferblatts
+        if (!soll.isNaN()) { c.save(); c.translate(640f, cy); c.rotate(135f + 270f * scale.f(soll)); dp.p.style = Paint.Style.FILL; dp.p.color = Rc.CY; c.drawPath(mark, dp.p); c.restore() }
+        railD.draw(c, if (rail.isNaN()) "–" else "${(rail / 10).toInt() * 10}", 637f, cy + 16f, maxW = 146f)
+        dp.text(c, "Soll", 640f, cy + 134f, 14f, Rc.CY); led.num(c, if (soll.isNaN()) "–" else "${(soll / 10).toInt() * 10}", 638f, cy + 158f, 22f, Rc.mix(Rc.CY, Dc.WHITE, 0.5f))
+        arcLoad.live(c, load / 100f, hLoad.peak(t, 5000) / 100f, glow); arcVnt.live(c, vnt / 100f, Float.NaN, glow)
+        gaenge(c, 100f)
+        for ((k, b) in temps) b.live(c, v(k))
+        batU.live(c, v("bat"), if (col("bat") == Dc.WHITE) Rc.GRU else col("bat")); batD.draw(c, dp.num(v("bat"), 1), 92f, 392f, tint = tint("bat"), maxW = 112f)
+        boostU.live(c, v("boost"), if (col("boost") == Dc.WHITE) Rc.CY else col("boost")); boostD.draw(c, dp.num(v("boost"), 2), 1188f, 392f, tint = tint("boost"), maxW = 112f)
+        zyl.forEachIndexed { i, k -> val x = v(k); val y = 148f + i * 39; if (!x.isNaN()) {
+            val q = when (Gauges.colorOf(k, zone(k), x)) { Dc.YELLOW -> Rc.GEL; Dc.RED -> Rc.HOT; else -> Rc.GRU }; val e = ZX + x.coerceIn(-6f, 6f) * ZK
+            dp.p.style = Paint.Style.FILL; dp.p.color = q; c.drawRect(minOf(ZX, e), y - 6, maxOf(ZX, e), y + 6, dp.p); glow.draw(c, e, y, 15f, q, 0.9f) }
+            led.num(c, (if (x > 0) "+" else "") + dp.num(x, 1), 1236f, y + 7, 20f, col(k), right) }
+        rows.forEachIndexed { i, r -> rowVal(c, dp.num(v(r.first), if (r.first == "inj") 1 else 0), r.third, 1236f, 515f + i * 49, Dc.WHITE) }
+        val w = firstWarning(context, dp, order) { v(it) }
+        if (w == null) strip.forEachIndexed { i, s -> val q = when (i) { 1 -> dp.tens(v("rpm")); 3 -> Obd.runtime(); 4 -> Obd.pressure(); else -> dp.num(v(s.first), 0) }
+            dp.text(c, if (s.third.isEmpty() || q == "–") q else "$q ${s.third}", sx(i), 701f, 21f, Dc.WHITE, bold = true) }
+        else {
+            dp.box(c, 24f, 652f, 1232f, 58f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
+            dp.text(c, "!", 54f, 694f, 36f, Dc.WHITE, bold = true)
+            dp.text(c, if (Obd.live) w else "Beispiel: $w", 82f, 689f, 23f, Dc.WHITE, left, maxW = 1150f)
         }
     }
-    private val mark = android.graphics.Path()
-    private val order = (zyl + gTop + gMid).map { it.key }
+    private val mark = android.graphics.Path().apply { moveTo(147f, 0f); lineTo(166f, -7f); lineTo(166f, 7f); close() }
+    private companion object { const val ZX = 1108f; const val ZK = 10.4f }
 }
 
 /** Kasten „Fehlercodes“: Hauptzeile und Zusatz. */

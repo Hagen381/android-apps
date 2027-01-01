@@ -209,7 +209,8 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     }
 
     /** Ein Durchgang: Einspritzmenge, Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel und jedes zweite Mal ein langsamer. */
-    fun step() {
+    fun step(fast: Boolean = false) {
+        if (fast) { quick(); return }
         val b = blocks.map { it.id }; val have = b + pids
         val s = have.filter { it != Blocks.INJ && it != Blocks.GEAR && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
         // Einspritzmenge zuerst: Der Verbrauch wird mit der Drehzahl gerechnet
@@ -220,6 +221,19 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         if (c.isNotEmpty() && n % 2 == 0) now += c[calm++ % c.size]
         // Tempo zweimal je Durchgang, damit der Tacho flüssiger läuft
         now += have.filter { it == 0x0D }
+        run(now)
+    }
+    /** Für die bewegte Seite „Motor“: Drehzahl zweimal, dazu Ladedruck, Gaspedal, Menge, Tempo und Gang; von den übrigen nur einen je Durchgang, damit die Warnungen weiter alles bekommen. */
+    private fun quick() {
+        val have = blocks.map { it.id } + pids; val live = listOf(0x0C, 0x0B, 0x49, Blocks.INJ, 0x0C, 0x0D, Blocks.GEAR)
+        // Soll- und Ist-Druck gehören zusammen, sonst vergleicht die Warnung Werte aus verschiedenen Augenblicken
+        val rest = have.filter { it !in live && it !in Pids.rare && it != 0xDF }
+        val now = ArrayList(live.filter { it in have })
+        if (n % 300 == 0) now += have.filter { it in Pids.rare }
+        if (rest.isNotEmpty()) { val r = rest[slow++ % rest.size]; now += r; if (r == 0x23 && 0xDF in have) now += 0xDF }
+        run(now)
+    }
+    private fun run(now: List<Int>) {
         var got = false
         for (id in now) {
             val x = blocks.firstOrNull { it.id == id }

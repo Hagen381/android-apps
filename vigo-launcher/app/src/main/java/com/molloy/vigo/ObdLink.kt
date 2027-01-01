@@ -127,7 +127,7 @@ object ObdLink {
                     if (!s.adapter() || !s.ecu()) return 3
                     s.ids21 = ids; status = if (stop) "Abgebrochen, wieder verbunden" else done[0]; elm?.quiet = true
                 }
-                s.step()
+                s.step(Obd.fast)
                 if (SystemClock.elapsedRealtime() - codesAt > 300_000) { s.codes(); codesAt = SystemClock.elapsedRealtime(); Obd.price = Tankbuch.all(c).lastOrNull()?.price ?: Float.NaN }
             }
             log("Auto antwortet nicht mehr"); Obd.link(Obd.ADAPTER)

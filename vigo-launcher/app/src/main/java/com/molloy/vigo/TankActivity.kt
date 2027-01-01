@@ -31,7 +31,7 @@ class TankActivity : Activity() {
         page = TankPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
-        placeTabs(root, 2) { if (it == 1) startActivity(Intent(this, TelemetryActivity::class.java)); finish(); overridePendingTransition(0, 0) }
+        placeTabs(root, 2)
         placeBadge(root)
         dialTap(root, page.tank, "Reichweite") { stats(0) }
         dialTap(root, page.cons, "Verbrauch") { stats(1) }

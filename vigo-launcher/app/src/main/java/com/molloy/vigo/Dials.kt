@@ -243,11 +243,31 @@ abstract class DialPage(ctx: Context) : View(ctx) {
     private val shown = HashMap<String, Float>()
     private var running = false
     protected open val frameMs = 40L
-    fun value(key: String, v: Float) { target[key] = v; if (key !in shown) shown[key] = v; if (!running) { running = true; postDelayed(step, frameMs) } }
+    /** Gerade Bewegung bis zum nächsten Messwert statt schnellem Nachlaufen: wirkt bei einem Wert je Sekunde ruhiger. */
+    protected open val ramp = false
+    /** Läuft ständig weiter (drehendes Zahnrad); nur solange die Seite zu sehen ist. */
+    var play = false
+        set(x) { field = x; if (x) wake() }
+    /** Vor jedem Bild, solange die Seite läuft. */
+    protected open fun onFrame() {}
+    private class Ramp(var from: Float, var to: Float, var t0: Long, var ms: Long)
+    private val ramps = HashMap<String, Ramp>()
+    private fun wake() { if (!running) { running = true; postDelayed(step, frameMs) } }
+    fun value(key: String, v: Float) {
+        if (ramp) {
+            val t = android.os.SystemClock.elapsedRealtime(); val r = ramps[key]
+            if (r == null) { ramps[key] = Ramp(v, v, t, 1); shown[key] = v }
+            else if (r.to != v) { r.ms = (t - r.t0).coerceIn(50, 700); r.from = shown[key] ?: v; if (r.from.isNaN() || v.isNaN()) { r.from = v; shown[key] = v }; r.to = v; r.t0 = t }
+        } else { target[key] = v; if (key !in shown) shown[key] = v }
+        wake()
+    }
     protected fun v(key: String) = shown[key] ?: 0f
     private val step = object : Runnable {
         override fun run() {
-            var more = false
+            var more = play
+            if (play) onFrame()
+            if (ramp) { val now = android.os.SystemClock.elapsedRealtime()
+                for ((k, r) in ramps) { val f = (now - r.t0).toFloat() / r.ms; if (f < 1f) { shown[k] = r.from + (r.to - r.from) * f; more = true } else shown[k] = r.to } }
             for ((k, t) in target) {
                 val s = shown[k] ?: t; val diff = t - s
                 if (abs(diff) > max(abs(t) * 0.002f, 0.004f)) { shown[k] = s + diff * 0.22f; more = true } else shown[k] = t
@@ -297,7 +317,7 @@ fun Activity.plateButton(s: String, onClick: () -> Unit): TextView = TextView(th
 }
 
 /** Umschalter der Fahrzeug-Seiten; [sel] = gezeigte Seite, Tippen auf eine andere ruft [onPick] mit ihrer Nummer. */
-fun Context.vehicleTabs(sel: Int, onPick: (Int) -> Unit) = segTabs(listOf("Tacho", "Telemetrie", "Tank"), sel, onPick)
+fun Context.vehicleTabs(sel: Int, onPick: (Int) -> Unit) = segTabs(listOf("Tacho", "Telemetrie", "Tank", "Motor"), sel, onPick)
 fun Context.segTabs(names: List<String>, sel: Int, onPick: (Int) -> Unit): LinearLayout = LinearLayout(this).apply {
     val q = dp(3); setPadding(q, q, q, q); background = sportPlate()
     names.forEachIndexed { i, s ->
@@ -309,7 +329,12 @@ fun Context.segTabs(names: List<String>, sel: Int, onPick: (Int) -> Unit): Linea
     }
 }
 /** Lage des Umschalters: neben dem Haus, auf allen Seiten gleich. */
-fun Activity.placeTabs(root: FrameLayout, sel: Int, onPick: (Int) -> Unit) = place(root, vehicleTabs(sel, onPick), 100, 12, 414, 46)
+fun Activity.placeTabs(root: FrameLayout, sel: Int) = place(root, vehicleTabs(sel) { i ->
+    // Der Tacho bleibt als unterste Seite offen, die anderen wechseln sich darüber ab
+    if (i != 0) startActivity(android.content.Intent(this, arrayOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java)[i]).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    if (sel != 0) finish()
+    overridePendingTransition(0, 0)
+}, 100, 12, 480, 46)
 
 /** Knopf ohne Kasten für die LED-Seiten. */
 fun Activity.flatButton(s: String, onClick: () -> Unit): TextView = plateButton(s, onClick).apply { background = tapArea(12f) }

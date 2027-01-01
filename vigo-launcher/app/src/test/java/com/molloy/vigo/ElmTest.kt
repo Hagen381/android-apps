@@ -119,6 +119,23 @@ class ElmTest {
         repeat(3) { w.sent.clear(); repeat(12) { o.step() }; assertEquals(12, w.sent.count { it == "21AD" }); assertEquals(12, w.sent.count { it == "210C1" }); assertEquals(12, w.sent.count { it == "21B5" }); assertEquals(24, w.sent.count { it == "210D1" })
             for (q in listOf("210B", "21DD", "21DF", "21DE", "21B5", "21041", "21051", "210F1", "21101", "21231", "21421", "21491")) assertTrue(q, q in w.sent) }
     }
+    @Test fun vigoSchnell() {
+        // Motorseite offen: Drehzahl zweimal je Durchgang, Druck und Gaspedal jedes Mal, alle übrigen spätestens nach 12 (keiner fällt aus)
+        val w = SimWire(replies = SimWire.FAHRT, toyo = true); val s = Store(); val o = session(w, s); o.adapter(); o.ecu(false); o.step(true); w.sent.clear(); s.m.clear()
+        repeat(12) { o.step(true) }
+        assertEquals(24, w.sent.count { it == "210C1" }); for (q in listOf("210B", "21491", "21AD", "210D1", "21B5")) assertEquals(q, 12, w.sent.count { it == q })
+        for (q in listOf("21DD", "21DF", "21DE", "21041", "21051", "210F1", "21101", "21231", "21421")) assertTrue(q, q in w.sent)
+        // Soll- und Ist-Raildruck direkt nacheinander
+        assertEquals("21DF", w.sent.filter { it.isNotEmpty() }.let { it[it.indexOf("21231") + 1] })
+        for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertEquals(c, "21", c.take(2))
+        assertEquals(2102.25f, s.m["rpm"]!!, 0.02f); assertEquals(0, o.misses)
+    }
+    /** Nach 9 s liegt der Verlauf vollständig vor, Lücken bleiben leer. */
+    @Test fun verlauf() {
+        val r = Recent(); val q = FloatArray(9); r.fill(5000, 8000, q); assertTrue(q.all { it.isNaN() })
+        for (i in 0..90) r.add(1000L + i * 100, i.toFloat()); r.fill(10_000, 8000, q); assertEquals(90f, q[8], 0.01f); assertEquals(10f, q[0], 0.01f); assertEquals(50f, q[4], 0.01f)
+        assertEquals(90f, r.peak(10_000, 5000), 0f); r.fill(14_000, 8000, q); assertTrue(q[8].isNaN()); assertEquals(50f, q[0], 0.01f)
+    }
     @Test fun stoertext() {
         assertEquals(listOf("410C0BB8"), Elm.clean("010C\rSEARCHING...410C0BB8\r\r", "010C"))
         assertEquals(emptyList<IntArray>(), Elm.data(listOf("NO DATA", "?", "410", "<DATA ERROR"), 0x41, 0x0C)); assertEquals(0, Elm.data(null, 0x41).size)

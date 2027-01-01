@@ -65,6 +65,7 @@
         <activity android:name=".KmActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TankEntryActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TelemetryActivity" android:screenOrientation="landscape" android:exported="false" />
+        <activity android:name=".MotorActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name=".TachoActivity" android:screenOrientation="landscape" android:exported="false" />
         <service android:name=".KeysService" android:exported="false"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
