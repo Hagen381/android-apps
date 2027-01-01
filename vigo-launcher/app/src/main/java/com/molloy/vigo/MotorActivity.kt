@@ -36,7 +36,7 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
     /** Große Zahl mit Verlauf darunter. */
     private inner class Feld(val key: String, val unit: String, val x: Float, val y: Float, size: Float, col: Int, val txt: (Float) -> String, kx: Float, ky: Float, kw: Float, kh: Float, f: (Float) -> Float) {
         val digits = ChromeDigits(context, size, col); val curve = Kurve(kx, ky, kw, kh, col, f); val past = Recent()
-        fun base(c: Canvas) { dp.text(c, unit, x, y + 26, 17f, Rc.SUB); curve.base(c) }
+        fun base(c: Canvas) { dp.text(c, unit, x, y + 27, 19f, Rc.SUB); curve.base(c) }
         fun live(c: Canvas) { val q = v(key); past.add(now, q); curve.live(c, past); digits.draw(c, txt(q), x, y, maxW = 196f) }
     }
     private fun n(d: Int) = { q: Float -> dp.num(q, d) }
@@ -44,29 +44,29 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
     private val lph = Feld("lph", "l/h", 170f, 384f, 44f, Rc.GEL, n(1), 40f, 420f, 240f, 42f) { it / 22f }
     private val boost = Feld("boost", "bar", 160f, 576f, 62f, Rc.CY, n(2), 40f, 614f, 288f, 76f) { it / 1.3f }
     private val pedal = Feld("pedal", "%", 1120f, 174f, 74f, Rc.GRU, n(0), 968f, 212f, 272f, 64f) { it / 100f }
-    private val rpm = Feld("rpm", "U/min", 1110f, 384f, 42f, Rc.VIO, { dp.tens(it) }, 1000f, 420f, 240f, 42f) { it / 4500f }
-    private val felder = listOf(kmh, lph, boost, pedal, rpm)
-    private val keys = felder.map { it.key } + temps.map { it.first }
+    private val load = Feld("load", "%", 1110f, 384f, 46f, Rc.VIO, n(0), 1000f, 420f, 240f, 42f) { it / 100f }
+    private val felder = listOf(kmh, lph, boost, pedal, load)
+    private val keys = felder.map { it.key } + "rpm" + temps.map { it.first }
 
     fun start() { for (f in felder) f.past.seed(now - 100, 7900, Obd.series(f.key, 8, 41)); onFrame(); play = true }
     /** Werte bei jedem Bild holen; ein neuer Messwert wird bis zum nächsten weich angefahren. */
     public override fun onFrame() { for (k in keys) value(k, Obd.get(k)) }
     fun check() { for (k in keys) Alarms.check(context, Gauges.of(k), Obd.get(k), Obd.live) }
 
-    override val taps = listOf(Tap("kmh", "Tempo", 30, 82, 300, 202), Tap("lph", "Verbrauch", 30, 308, 266, 160), Tap("boost", "Turbo", 30, 492, 300, 208), Tap("pedal", "Gaspedal", 950, 82, 300, 202), Tap("rpm", "Drehzahl", 984, 308, 266, 160)) +
+    override val taps = listOf(Tap("kmh", "Tempo", 30, 82, 300, 202), Tap("lph", "Verbrauch", 30, 308, 266, 160), Tap("boost", "Turbo", 30, 492, 300, 208), Tap("pedal", "Gaspedal", 950, 82, 300, 202), Tap("load", "Motorlast", 984, 308, 266, 160)) +
         temps.mapIndexed { i, (k, _) -> Tap(k, k, 990, 498 + i * 43, 258, 42) }
 
-    override fun drawFace(c: Canvas) { dp.text(c, "U/min ›", 640f, cy + 142f, 15f, Rc.SUB) }
-    override fun drawHub(c: Canvas) { dp.text(c, "GANG", 640f, cy - 38f, 14f, Rc.SUB) }
+    override fun drawFace(c: Canvas) { dp.text(c, "U/min ›", 640f, cy + 143f, 17f, Rc.SUB) }
+    override fun drawHub(c: Canvas) { dp.text(c, "GANG", 640f, cy - 38f, 16f, Rc.SUB) }
     override fun drawBase(c: Canvas) {
         ground(c)
         dp.text(c, if (Obd.live) Obd.label else "Nur Beispielwerte", 1040f, 42f, 17f, if (Obd.live) Dc.SUB else Dc.YELLOW, Paint.Align.RIGHT)
         tafel(c, -1, 76f, 290f, Rc.M, "Tempo"); tafel(c, -1, 302f, 474f, Rc.GEL, "Verbrauch"); tafel(c, -1, 486f, 706f, Rc.CY, "Turbo")
-        tafel(c, 1, 76f, 290f, Rc.GRU, "Gaspedal"); tafel(c, 1, 302f, 474f, Rc.VIO, "Drehzahl"); tafel(c, 1, 486f, 706f, Rc.GREY, "")
+        tafel(c, 1, 76f, 290f, Rc.GRU, "Gaspedal"); tafel(c, 1, 302f, 474f, Rc.VIO, "Motorlast"); tafel(c, 1, 486f, 706f, Rc.GREY, "")
         arcBoost.base(c); arcPedal.base(c)
         for (f in felder) f.base(c)
         for ((_, b) in temps) b.base(c)
-        dp.text(c, "Kurven: letzte 8 Sekunden", 1002f, 696f, 14f, 0xFF8791A3.toInt(), Paint.Align.LEFT)
+        dp.text(c, "Kurven: letzte 8 Sekunden", 1002f, 697f, 15f, 0xFFB4BDCD.toInt(), Paint.Align.LEFT)
     }
     override fun drawLive(c: Canvas) {
         val t = now; val r = v("rpm"); val b = v("boost")

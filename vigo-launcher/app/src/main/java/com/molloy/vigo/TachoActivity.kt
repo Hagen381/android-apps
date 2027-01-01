@@ -90,7 +90,7 @@ class TachoActivity : Activity() {
             page.refreshObd()
             page.play = gps.speed > 1f || Obd.get("rpm") > 0f
             shownPage?.let { gps.fill(it); it.refresh() }
-            page.trip = log.meters
+            page.trip = log.meters; Weather.askIfOld(this@TachoActivity) { }
             if (n++ % 2 == 0) askNav()
             h.postDelayed(this, 1000)
         }
@@ -141,15 +141,15 @@ class TachoActivity : Activity() {
 class TachoPage(ctx: Context) : RingPage(ctx) {
     override val frameMs = 40L
     override val scale = Scale(0f, 180f, 20f, 4)
-    override val hubR = 88f
-    override val dialFs = 20f
-    override val dialLr = 0.635f
+    override val hubR = 99f
+    override val dialFs = 18f
+    override val dialLr = 0.66f
     private val arcRpm = Bogen(cy, 128f, 232f, 44) { Rc.rpm(it) }
     private val arcCons = Bogen(cy, 52f, -52f, 44) { Rc.cons(it) }
     private val rpmU = uhr(238f, 186f, 90f, Scale(0f, 5000f, 1000f, 4, 1000f, 4300f))
     private val tankU = uhr(224f, 391f, 70f, Scale(0f, 4f, 1f, 2, low = 0.5f, labels = listOf("E", "", "½", "", "F")), 14f)
     private val consU = uhr(1056f, 391f, 70f, Scale(0f, 20f, 5f, 5))
-    private val tempo = ChromeDigits(ctx, 62f, Rc.M); private val gang = ChromeDigits(ctx, 40f, Rc.M)
+    private val tempo = ChromeDigits(ctx, 84f, Rc.M)
     private val num = ChromeDigits(ctx, 36f, Rc.GRU); private val num2 = ChromeDigits(ctx, 36f, Rc.GEL)
     private val art = SlopeArt()
     private val tb = TankLive(ctx)
@@ -158,6 +158,8 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
     var trip = 0.0
     var slope = "0 %"
     var alt = "– m"
+    /** Außentemperatur vom Wetterdienst. */
+    var temp: () -> Int? = { Weather.now() }
     private var icon: Bitmap? = null
     private var title = "Keine Navigation"; private var text = ""; private var eta = "–"; private var etaSub = ""
     private val arrow = ctx.getDrawable(R.drawable.ic_nav)!!.mutate()
@@ -171,31 +173,29 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         ip.colorFilter = if (b != null && Color.alpha(b.getPixel(0, 0)) < 40) tint else null
         invalidate()
     }
-    fun refreshObd() { for (k in listOf("rpm", "tank", "cons", "avg", "avgTank", "used", "cost")) { val x = tb.value(k) ?: Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, tb.real(k)) }; if (tb.changed()) redrawBase() else invalidate() }
+    fun refreshObd() { for (k in listOf("rpm", "tank", "cons", "avg", "avgTank", "cool")) { val x = tb.value(k) ?: Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, tb.real(k)) }; if (tb.changed()) redrawBase() else invalidate() }
     fun direction() = directionText(heading)
 
     override val taps = listOf(Tap("rpm", "Drehzahl", 30, 82, 310, 202), Tap("tank", "Tank", 30, 308, 266, 160), Tap("cons", "Verbrauch", 984, 308, 266, 160), Tap("nav", "Navigation", 930, 82, 320, 202)) +
-        listOf("avg", "used", "cost", "speed").mapIndexed { i, k -> Tap(k, k, 32, 494 + i * 50, 290, 48) } +
+        listOf("avg", "cool", "", "speed").withIndex().filter { it.value.isNotEmpty() }.map { (i, k) -> Tap(k, k, 32, 494 + i * 50, 290, 48) } +
         listOf("avgTank", "height", "slope").mapIndexed { i, k -> Tap(k, k, 958, if (i == 2) 644 else 494 + i * 50, 290, 48) }
 
-    override fun drawFace(c: Canvas) { dp.text(c, "GANG", 640f, cy + 112f, 13f, Rc.SUB) }
-    override fun drawHub(c: Canvas) { dp.text(c, "km/h ›", 640f, cy + 48f, 17f, Rc.SUB) }
+    override fun drawHub(c: Canvas) { dp.text(c, "km/h ›", 640f, cy + 62f, 20f, Rc.SUB) }
     override fun drawBase(c: Canvas) {
         ground(c); hint(c)
         tafel(c, -1, 76f, 290f, Rc.GRU, "Drehzahl"); tafel(c, -1, 302f, 480f, Rc.M, "Tank"); tafel(c, -1, 492f, 706f, Rc.GREY, "")
         tafel(c, 1, 76f, 290f, Rc.M, "Navigation"); tafel(c, 1, 302f, 480f, Rc.GEL, "Verbrauch"); tafel(c, 1, 492f, 706f, Rc.GREY, "")
         arcRpm.base(c); arcCons.base(c); rpmU.face(c); tankU.face(c); consU.face(c)
-        dp.text(c, "U/min", 92f, 222f, 16f, Rc.SUB); dp.text(c, "km Reichweite", 92f, 424f, 15f, Rc.SUB); dp.text(c, "l/100 km", 1188f, 424f, 15f, Rc.SUB)
-        listOf("Ø Fahrt", "Verbraucht", "Spritkosten", "Strecke").forEachIndexed { i, s -> rowTitle(c, s, 44f, 526f + i * 50); if (i > 0) rowLine(c, 44f, 306f, 493f + i * 50) }
-        listOf("Seit Tanken", "Höhe", "", "Steigung").forEachIndexed { i, s -> if (i == 2) dp.text(c, "Richtung", 976f, 626f, 18f, Rc.SUB, Paint.Align.LEFT) else rowTitle(c, s, 976f, 526f + i * 50); if (i > 0) rowLine(c, 976f, 1236f, 493f + i * 50) }
+        dp.text(c, "U/min", 92f, 223f, 18f, Rc.SUB); dp.text(c, "km Reichweite", 92f, 425f, 16f, Rc.SUB); dp.text(c, "l/100 km", 1188f, 425f, 17f, Rc.SUB)
+        listOf("Ø Fahrt", "Kühlmittel", "", "Strecke").forEachIndexed { i, s -> if (i == 2) dp.text(c, "Außentemperatur", 44f, 626f, 20f, Rc.SUB, Paint.Align.LEFT) else rowTitle(c, s, 44f, 526f + i * 50); if (i > 0) rowLine(c, 44f, 306f, 493f + i * 50) }
+        listOf("Seit Tanken", "Höhe", "", "Steigung").forEachIndexed { i, s -> if (i == 2) dp.text(c, "Richtung", 976f, 626f, 20f, Rc.SUB, Paint.Align.LEFT) else rowTitle(c, s, 976f, 526f + i * 50); if (i > 0) rowLine(c, 976f, 1236f, 493f + i * 50) }
     }
 
     override fun drawLive(c: Canvas) {
         val demo = demoCol(); val t = now
         val rpm = v("rpm"); val cons = v("cons"); val speed = v("speed"); hRpm.add(t, rpm); hCons.add(t, cons)
         mitte(c, speed, speed / 130f, rpm / 3500f)
-        tempo.draw(c, "${speed.roundToInt()}", 637f, cy + 20f, maxW = 158f)
-        gang.draw(c, Obd.gear(), 638f, cy + 148f, tint = demo())
+        tempo.draw(c, "${speed.roundToInt()}", 636f, cy + 30f, maxW = 168f)
         arcRpm.live(c, rpm / 5000f, hRpm.peak(t, 5000) / 5000f, glow); arcCons.live(c, cons / 20f, Float.NaN, glow)
         gaenge(c, 104f)
         rpmU.live(c, rpm, Rc.GRU); num.draw(c, dp.tens(rpm), 90f, 196f, tint = demo(), maxW = 94f)
@@ -205,12 +205,12 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         val b = icon
         if (b != null) c.drawBitmap(b, null, ir, ip) else { arrow.setTint(Dc.DIM); arrow.setBounds(1142, 130, 1222, 210); arrow.draw(c) }
         if (title.length <= 10) led.num(c, title, 1020f, 158f, 34f, maxW = 200f) else dp.text(c, title, 1026f, 156f, 24f, Dc.WHITE, maxW = 196f)
-        dp.center2(c, text, 1026f, 188f, 17f, Rc.SUB, 190f)
-        dp.text(c, "Ankunft $eta", 1236f, 250f, 24f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, etaSub, 1236f, 275f, 16f, Rc.SUB, Paint.Align.RIGHT, maxW = 262f)
+        dp.center2(c, text, 1026f, 188f, 18f, Rc.SUB, 196f)
+        dp.text(c, "Ankunft $eta", 1236f, 250f, 24f, Dc.WHITE, Paint.Align.RIGHT); dp.text(c, etaSub, 1236f, 276f, 18f, Rc.SUB, Paint.Align.RIGHT, maxW = 262f)
         // Fahrt, Tank, Strecke
-        rowVal(c, dp.num(v("avg"), 1), "l/100", 306f, 527f, demo); rowVal(c, dp.num(v("used"), 1), "l", 306f, 577f, demo); rowVal(c, dp.num(v("cost"), 0), "THB", 306f, 627f, demo); rowVal(c, dp.num((trip / 1000).toFloat(), 1), "km", 306f, 677f, Dc.WHITE)
+        rowVal(c, dp.num(v("avg"), 1), "l/100", 306f, 527f, demo); rowVal(c, dp.num(v("cool"), 0), "°C", 306f, 577f, if (!Obd.live) demo else if (v("cool") > 105f) 0xFFFF6A5A.toInt() else if (v("cool") > 100f) Rc.GEL else Dc.WHITE); rowVal(c, temp()?.toString() ?: "–", "°C", 306f, 627f, Dc.WHITE); rowVal(c, dp.num((trip / 1000).toFloat(), 1), "km", 306f, 677f, Dc.WHITE)
         rowVal(c, dp.num(v("avgTank"), 1), "l/100", 1236f, 527f, demoCol(tb.real("avgTank"))); rowVal(c, alt.removeSuffix(" m"), "m", 1236f, 577f, Dc.WHITE)
-        dp.text(c, direction(), 1236f, 627f, 20f, Dc.WHITE, Paint.Align.RIGHT); rowVal(c, slope.removeSuffix(" %"), "%", 1236f, 677f, Dc.WHITE)
+        dp.text(c, direction(), 1236f, 627f, 22f, Dc.WHITE, Paint.Align.RIGHT); rowVal(c, slope.removeSuffix(" %"), "%", 1236f, 677f, Dc.WHITE)
         art.draw(c, 876f, 644f, 90f, 54f, v("slope"), 64f)
         val sp = Gauges.of("speed")
         if (Alarms.image(context, sp) && Alarms.active(context, sp, speed)) {

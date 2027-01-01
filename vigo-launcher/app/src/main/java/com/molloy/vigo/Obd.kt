@@ -47,7 +47,9 @@ object Obd : ObdSink {
     }
 
     @Synchronized override fun put(key: String, v: Float) {
-        val t = ms(); raw(key, v, t)
+        val t = ms()
+        if (key == "pedal") { Pedal.learn(v, recent("rpm", 6000) == 0f); raw(key, Pedal.pct(v), t); return }
+        raw(key, v, t)
         when (key) {
             // Ladedruck = Druck im Ansaugrohr minus Luftdruck draußen
             "gear" -> if (v in 5f..6f) gears = maxOf(gears, v.toInt())
@@ -110,7 +112,6 @@ object Obd : ObdSink {
     /** Eingelegter Gang der Automatik; null = unbekannt oder Motor aus. */
     fun gearNow(): Int? = recent("gear", 6000)?.toInt()?.takeIf { it in 1..6 && (recent("rpm", 6000) ?: 0f) > 0f }
     fun gear() = if (!live) "4" else gearNow()?.toString() ?: "–"
-    fun pressure() = if (!live) "1008 hPa" else fresh("baro").let { if (it.isNaN()) "–" else "${(it * 10).toInt()} hPa" }
     val status: List<Pair<String, String>> get() = if (live) listOf("Motorlampe" to when (lamp) { true -> "an"; false -> "aus"; null -> "–" }, "Gespeicherte Codes" to if (codesRead) "${stored.size}" else "–",
             "Vorläufige Codes" to if (pendingRead) "${pending.size}" else "–", "Strecke mit Motorlampe an" to n("kmMil", "km"), "Strecke seit dem letzten Löschen" to n("kmClear", "km"), "Motorlaufzeit" to runtime())
         else listOf("Motorlampe" to "an", "Gespeicherte Codes" to "1", "Vorläufige Codes" to "1", "Strecke seit dem letzten Löschen" to "1240 km", "Motorlaufzeit" to "42 min")

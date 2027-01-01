@@ -35,7 +35,7 @@ class SeitenBildTest {
         addView(ctx.tileRow(listOf(R.drawable.ic_speed to "Fahrzeug", R.drawable.ic_nav to "Navigation", R.drawable.ic_music to "Musik", R.drawable.ic_cast to "Mirror", R.drawable.ic_light to "Glow").map { (r, t) -> r to (t to { }) }),
             android.widget.FrameLayout.LayoutParams(1228, 118).apply { leftMargin = 26; topMargin = 578 }) } }
 
-    @Test fun tacho() = both("tacho") { tabs(0, TachoPage(ctx).apply {
+    @Test fun tacho() = both("tacho") { tabs(0, TachoPage(ctx).apply { temp = { 31 };
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") }) }
     /** Ganze Seite mit allen Knöpfen, so wie sie auf dem Radio steht. */

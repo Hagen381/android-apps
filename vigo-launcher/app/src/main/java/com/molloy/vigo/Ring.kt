@@ -21,7 +21,8 @@ object Rc {
     const val HOT = 0xFFFF3C28.toInt()
     const val BLA = 0xFF5AAAFF.toInt()
     const val GREY = 0xFF96ACD7.toInt()
-    const val SUB = 0xFFC4CAD6.toInt()
+    /** Beschriftungen: hell, damit sie auch in der Sonne lesbar sind. */
+    const val SUB = 0xFFE6EAF2.toInt()
     val VIO get() = mix(M, 0xFFBE5AFF.toInt(), 0.5f)
     fun mix(a: Int, b: Int, t: Float) = LedPainter.mix(a, b, t)
     fun al(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
@@ -225,7 +226,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         p.shader = LinearGradient(x, 0f, 640f, 0f, intArrayOf(Rc.al(k, 0x36), Rc.al(k, 0), Rc.al(k, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null
         neon(c, q, k)
         p.color = k; c.drawPath(poly(x, y0 + 18, x, y0 + 46, x - d * 5, y0 + 42, x - d * 5, y0 + 22), p)
-        if (title.isNotEmpty()) dp.text(c, "$title ›", x - d * 20, y0 + 32, 18f, Rc.SUB, if (d < 0) left else right)
+        if (title.isNotEmpty()) dp.text(c, "$title ›", x - d * 20, y0 + 33, 20f, Rc.SUB, if (d < 0) left else right)
     }
     /** Zifferblatt, Nabe und Zahnrad liegen als eigene Bilder bereit, weil sich dazwischen etwas bewegt. */
     private class Art(val gear: Bitmap, val halo: Bitmap, val front: Bitmap, val hub: Bitmap)
@@ -314,9 +315,9 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
             if (z.isEmpty()) Rc.CY else when (z.firstOrNull { q -> v >= q.from && v < q.to }?.color) { Dc.GREEN -> Rc.GRU; Dc.YELLOW -> Rc.GEL; Dc.RED -> Rc.HOT; else -> Rc.BLA } }
         private val l = FloatArray(n * 4).also { for (i in 0 until n) { it[i * 4] = x + i * 11 + 4f; it[i * 4 + 1] = y + 8; it[i * 4 + 2] = x + i * 11 + 4f; it[i * 4 + 3] = y + 17 } }
         private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 7f }
-        fun base(c: Canvas) { dp.text(c, "$title ›", x, y, 17f, Rc.SUB, left); for (i in 0 until n) { lp.color = Rc.al(cols[i], 0x2E); c.drawLines(l, i * 4, 4, lp) } }
+        fun base(c: Canvas) { dp.text(c, "$title ›", x, y, 19f, Rc.SUB, left); for (i in 0 until n) { lp.color = Rc.al(cols[i], 0x2E); c.drawLines(l, i * 4, 4, lp) } }
         fun live(c: Canvas, v: Float) {
-            led.num(c, if (v.isNaN()) "–" else "${v.roundToInt()}°", x + w, y + 1, 21f, if (v.isNaN()) Rc.SUB else Rc.mix(cols[(((v - lo) / (hi - lo)).coerceIn(0f, 0.999f) * n).toInt()], Color.WHITE, 0.6f), right)
+            led.num(c, if (v.isNaN()) "–" else "${v.roundToInt()}°", x + w, y + 1, 23f, if (v.isNaN()) Rc.SUB else Rc.mix(cols[(((v - lo) / (hi - lo)).coerceIn(0f, 0.999f) * n).toInt()], Color.WHITE, 0.6f), right)
             if (v.isNaN()) return
             val end = (((v - lo) / (hi - lo)).coerceIn(0f, 1f) * n).roundToInt(); var i = 0
             while (i < end) { var j = i; while (j < end - 1 && cols[j + 1] == cols[i]) j++; lp.color = Rc.mix(cols[i], Color.WHITE, 0.15f); c.drawLines(l, i * 4, (j - i + 1) * 4, lp); i = j + 1 }
@@ -325,12 +326,12 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     }
 
     /** Zeile „Name ›  Wert Einheit“ in einer Tafel. */
-    protected fun rowTitle(c: Canvas, s: String, x0: Float, y: Float) = dp.text(c, "$s ›", x0, y, 18f, Rc.SUB, left)
+    protected fun rowTitle(c: Canvas, s: String, x0: Float, y: Float) = dp.text(c, "$s ›", x0, y, 20f, Rc.SUB, left)
     protected fun rowLine(c: Canvas, x0: Float, x1: Float, y: Float) { p.style = Paint.Style.FILL; p.color = 0x1CFFFFFF; c.drawRect(x0, y, x1, y + 1, p) }
     protected fun rowVal(c: Canvas, s: String, unit: String, x1: Float, y: Float, col: Int) {
-        val u = if (unit.isEmpty()) 0f else dp.width(unit, 15f) + 6f
-        if (unit.isNotEmpty()) dp.text(c, unit, x1, y, 15f, 0xFF9AA6BE.toInt(), right)
-        led.num(c, s, x1 - u, y, 24f, col, right)
+        val u = if (unit.isEmpty()) 0f else dp.width(unit, 17f) + 6f
+        if (unit.isNotEmpty()) dp.text(c, unit, x1, y, 17f, 0xFFC4CDE0.toInt(), right)
+        led.num(c, s, x1 - u, y, 25f, col, right)
     }
     /** Kleine runde Uhr in einer Tafel. */
     protected fun uhr(x: Float, y: Float, r: Float, s: Scale, fs: Float = r * 0.19f) = Blatt(dp, led, x, y, r, s, fs, 0.58f, 0.8f, 0.2f, 0.12f)

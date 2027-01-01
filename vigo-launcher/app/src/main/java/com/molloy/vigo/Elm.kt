@@ -223,9 +223,9 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         now += have.filter { it == 0x0D }
         run(now)
     }
-    /** Für die bewegte Seite „Motor“: Drehzahl zweimal, dazu Ladedruck, Gaspedal, Menge, Tempo und Gang; von den übrigen nur einen je Durchgang, damit die Warnungen weiter alles bekommen. */
+    /** Für die bewegte Seite „Motor“: Drehzahl zweimal, dazu Ladedruck, Gaspedal, Menge, Motorlast, Tempo und Gang; von den übrigen nur einen je Durchgang, damit die Warnungen weiter alles bekommen. */
     private fun quick() {
-        val have = blocks.map { it.id } + pids; val live = listOf(0x0C, 0x0B, 0x49, Blocks.INJ, 0x0C, 0x0D, Blocks.GEAR)
+        val have = blocks.map { it.id } + pids; val live = listOf(0x0C, 0x0B, 0x49, Blocks.INJ, 0x0C, 0x04, 0x0D, Blocks.GEAR)
         // Soll- und Ist-Druck gehören zusammen, sonst vergleicht die Warnung Werte aus verschiedenen Augenblicken
         val rest = have.filter { it !in live && it !in Pids.rare && it != 0xDF }
         val now = ArrayList(live.filter { it in have })

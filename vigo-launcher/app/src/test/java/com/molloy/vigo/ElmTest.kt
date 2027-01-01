@@ -123,12 +123,20 @@ class ElmTest {
         // Motorseite offen: Drehzahl zweimal je Durchgang, Druck und Gaspedal jedes Mal, alle übrigen spätestens nach 12 (keiner fällt aus)
         val w = SimWire(replies = SimWire.FAHRT, toyo = true); val s = Store(); val o = session(w, s); o.adapter(); o.ecu(false); o.step(true); w.sent.clear(); s.m.clear()
         repeat(12) { o.step(true) }
-        assertEquals(24, w.sent.count { it == "210C1" }); for (q in listOf("210B", "21491", "21AD", "210D1", "21B5")) assertEquals(q, 12, w.sent.count { it == q })
-        for (q in listOf("21DD", "21DF", "21DE", "21041", "21051", "210F1", "21101", "21231", "21421")) assertTrue(q, q in w.sent)
+        assertEquals(24, w.sent.count { it == "210C1" }); for (q in listOf("210B", "21491", "21AD", "210D1", "21B5", "21041")) assertEquals(q, 12, w.sent.count { it == q })
+        for (q in listOf("21DD", "21DF", "21DE", "21051", "210F1", "21101", "21231", "21421")) assertTrue(q, q in w.sent)
         // Soll- und Ist-Raildruck direkt nacheinander
         assertEquals("21DF", w.sent.filter { it.isNotEmpty() }.let { it[it.indexOf("21231") + 1] })
         for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertEquals(c, "21", c.take(2))
         assertEquals(2102.25f, s.m["rpm"]!!, 0.02f); assertEquals(0, o.misses)
+    }
+    /** Gaspedal: losgelassen 0 %, Vollanschlag wird bei stehendem Motor gelernt, ein Ausreißer zählt nicht. */
+    @Test fun gaspedal() {
+        Pedal.reset(); assertEquals(0f, Pedal.pct(15.7f), 0f); assertEquals(50f, Pedal.pct(48f), 0.1f)
+        for (x in listOf(40f, 60f, 60f)) Pedal.learn(x, false); assertTrue(Pedal.full.isNaN())
+        for (x in listOf(16f, 55f, 70f, 76f, 76f, 30f)) Pedal.learn(x, true); assertEquals(76f, Pedal.full, 0f); assertEquals(100f, Pedal.pct(76f), 0f); assertEquals(0f, Pedal.pct(12f), 0f)
+        Pedal.learn(95f, false); Pedal.learn(20f, false); assertEquals(76f, Pedal.full, 0f)
+        Pedal.learn(78f, false); Pedal.learn(78f, false); assertEquals(78f, Pedal.full, 0f); Pedal.reset()
     }
     /** Nach 9 s liegt der Verlauf vollständig vor, Lücken bleiben leer. */
     @Test fun verlauf() {

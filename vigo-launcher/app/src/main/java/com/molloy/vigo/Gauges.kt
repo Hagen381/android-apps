@@ -52,7 +52,7 @@ object Gauges {
             related = listOf("boost", "rpm", "iat", "load")),
         GaugeDef("iat", "ANSAUGLUFT", "°C", 0, 0f, 100f, 20f, 4, listOf(Zone(0f, 60f, g), Zone(60f, 75f, y), Zone(75f, 999f, r)),
             info = "Temperatur der Luft am Ansaugrohr. Heiße Luft kostet Leistung. $PH", related = listOf("cool", "boost", "maf"), alarm = AlarmDef(75f, 1f, 40f, 100f)),
-        GaugeDef("pedal", "GASPEDAL", "%", 0, 0f, 100f, 20f, 4, info = "Stellung des Gaspedals. Laut Handbuch zeigt der Sensor auch losgelassen etwa 8 bis 28 % an, bei deinem Vigo sind es 16 %.", related = listOf("load", "boost", "rpm")),
+        GaugeDef("pedal", "GASPEDAL", "%", 0, 0f, 100f, 20f, 4, info = "Stellung des Gaspedals. Losgelassen sind es 0 %. Den Vollanschlag lernt das Radio, wenn du bei Zündung an und Motor aus einmal ganz durchtrittst.", related = listOf("load", "boost", "rpm")),
         GaugeDef("fuelT", "DIESELTEMPERATUR", "°C", 0, 0f, 100f, 20f, 4, info = "Temperatur des Diesels an der Hochdruckpumpe. Auf deiner ersten aufgezeichneten Fahrt waren es 42 bis 56 °C.", related = listOf("cool", "rail", "inj")),
         GaugeDef("vnt", "TURBOSTEUERUNG", "%", 0, 0f, 100f, 20f, 4, info = "Stellung der verstellbaren Turboschaufeln. Sie arbeitet laut Handbuch im ganzen Bereich von 0 bis 100 %, eine feste Grenze gibt es nicht.", related = listOf("boost", "rpm", "pedal")),
         GaugeDef("alt", "LICHTMASCHINE", "%", 0, 0f, 100f, 20f, 4, listOf(Zone(0f, 85f, g), Zone(85f, 101f, y)),
