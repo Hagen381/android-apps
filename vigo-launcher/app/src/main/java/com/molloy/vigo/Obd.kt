@@ -48,7 +48,7 @@ object Obd : ObdSink {
 
     @Synchronized override fun put(key: String, v: Float) {
         val t = ms()
-        if (key == "pedal") { Pedal.learn(v); raw(key, Pedal.pct(v), t); return }
+        if (key == "pedal") { raw(key, Pedal.pct(v), t); return }
         raw(key, v, t)
         when (key) {
             // Ladedruck = Druck im Ansaugrohr minus Luftdruck draußen

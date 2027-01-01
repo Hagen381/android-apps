@@ -130,13 +130,10 @@ class ElmTest {
         for (c in w.sent) if (c.isNotEmpty() && !c.startsWith("AT")) assertEquals(c, "21", c.take(2))
         assertEquals(2102.25f, s.m["rpm"]!!, 0.02f); assertEquals(0, o.misses)
     }
-    /** Gaspedal: losgelassen 0 %, Vollanschlag 69 % ergibt 100 %, ein höherer rückt nach, ein Ausreißer zählt nicht. */
+    /** Gaspedal: losgelassen 0 %, ganz durchgetreten (am Auto 67 bis 69 %) immer 100 %. */
     @Test fun gaspedal() {
-        Pedal.reset(); assertEquals(0f, Pedal.pct(15.7f), 0f); assertEquals(50f, Pedal.pct(42.25f), 0.1f); assertEquals(100f, Pedal.pct(68.6f), 0f)
-        for (x in listOf(40f, 60f, 60f)) Pedal.learn(x); assertTrue(Pedal.full.isNaN())
-        for (x in listOf(16f, 55f, 70f, 76f, 76f, 30f)) Pedal.learn(x); assertEquals(76f, Pedal.full, 0f); assertEquals(100f, Pedal.pct(76f), 0f); assertEquals(0f, Pedal.pct(12f), 0f)
-        Pedal.learn(95f); Pedal.learn(20f); assertEquals(76f, Pedal.full, 0f)
-        Pedal.learn(78f); Pedal.learn(78f); assertEquals(78f, Pedal.full, 0f); Pedal.reset()
+        for (x in listOf(0f, 12f, 15.7f)) assertEquals(0f, Pedal.pct(x), 0f); for (x in listOf(66.7f, 69.4f, 100f)) assertEquals(100f, Pedal.pct(x), 0f)
+        assertEquals(50f, Pedal.pct(41f), 0.01f); assertTrue(Pedal.pct(Float.NaN).isNaN())
     }
     /** Nach 9 s liegt der Verlauf vollständig vor, Lücken bleiben leer. */
     @Test fun verlauf() {

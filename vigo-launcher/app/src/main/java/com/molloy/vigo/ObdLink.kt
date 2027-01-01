@@ -88,7 +88,7 @@ object ObdLink {
     private fun id(d: UsbDevice) = "%04X:%04X".format(d.vendorId, d.productId)
 
     private fun talk(s: ObdSession): Long {
-        Pedal.load(c); Obd.link(Obd.ADAPTER)
+        Obd.link(Obd.ADAPTER)
         var tries = 0
         while (true) {
             // Bei ausgeschalteter Zündung antwortet das Auto nicht: weiter versuchen, aber nur die ersten Male mitschreiben
