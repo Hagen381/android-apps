@@ -68,6 +68,8 @@ class Recent(private val n: Int = 96) {
     private val t = LongArray(n); private val v = FloatArray(n) { Float.NaN }
     private var i = 0L
     fun add(now: Long, x: Float) { if (i > 0 && now - t[((i - 1) % n).toInt()] < 100) return; t[(i % n).toInt()] = now; v[(i % n).toInt()] = x; i++ }
+    /** Vorgeschichte beim Öffnen der Seite, ältester Wert zuerst. */
+    fun seed(now: Long, ms: Long, a: FloatArray) { if (i == 0L) for (k in a.indices) add(now - ms + ms * k / (a.size - 1), a[k]) }
     fun peak(now: Long, ms: Long): Float { var m = Float.NaN; for (k in 1..min(i, n.toLong())) { val j = ((i - k) % n).toInt(); if (now - t[j] > ms) break; if (!v[j].isNaN() && !(m >= v[j])) m = v[j] }; return m }
     /** Füllt [out] mit Werten von vor [ms] bis jetzt, dazwischen gerade verbunden. */
     fun fill(now: Long, ms: Long, out: FloatArray) {
@@ -147,7 +149,7 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
     private val t = max(3f, r * 0.024f)
     private val line = ring(r * 0.945f - t / 2, r * 0.945f + t / 2); private val hof = ring(r * 0.945f - t * 1.7f, r * 0.945f + t * 1.7f)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val hard = Paint().apply { style = Paint.Style.STROKE }
+    private val hard = Paint().apply { style = Paint.Style.STROKE }; private val soft = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     fun face(c: Canvas) {
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.maskFilter = BlurMaskFilter(r * 0.07f, BlurMaskFilter.Blur.NORMAL); p.alpha = 0xB0; c.drawCircle(x, y + r * 0.02f, r, p); p.maskFilter = null; p.alpha = 255
@@ -170,7 +172,7 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
     fun live(c: Canvas, v: Float, col: Int) {
         if (v.isNaN()) return
         val f = s.f(v); val k = (f * (n - 1)).toInt() + 1
-        hard.strokeWidth = w * 1.06f; hard.color = Rc.al(col, 0x50); c.drawLines(hof, 0, k * 4, hard); hard.color = Rc.mix(col, Color.WHITE, 0.45f); c.drawLines(line, 0, k * 4, hard)
+        hard.strokeWidth = w * 1.06f; hard.color = Rc.al(col, 0x50); c.drawLines(hof, 0, k * 4, hard); soft.strokeWidth = w * 1.25f; soft.color = Rc.mix(col, Color.WHITE, 0.45f); c.drawLines(line, 0, k * 4, soft)
         c.save(); c.translate(x, y); c.rotate(ang(f)); c.drawBitmap(hand, -tail * r - 6f, -hand.height / 2f, p); c.restore()
         if (cap > 0f) { p.color = 0xFF9AA3B3.toInt(); c.drawCircle(x, y, cap * r, p); p.color = 0xFF2B313D.toInt(); c.drawCircle(x, y, cap * r * 0.72f, p); p.color = Color.WHITE }
     }
@@ -299,8 +301,8 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
                 if (i < n) { l[m++] = xx + 2; l[m++] = yy; l[m++] = xx + 2; l[m++] = y + h }
                 if (ok) { u[z++] = xx - 4; u[z++] = ly; u[z++] = xx; u[z++] = yy }; ly = yy; ok = true }
             c.drawLines(l, 0, m, fp)
-            lp.strokeWidth = 9f; lp.color = Rc.al(k, 0x20); c.drawLines(u, 0, z, lp); lp.strokeWidth = 5f; lp.color = Rc.al(k, 0x48); c.drawLines(u, 0, z, lp)
-            lp.strokeWidth = 2.2f; lp.color = Rc.mix(k, Color.WHITE, 0.5f); c.drawLines(u, 0, z, lp)
+            lp.strokeCap = Paint.Cap.BUTT; lp.strokeWidth = 9f; lp.color = Rc.al(k, 0x20); c.drawLines(u, 0, z, lp); lp.strokeWidth = 5f; lp.color = Rc.al(k, 0x48); c.drawLines(u, 0, z, lp)
+            lp.strokeCap = Paint.Cap.ROUND; lp.strokeWidth = 2.2f; lp.color = Rc.mix(k, Color.WHITE, 0.5f); c.drawLines(u, 0, z, lp)
             if (ok) glow.draw(c, x + n * 4f, ly, 15f, k, 1f)
         }
     }
@@ -310,7 +312,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         private val n = (w / 11).toInt(); private val g = Gauges.of(key)
         private val cols = IntArray(n) { val v = lo + (hi - lo) * it / n; val z = g.zones
             if (z.isEmpty()) Rc.CY else when (z.firstOrNull { q -> v >= q.from && v < q.to }?.color) { Dc.GREEN -> Rc.GRU; Dc.YELLOW -> Rc.GEL; Dc.RED -> Rc.HOT; else -> Rc.BLA } }
-        private val l = FloatArray(n * 4).also { for (i in 0 until n) { it[i * 4] = x + i * 11 + 6.2f; it[i * 4 + 1] = y + 8; it[i * 4 + 2] = x + i * 11 + 3.8f; it[i * 4 + 3] = y + 17 } }
+        private val l = FloatArray(n * 4).also { for (i in 0 until n) { it[i * 4] = x + i * 11 + 4f; it[i * 4 + 1] = y + 8; it[i * 4 + 2] = x + i * 11 + 4f; it[i * 4 + 3] = y + 17 } }
         private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 7f }
         fun base(c: Canvas) { dp.text(c, "$title ›", x, y, 17f, Rc.SUB, left); for (i in 0 until n) { lp.color = Rc.al(cols[i], 0x2E); c.drawLines(l, i * 4, 4, lp) } }
         fun live(c: Canvas, v: Float) {
@@ -331,7 +333,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         led.num(c, s, x1 - u, y, 24f, col, right)
     }
     /** Kleine runde Uhr in einer Tafel. */
-    protected fun uhr(x: Float, y: Float, r: Float, s: Scale, fs: Float = r * 0.19f) = Blatt(dp, led, x, y, r, s, fs, 0.62f, 0.8f, 0.2f, 0.12f)
+    protected fun uhr(x: Float, y: Float, r: Float, s: Scale, fs: Float = r * 0.19f) = Blatt(dp, led, x, y, r, s, fs, 0.58f, 0.8f, 0.2f, 0.12f)
 
     /** Tippflächen der Seite. */
     class Tap(val key: String, val title: String, val x: Int, val y: Int, val w: Int, val h: Int)

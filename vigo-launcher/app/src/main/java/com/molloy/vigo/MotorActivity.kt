@@ -48,7 +48,7 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
     private val felder = listOf(kmh, lph, boost, pedal, rpm)
     private val keys = felder.map { it.key } + temps.map { it.first }
 
-    fun start() { onFrame(); play = true }
+    fun start() { for (f in felder) f.past.seed(now - 100, 7900, Obd.series(f.key, 8, 41)); onFrame(); play = true }
     /** Werte bei jedem Bild holen; ein neuer Messwert wird bis zum nächsten weich angefahren. */
     public override fun onFrame() { for (k in keys) value(k, Obd.get(k)) }
     fun check() { for (k in keys) Alarms.check(context, Gauges.of(k), Obd.get(k), Obd.live) }

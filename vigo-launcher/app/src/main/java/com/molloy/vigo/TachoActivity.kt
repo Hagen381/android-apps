@@ -142,8 +142,8 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
     override val frameMs = 40L
     override val scale = Scale(0f, 180f, 20f, 4)
     override val hubR = 88f
-    override val dialFs = 22f
-    override val dialLr = 0.68f
+    override val dialFs = 20f
+    override val dialLr = 0.635f
     private val arcRpm = Bogen(cy, 128f, 232f, 44) { Rc.rpm(it) }
     private val arcCons = Bogen(cy, 52f, -52f, 44) { Rc.cons(it) }
     private val rpmU = uhr(238f, 186f, 90f, Scale(0f, 5000f, 1000f, 4, 1000f, 4300f))
@@ -198,7 +198,7 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         gang.draw(c, Obd.gear(), 638f, cy + 148f, tint = demo())
         arcRpm.live(c, rpm / 5000f, hRpm.peak(t, 5000) / 5000f, glow); arcCons.live(c, cons / 20f, Float.NaN, glow)
         gaenge(c, 104f)
-        rpmU.live(c, rpm, Rc.GRU); num.draw(c, dp.tens(rpm), 92f, 196f, tint = demo(), maxW = 104f)
+        rpmU.live(c, rpm, Rc.GRU); num.draw(c, dp.tens(rpm), 90f, 196f, tint = demo(), maxW = 94f)
         tankU.live(c, v("tank"), if (v("tank") <= 0.5f) Rc.HOT else Rc.M); num.draw(c, tb.range ?: if (Obd.live) "–" else "540", 92f, 400f, tint = demo(tb.real("tank")), maxW = 110f)
         consU.live(c, cons, Rc.GEL); num2.draw(c, dp.num(cons, 1), 1188f, 400f, tint = demo(), maxW = 104f)
         // Navigation

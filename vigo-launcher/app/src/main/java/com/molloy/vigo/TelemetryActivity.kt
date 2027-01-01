@@ -38,7 +38,8 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
     override val cy = 378f
     override val scale = Scale(0f, 1800f, 300f, 6)
     override val hubR = 84f
-    override val dialFs = 20f
+    override val dialFs = 18f
+    override val dialLr = 0.625f
     private val left = Paint.Align.LEFT; private val right = Paint.Align.RIGHT
     private val arcLoad = Bogen(cy, 128f, 232f, 44) { Rc.gas(it) }
     private val arcVnt = Bogen(cy, 52f, -52f, 44) { Rc.CY }
@@ -65,7 +66,7 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
     override fun drawBase(c: Canvas) {
         ground(c)
         dp.text(c, Obd.label, 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, right)
-        tafel(c, -1, 76f, 286f, Rc.HOT, ""); tafel(c, -1, 298f, 466f, Rc.GRU, "Batterie"); tafel(c, -1, 478f, 640f, Rc.GEL, "Fehlercodes")
+        tafel(c, -1, 76f, 286f, Rc.GREY, ""); tafel(c, -1, 298f, 466f, Rc.GRU, "Batterie"); tafel(c, -1, 478f, 640f, Rc.GEL, "Fehlercodes")
         tafel(c, 1, 76f, 286f, Rc.VIO, ""); tafel(c, 1, 298f, 466f, Rc.CY, "Ladedruck"); tafel(c, 1, 478f, 640f, Rc.GREY, "")
         arcLoad.base(c); arcVnt.base(c); batU.face(c); boostU.face(c)
         for ((_, b) in temps) b.base(c)
