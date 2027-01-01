@@ -280,7 +280,7 @@ abstract class DialPage(ctx: Context) : View(ctx) {
 }
 
 /** Knopf über der gezeichneten Seite (Lage im gedachten Feld 1280 × 720). */
-fun Activity.pageRoot(page: DialPage): FrameLayout = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(page, FrameLayout.LayoutParams(-1, -1)) }
+fun Activity.pageRoot(page: DialPage): FrameLayout = SwipeFrame(this).apply { setBackgroundColor(Color.BLACK); addView(page, FrameLayout.LayoutParams(-1, -1)) }
 
 fun Activity.place(root: FrameLayout, v: View, x: Int, y: Int, w: Int, h: Int) {
     val m = resources.displayMetrics
@@ -328,13 +328,50 @@ fun Context.segTabs(names: List<String>, sel: Int, onPick: (Int) -> Unit): Linea
         }, LinearLayout.LayoutParams(0, -1, 1f))
     }
 }
-/** Lage des Umschalters: neben dem Haus, auf allen Seiten gleich. */
-fun Activity.placeTabs(root: FrameLayout, sel: Int) = place(root, vehicleTabs(sel) { i ->
+/**
+ * Seitenrahmen, der waagerechtes Wischen erkennt: +1 = nach links gewischt (nächste Seite), -1 = nach rechts.
+ * Sobald es ein Wischen ist, bekommt das Feld unter dem Finger einen Abbruch und öffnet sich nicht.
+ */
+class SwipeFrame(c: Context) : FrameLayout(c) {
+    var onSwipe: ((Int) -> Unit)? = null
+    private var x0 = 0f; private var y0 = 0f
+    private var watch = false; private var done = false
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        val f = onSwipe ?: return super.dispatchTouchEvent(e)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; watch = true; done = false }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> watch = false
+            android.view.MotionEvent.ACTION_MOVE, android.view.MotionEvent.ACTION_UP -> if (watch) {
+                val dx = e.x - x0; val dy = kotlin.math.abs(e.y - y0)
+                if (kotlin.math.abs(dx) > width * 0.08f && kotlin.math.abs(dx) > 1.7f * dy) {
+                    watch = false; done = true
+                    val stop = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(stop); stop.recycle()
+                    f(if (dx < 0) 1 else -1)
+                }
+            }
+        }
+        if (done) return true
+        super.dispatchTouchEvent(e); return true
+    }
+}
+
+/** Lage des Umschalters: neben dem Haus, auf allen Seiten gleich. Wischen blättert reihum durch dieselben Seiten. */
+fun Activity.placeTabs(root: FrameLayout, sel: Int) {
+    place(root, vehicleTabs(sel) { openTab(sel, it) }, 100, 12, 480, 46)
+    var last = 0L
+    (root as? SwipeFrame)?.onSwipe = { d ->
+        // Bis die neue Seite steht, zählt ein zweites Wischen nicht
+        val t = android.os.SystemClock.uptimeMillis()
+        if (!isFinishing && (last == 0L || t - last > 700)) { last = t; openTab(sel, (sel + d + 4) % 4, d) }
+    }
+}
+private fun Activity.openTab(sel: Int, i: Int, dir: Int = 0) {
     // Der Tacho bleibt als unterste Seite offen, die anderen wechseln sich darüber ab
     if (i != 0) startActivity(android.content.Intent(this, arrayOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java)[i]).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
     if (sel != 0) finish()
-    overridePendingTransition(0, 0)
-}, 100, 12, 480, 46)
+    when (dir) { 1 -> overridePendingTransition(R.anim.in_right, R.anim.out_left); -1 -> overridePendingTransition(R.anim.in_left, R.anim.out_right); else -> overridePendingTransition(0, 0) }
+}
 
 /** Knopf ohne Kasten für die LED-Seiten. */
 fun Activity.flatButton(s: String, onClick: () -> Unit): TextView = plateButton(s, onClick).apply { background = tapArea(12f) }
