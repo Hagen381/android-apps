@@ -197,7 +197,9 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         }
         return false
     }
-    private fun ask(s: String) = elm.cmd(s, 5000)
+    /** Schreibt die Rohantworten der Fahrt mit, wenn gesetzt. */
+    var trace: ((String) -> Unit)? = null
+    private fun ask(s: String): List<String>? { val r = elm.cmd(s, 5000); trace?.invoke(s + " " + (r?.joinToString("|") ?: "-")); return r }
 
     fun read(p: Pids.Pid): Float? {
         val q = svc + "%02X".format(p.id)
@@ -241,6 +243,8 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
             else Pids.all.first { it.id == id }.let { p -> read(p)?.let { sink.put(p.key, it); got = true } }
         }
         if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }
+        // Klima-Kandidat, nur für den Mitschnitt: wird nicht angezeigt
+        if (toyo && trace != null && n % 5 == 0) ask("21E6")
         if (got) misses = 0 else misses++
         n++
     }

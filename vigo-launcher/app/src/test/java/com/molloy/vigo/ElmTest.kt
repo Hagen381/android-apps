@@ -119,6 +119,16 @@ class ElmTest {
         repeat(3) { w.sent.clear(); repeat(12) { o.step() }; assertEquals(12, w.sent.count { it == "21AD" }); assertEquals(12, w.sent.count { it == "210C1" }); assertEquals(12, w.sent.count { it == "21B5" }); assertEquals(24, w.sent.count { it == "210D1" })
             for (q in listOf("210B", "21DD", "21DF", "21DE", "21B5", "21041", "21051", "210F1", "21101", "21231", "21421", "21491")) assertTrue(q, q in w.sent) }
     }
+    /** Mitschnitt: Rohwerte und Klima-Kandidat nur, wenn mitgeschrieben wird; ein fehlendes E6 stört nicht. */
+    @Test fun mitschnitt() {
+        for (e6 in listOf(true, false)) for (fast in listOf(true, false)) {
+            val w = SimWire(replies = if (e6) SimWire.FAHRT + ("21E6" to "61E6108004") else SimWire.FAHRT, toyo = true); val l = ArrayList<String>()
+            val o = session(w, Store()); o.adapter(); o.ecu(false); repeat(5) { o.step(fast) }; assertFalse("21E6" in w.sent)
+            o.trace = { l += it }; repeat(10) { o.step(fast) }
+            assertEquals(2, w.sent.count { it == "21E6" }); assertEquals(2, l.count { it.startsWith("21E6 ") }); if (e6) assertTrue("21E6 61E6108004" in l)
+            assertTrue("210C1 610C20D9" in l); assertTrue(l.any { it.startsWith("21AD 61AD") }); assertEquals(0, o.misses)
+        }
+    }
     @Test fun vigoSchnell() {
         // Motorseite offen: Drehzahl zweimal je Durchgang, Druck und Gaspedal jedes Mal, alle übrigen spätestens nach 12 (keiner fällt aus)
         val w = SimWire(replies = SimWire.FAHRT, toyo = true); val s = Store(); val o = session(w, s); o.adapter(); o.ecu(false); o.step(true); w.sent.clear(); s.m.clear()
