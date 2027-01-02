@@ -14,11 +14,11 @@ private const val LW = 0xFFDDE6EE.toInt()
 
 /** Rundinstrument mit LED-Ring: [r] = Außenkante des Rings, das Zifferblatt ist kleiner. */
 fun ledDial(x: Float, y: Float, r: Float, g: GaugeDef, fs: Float, rt: Float = 0.735f, ri: Float = 0.55f, leds: Int = 40, step: Float = g.step, sub: Int = g.sub, div: Float = g.div, labels: List<String>? = g.labels) =
-    Dial(x, y, r, g.min, g.max, step, sub, g.zones, labels, div, g.labelDec, a0 = 140f, sweep = 260f, fs = fs, rt = rt, bezel = 0.1374f, leds = leds, ri = ri)
+    Dial(x, y, r, g.min, g.max, step, sub, g.zones, labels, div, g.labelDec, a0 = 140f, sweep = 260f, fs = fs, rt = rt, bezel = 0.1374f, leds = leds, ri = ri, marks = g.marks)
 
 /** Kleine dunkle Uhr ohne LED-Ring, sitzt unten in einem großen Instrument. */
 fun subDial(x: Float, y: Float, r: Float, g: GaugeDef, fs: Float, labels: List<String>? = g.labels) =
-    Dial(x, y, r, g.min, g.max, g.step, g.sub, g.zones, labels, g.div, g.labelDec, a0 = 140f, sweep = 260f, fs = fs, rt = 0.70f, bezel = 0.066f, ri = 0.46f, dark = true)
+    Dial(x, y, r, g.min, g.max, g.step, g.sub, g.zones, labels, g.div, g.labelDec, a0 = 140f, sweep = 260f, fs = fs, rt = 0.70f, bezel = 0.066f, ri = 0.46f, dark = true, marks = g.marks)
 
 /**
  * Stil „LED-Ring“ (Entwurf 31C, Wunsch Hagen 26.12.2026): helle Zifferblätter, Ring aus Leuchtpunkten,
@@ -109,9 +109,9 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         // Skala
         val ink = if (d.dark) Dc.WHITE else 0xFF101214.toInt(); val fine = if (d.dark) 0x99FFFFFF.toInt() else 0xA6101214.toInt()
         val hotC = if (d.dark) 0xFFFF4A50.toInt() else 0xFFE00F1A.toInt()
-        val n = ((d.max - d.min) / d.step * d.sub).roundToInt()
+        val n = d.ticks
         for (i in 0..n) {
-            val v = d.min + i * d.step / d.sub; val a = rad(d.angle(v)); val major = i % d.sub == 0
+            val v = d.tick(i); val a = rad(d.angle(v)); val major = i % d.sub == 0
             val half = !major && d.sub % 2 == 0 && i % (d.sub / 2) == 0
             val hot = d.zones.lastOrNull()?.let { it.color == Dc.RED && it.from > d.min && v >= it.from - 0.001f } ?: false
             val r1 = f * 0.985f; val r2 = r1 - f * (if (major) 0.105f else if (half) 0.07f else 0.045f)

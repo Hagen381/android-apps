@@ -29,7 +29,8 @@ object Rc {
     fun turbo(q: Float) = if (q > 0.93f) HOT else if (q > 0.8f) GEL else CY
     fun gas(q: Float) = mix(0xFF3CDC6E.toInt(), 0xFFBEFF78.toInt(), q)
     fun rpm(q: Float) = if (q > 0.86f) HOT else if (q > 0.5f) GEL else GRU
-    fun cons(q: Float) = if (q > 0.8f) HOT else if (q > 0.5f) GEL else GRU
+    /** Anteil auf der Verbrauchsskala: bis zur Mitte (10 l) grün, dann über Gelb (30 l) nach Rot (50 l). */
+    fun cons(q: Float) = if (q <= 0.5f) GRU else if (q <= 0.75f) mix(GRU, GEL, (q - 0.5f) / 0.25f) else mix(GEL, HOT, (q - 0.75f) / 0.25f)
 }
 
 private val ADD = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -88,11 +89,11 @@ class Recent(private val n: Int = 96) {
 }
 
 /** Gewölbter Leuchtbogen um die Mitte, von [a0] (leer) bis [a1] (voll), mit Marke für die Spitze der letzten Sekunden. */
-class Bogen(private val cy: Float, private val a0: Float, private val a1: Float, private val n: Int, col: (Float) -> Int) {
+class Bogen(private val cy: Float, private val a0: Float, private val a1: Float, private val n: Int, steps: Int = 8, col: (Float) -> Int) {
     private val r0 = 264f; private val r1 = 318f; private val cx = 640f
     private val w = Math.toRadians(abs(a1 - a0) / (n - 1.0)).toFloat() * (r0 + r1) / 2 * 0.74f
-    // Farben in acht Stufen, damit gleichfarbige Nachbarn zusammen gezeichnet werden
-    private val cols = IntArray(n) { col((it / (n - 1f) * 8).roundToInt() / 8f) }
+    // Farben in wenigen Stufen, damit gleichfarbige Nachbarn zusammen gezeichnet werden
+    private val cols = IntArray(n) { col((it / (n - 1f) * steps).roundToInt() / steps.toFloat()) }
     private fun ring(ra: Float, rb: Float) = FloatArray(n * 4).also { q -> for (i in 0 until n) { val a = a0 + (a1 - a0) * i / (n - 1); val c = cosD(a); val s = sinD(a)
         q[i * 4] = cx + ra * c; q[i * 4 + 1] = cy + ra * s; q[i * 4 + 2] = cx + rb * c; q[i * 4 + 3] = cy + rb * s } }
     private val lines = ring(r0, r1); private val mid = ring(r0 + 9, r1 - 9); private val core = ring(r0 + 17, r1 - 17); private val out = ring(r0 - 4, r1 + 4)
@@ -138,8 +139,8 @@ class Glow {
 }
 
 /** Skala eines Zifferblatts. */
-class Scale(val min: Float, val max: Float, val step: Float, val sub: Int, val div: Float = 1f, val red: Float = Float.MAX_VALUE, val low: Float = -Float.MAX_VALUE, val labels: List<String>? = null) {
-    fun f(v: Float) = ((v - min) / (max - min)).coerceIn(0f, 1f)
+class Scale(val min: Float, val max: Float, val step: Float, val sub: Int, val div: Float = 1f, val red: Float = Float.MAX_VALUE, val low: Float = -Float.MAX_VALUE, val labels: List<String>? = null, val marks: Marks? = null) {
+    fun f(v: Float) = marks?.f(v) ?: ((v - min) / (max - min)).coerceIn(0f, 1f)
 }
 
 /** Zeiger, Ziffernblatt und Leuchtring einer runden Anzeige; [r] = Außenkante. Groß in der Mitte oder klein in einer Tafel. */
@@ -156,9 +157,9 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.maskFilter = BlurMaskFilter(r * 0.07f, BlurMaskFilter.Blur.NORMAL); p.alpha = 0xB0; c.drawCircle(x, y + r * 0.02f, r, p); p.maskFilter = null; p.alpha = 255
         p.shader = alu(y - r, y + r); c.drawCircle(x, y, r, p)
         p.shader = RadialGradient(x, y - r * 0.22f, r * 1.03f, intArrayOf(0xFF181D28.toInt(), 0xFF181D28.toInt(), 0xFF04050A.toInt()), floatArrayOf(0f, 0.11f, 1f), Shader.TileMode.CLAMP); c.drawCircle(x, y, r - max(3f, r * 0.038f), p); p.shader = null
-        val k = ((s.max - s.min) / s.step * s.sub).roundToInt(); p.style = Paint.Style.STROKE
+        val k = s.marks?.ticks(s.sub) ?: ((s.max - s.min) / s.step * s.sub).roundToInt(); p.style = Paint.Style.STROKE
         for (i in 0..k) {
-            val v = s.min + i * s.step / s.sub; val a = ang(i / k.toFloat()); val major = i % s.sub == 0; val half = !major && s.sub % 2 == 0 && i % (s.sub / 2) == 0; val hot = v >= s.red - 0.0001f || v <= s.low + 0.0001f
+            val v = s.marks?.at(i / k.toFloat()) ?: (s.min + i * s.step / s.sub); val a = ang(i / k.toFloat()); val major = i % s.sub == 0; val half = !major && s.sub % 2 == 0 && i % (s.sub / 2) == 0; val hot = v >= s.red - 0.0001f || v <= s.low + 0.0001f
             p.color = if (hot) 0xFFFF3344.toInt() else 0xFFE8EDF5.toInt(); p.strokeWidth = max(1.1f, r * (if (major) 0.027f else if (half) 0.014f else 0.008f))
             val ra = r * 0.915f; val rb = r * (if (major) 0.79f else 0.85f)
             c.drawLine(x + ra * cosD(a), y + ra * sinD(a), x + rb * cosD(a), y + rb * sinD(a), p)

@@ -145,10 +145,10 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
     override val dialFs = 18f
     override val dialLr = 0.66f
     private val arcRpm = Bogen(cy, 128f, 232f, 44) { Rc.rpm(it) }
-    private val arcCons = Bogen(cy, 52f, -52f, 44) { Rc.cons(it) }
+    private val arcCons = Bogen(cy, 52f, -52f, 44, 16) { Rc.cons(it) }
     private val rpmU = uhr(238f, 186f, 90f, Scale(0f, 5000f, 1000f, 4, 1000f, 4300f))
     private val tankU = uhr(224f, 391f, 70f, Scale(0f, 4f, 1f, 2, low = 0.5f, labels = listOf("E", "", "½", "", "F")), 14f)
-    private val consU = uhr(1056f, 391f, 70f, Scale(0f, 20f, 5f, 5))
+    private val consU = uhr(1056f, 391f, 70f, Scale(0f, 50f, 5f, 5, red = 40f, marks = Gauges.CONS))
     private val tempo = ChromeDigits(ctx, 84f, Rc.M)
     private val num = ChromeDigits(ctx, 36f, Rc.GRU); private val num2 = ChromeDigits(ctx, 36f, Rc.GEL)
     private val art = SlopeArt()
@@ -196,7 +196,7 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         val rpm = v("rpm"); val cons = v("cons"); val speed = v("speed"); hRpm.add(t, rpm); hCons.add(t, cons)
         mitte(c, speed, speed / 130f, rpm / 3500f)
         tempo.draw(c, "${speed.roundToInt()}", 636f, cy + 30f, maxW = 168f)
-        arcRpm.live(c, rpm / 5000f, hRpm.peak(t, 5000) / 5000f, glow); arcCons.live(c, cons / 20f, Float.NaN, glow)
+        arcRpm.live(c, rpm / 5000f, hRpm.peak(t, 5000) / 5000f, glow); arcCons.live(c, Gauges.CONS.f(cons), Float.NaN, glow)
         gaenge(c, 104f)
         rpmU.live(c, rpm, Rc.GRU); num.draw(c, dp.tens(rpm), 90f, 196f, tint = demo(), maxW = 94f)
         tankU.live(c, v("tank"), if (v("tank") <= 0.5f) Rc.HOT else Rc.M); num.draw(c, tb.range ?: if (Obd.live) "–" else "540", 92f, 400f, tint = demo(tb.real("tank")), maxW = 110f)

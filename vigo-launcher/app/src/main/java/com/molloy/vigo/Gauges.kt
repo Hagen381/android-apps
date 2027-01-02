@@ -9,9 +9,12 @@ class GaugeDef(
     val min: Float, val max: Float, val step: Float, val sub: Int,
     val zones: List<Zone> = emptyList(), val div: Float = 1f, val labelDec: Int = 0, val labels: List<String>? = null,
     val mul: Float = 1f, val info: String, val related: List<String>, val alarm: AlarmDef? = null,
+    /** Skala mit ungleichen Schritten; [max] ist dann der letzte Wert. */
+    val marks: Marks? = null,
 ) {
+    fun f(v: Float) = marks?.f(v) ?: ((v - min) / (max - min)).coerceIn(0f, 1f)
     fun dial(x: Float, y: Float, r: Float, fs: Float, rt: Float, bezel: Float, step: Float = this.step, sub: Int = this.sub) =
-        Dial(x, y, r, min, max, step, sub, zones, labels, div, labelDec, fs = fs, rt = rt, bezel = bezel)
+        Dial(x, y, r, min, max, step, sub, zones, labels, div, labelDec, fs = fs, rt = rt, bezel = bezel, marks = marks)
 }
 
 /**
@@ -19,6 +22,8 @@ class GaugeDef(
  * Alle anderen Farbgrenzen sind Platzhalter, bis echte Werte vom Auto vorliegen.
  */
 object Gauges {
+    /** Momentanverbrauch: bis 10 l/100 km die halbe Skala, darüber gröber bis 50 (Wunsch Hagen 02.01.2027). Mehr zeigt den Anschlag. */
+    val CONS = Marks(0f, 5f, 10f, 30f, 50f)
     private val g = Dc.GREEN; private val y = Dc.YELLOW; private val r = Dc.RED
     private const val PH = "Die Farbgrenzen sind noch Platzhalter."
 
@@ -60,7 +65,7 @@ object Gauges {
         zyl(1), zyl(2), zyl(3), zyl(4),
         GaugeDef("rpm", "DREHZAHL", "U/min", 0, 0f, 5000f, 1000f, 10, listOf(Zone(4300f, 5000f, r)), div = 1000f,
             info = "Laut Handbuch im Leerlauf 700 bis 800 U/min. Der rote Bereich ist noch ein Platzhalter.", related = listOf("cons", "load", "boost"), alarm = AlarmDef(4300f, 100f, 2000f, 5000f)),
-        GaugeDef("cons", "VERBRAUCH", "l/100 km", 1, 0f, 20f, 5f, 5, info = "Wird aus Einspritzmenge, Drehzahl und Tempo berechnet. Der Abgleich mit deinen echten Tankfüllungen steht noch aus.",
+        GaugeDef("cons", "VERBRAUCH", "l/100 km", 1, 0f, 50f, 5f, 5, listOf(Zone(0f, 10f, g), Zone(10f, 40f, y), Zone(40f, 999f, r)), marks = CONS, info = "Wird aus Einspritzmenge, Drehzahl und Tempo berechnet. Bis 10 l ist die Skala feiner geteilt, beim Beschleunigen sind kurz 30 bis 50 l normal. Der Abgleich mit deinen echten Tankfüllungen steht noch aus.",
             related = listOf("inj", "load", "rpm", "tank")),
         GaugeDef("lph", "VERBRAUCH JE STUNDE", "l/h", 1, 0f, 25f, 5f, 5, info = "Diesel je Stunde, berechnet aus Einspritzmenge und Drehzahl. Das gilt auch im Stand: Im Leerlauf waren es bei deinem Vigo etwa 1,1 l/h.",
             related = listOf("cons", "inj", "rpm", "load")),

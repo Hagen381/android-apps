@@ -28,6 +28,14 @@ object Dc {
 
 class Zone(val from: Float, val to: Float, val color: Int)
 
+/** Skala mit ungleichen Schritten: Die Werte [m] stehen in gleichem Abstand, dazwischen wird geradlinig geteilt. */
+class Marks(vararg val m: Float) {
+    private val n = m.size - 1
+    fun f(v: Float): Float { if (v.isNaN()) return v; if (v <= m[0]) return 0f; if (v >= m[n]) return 1f; var i = 0; while (v >= m[i + 1]) i++; return (i + (v - m[i]) / (m[i + 1] - m[i])) / n }
+    fun at(q: Float): Float { val x = q.coerceIn(0f, 1f) * n; val i = x.toInt().coerceAtMost(n - 1); return m[i] + (m[i + 1] - m[i]) * (x - i) }
+    fun ticks(sub: Int) = n * sub
+}
+
 /** Eine Rundanzeige: Lage, Skala und Farbbereiche. */
 class Dial(
     val x: Float, val y: Float, val r: Float,
@@ -37,16 +45,19 @@ class Dial(
     val div: Float = 1f, val dec: Int = 0,
     val a0: Float = 135f, val sweep: Float = 270f,
     val fs: Float = 0.13f, val rt: Float = 0.68f, val bezel: Float = 0.055f,
-    val leds: Int = 0, val ri: Float = 0.55f, val dark: Boolean = false,
+    val leds: Int = 0, val ri: Float = 0.55f, val dark: Boolean = false, val marks: Marks? = null,
 ) {
     val f = r - r * bezel
-    fun angle(v: Float) = a0 + sweep * ((v - min) / (max - min)).coerceIn(0f, 1f)
+    fun angle(v: Float) = a0 + sweep * (marks?.f(v) ?: ((v - min) / (max - min)).coerceIn(0f, 1f))
+    /** Zahl der Teilstriche und Wert des Teilstrichs [i]. */
+    val ticks get() = marks?.ticks(sub) ?: ((max - min) / step * sub).roundToInt()
+    fun tick(i: Int) = marks?.at(i.toFloat() / ticks) ?: (min + i * step / sub)
     fun colorOf(v: Float): Int = zones.firstOrNull { v >= it.from && v < it.to }?.color ?: 0
 
     // LED-Ring (Led.kt): einmal berechnet, damit pro Bild nichts gerechnet werden muss
     var ledZones: List<Zone> = zones
     val ledW: Float by lazy { minOf(r * 0.0351f, (Math.toRadians(sweep.toDouble()) * r * 0.95 / maxOf(leds - 1, 1) * 0.62).toFloat()) }
-    private val ledCols by lazy { IntArray(leds) { LedPainter.led(ledZones, min + (max - min) * it / (leds - 1)) } }
+    private val ledCols by lazy { IntArray(leds) { LedPainter.led(ledZones, marks?.at(it / (leds - 1f)) ?: (min + (max - min) * it / (leds - 1))) } }
     fun ledColor(i: Int) = ledCols[i]
     private fun ring(a: Float, b: Float): FloatArray {
         val q = FloatArray(leds * 4)
@@ -141,9 +152,9 @@ class DialPainter(ctx: Context) {
         val o = RectF(x - f * 0.93f, y - f * 0.93f, x + f * 0.93f, y + f * 0.93f)
         for (z in d.zones) { p.color = z.color; val a = d.angle(z.from); c.drawArc(o, a, d.angle(z.to) - a, false, p) }
         // Skala
-        val n = ((d.max - d.min) / d.step * d.sub).roundToInt()
+        val n = d.ticks
         for (i in 0..n) {
-            val v = d.min + i * d.step / d.sub
+            val v = d.tick(i)
             val a = rad(d.angle(v)); val major = i % d.sub == 0
             val half = !major && d.sub % 2 == 0 && i % (d.sub / 2) == 0
             val hot = d.zones.lastOrNull()?.let { it.color == Dc.RED && d.zones.size == 1 && v >= it.from - 0.001f && v <= it.to + 0.001f } ?: false

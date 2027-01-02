@@ -121,7 +121,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
     private fun time(s: Long) = if (s < 60) "$s s" else if (s < 3600) "${s / 60} min" else "${s / 3600}:${"%02d".format(s / 60 % 60)} h"
 
     private val gx = 536f; private val gw = 698f; private val gb = 336f; private val gh = 190f
-    private fun yOf(v: Float) = gb - ((v - def.min) / (def.max - def.min)).coerceIn(0f, 1f) * gh
+    private fun yOf(v: Float) = gb - def.f(v) * gh
 
     override fun drawBase(c: Canvas) {
         val left = Paint.Align.LEFT; val p = dp.p
@@ -132,9 +132,9 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
         dp.box(c, 468f, 78f, 786f, 296f); dp.text(c, "VERLAUF", 488f, 113f, 16f, Dc.DIM, left)
         p.style = Paint.Style.FILL
         for (z in def.zones) { val a = yOf(z.to); val b = yOf(z.from); if (b > a) { p.color = z.color and 0x00FFFFFF or 0x33000000; c.drawRect(gx, a, gx + gw, b, p) } }
-        val k = ((def.max - def.min) / def.step).toInt()
+        val k = def.marks?.ticks(1) ?: ((def.max - def.min) / def.step).toInt()
         val skip = if (k > 6) 2 else 1
-        for (i in 0..k step skip) { val v = def.min + i * def.step; val y = yOf(v)
+        for (i in 0..k step skip) { val v = def.marks?.at(i / k.toFloat()) ?: (def.min + i * def.step); val y = yOf(v)
             p.style = Paint.Style.FILL; p.color = 0x24FFFFFF; c.drawRect(gx, y, gx + gw, y + 1f, p)
             dp.text(c, dp.num(v * def.mul, def.labelDec), gx - 10f, y + 5f, 14f, Dc.DIM, Paint.Align.RIGHT) }
         dp.box(c, 468f, 386f, 786f, 92f)
