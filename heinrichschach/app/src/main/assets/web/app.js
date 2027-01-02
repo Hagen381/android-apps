@@ -101,7 +101,7 @@ const GEGNER = [
   { n: 'Radiergummi', elo: 700, fig: 'bn', text: 'Tauscht am liebsten alles ab. Achte darauf, dass du dabei nicht schlechter wegkommst.' },
   { n: 'Bleistift', elo: 900, fig: 'bb', text: 'Solide, aber kurzsichtig. Doppelte Drohungen sieht er oft nicht.' },
   { n: 'Lineal', elo: 1100, fig: 'bp', text: 'Schiebt seine Bauern vor und nimmt dir den Platz. Greife die Bauernkette an.' },
-  { n: 'Zirkel', elo: 1300, fig: 'bq', text: 'Kreist um deinen König und gibt gern Schach. Rochiere rechtzeitig.' },
+  { n: 'Zirkel', elo: 1200, fig: 'bq', text: 'Kreist um deinen König und gibt gern Schach. Rochiere rechtzeitig.' },
   { n: 'Professor Läufer', elo: 1500, fig: 'bb', text: 'Kennt die Theorie und rechnet sauber. Einfache Fehler macht er nicht.' },
   { n: 'Die Großmeisterin', elo: 1700, fig: 'bq', text: 'Rechnet tief und nutzt kleine Fehler aus.' },
   { n: 'Der Atlas', elo: 1900, fig: 'bk', text: 'Die volle Rechenstärke der App, ohne eingebaute Fehler.' }
