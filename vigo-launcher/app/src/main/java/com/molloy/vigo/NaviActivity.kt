@@ -256,7 +256,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
                     val buf = ByteArray(64); val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
                     val r = String(p.data, 0, p.length)
-                    if (r.startsWith("VIGONAVI ")) { flex = r.contains(" FLEX"); return p.address }
+                    if (r.startsWith("VIGONAVI ")) { flex = r.contains(" FLEX"); takt = r.contains(" TAKT"); return p.address }
                 } catch (_: Exception) { }
             }
         }
@@ -484,14 +484,19 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private var still = false
     private var downX = 0f
     private var downY = 0f
+    private var offX = 0f   // im Zitterbereich zurückgehaltener Weg, damit die Bewegung ohne Sprung beginnt
+    private var offY = 0f
+    @Volatile private var takt = false   // Brücke stellt den Takt der Berührungen wieder her
 
     private fun touch(v: View, e: MotionEvent) {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { still = true; downX = e.x; downY = e.y }
+            MotionEvent.ACTION_DOWN -> { still = true; downX = e.x; downY = e.y; offX = 0f; offY = 0f }
             MotionEvent.ACTION_POINTER_DOWN -> still = false
             MotionEvent.ACTION_MOVE -> if (still) {
-                if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) <= dp(16)) return
-                still = false
+                // Wer gleich losfährt, will scrollen; wer schon ruht, drückt lang
+                val grenze = dp(if (e.eventTime - e.downTime < 250) 5 else 16)
+                if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) <= grenze) return
+                still = false; offX = e.x - downX; offY = e.y - downY
             }
         }
         val action = when (e.actionMasked) {
@@ -504,7 +509,8 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
         val sx = w.toFloat() / v.width; val sy = h.toFloat() / v.height
         val idx = if (e.actionMasked == MotionEvent.ACTION_MOVE) -1 else e.actionIndex
         val list = if (idx < 0) (0 until e.pointerCount).toList() else listOf(idx)
-        val pts = list.map { Triple(e.getPointerId(it).toLong(), ((if (still) downX else e.getX(it)) * sx).toInt(), ((if (still) downY else e.getY(it)) * sy).toInt()) }
+        val pts = list.map { Triple(e.getPointerId(it).toLong(), ((if (still) downX else e.getX(it) - offX) * sx).toInt(), ((if (still) downY else e.getY(it) - offY) * sy).toInt()) }
+        val zeit = if (takt) (e.eventTime and 0x7FFFFFFF).toInt() else 0
         send { o ->
             for ((id, x, y) in pts) {
                 o.writeByte(2)                 // INJECT_TOUCH_EVENT
@@ -513,7 +519,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
                 o.writeInt(x.coerceIn(0, w - 1)); o.writeInt(y.coerceIn(0, h - 1))
                 o.writeShort(w); o.writeShort(h)
                 o.writeShort(if (action == 1) 0 else 0xFFFF)   // Druck
-                o.writeInt(0); o.writeInt(0)   // Tasten
+                o.writeInt(zeit); o.writeInt(0)   // Taste (hier die Zeit, die Brücke nimmt sie wieder heraus), Tasten
             }
         }
     }

@@ -262,7 +262,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val r = (status() + "\n--- Datei-Protokoll ---\n" + prev + (if (crash != null) "\n--- Absturz ---\n" + crash else "")).toByteArray().let { if (it.size > 8000) it.copyOfRange(it.size - 8000, it.size) else it }
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 } else                 if (String(p.data, 0, p.length).startsWith("VIGONAVI?")) {
-                    val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL FLEX".toByteArray()   // FLEX: Bildgröße lässt sich im Betrieb ändern
+                    val r = "VIGONAVI $PORT_VIDEO $PORT_CTRL FLEX TAKT".toByteArray()   // FLEX: Bildgröße lässt sich im Betrieb ändern; TAKT: Berührungen mit Zeit
                     findSock?.send(DatagramPacket(r, r.size, p.address, p.port))
                 }
             } catch (_: Exception) { if (!running) break }
@@ -913,16 +913,37 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Steuerbefehle Radio → scrcpy; gesperrt, damit eigene Befehle der Brücke nicht dazwischenrutschen. */
     private fun pipeCtrl(i: InputStream, o: OutputStream) {
-        val buf = ByteArray(16 * 1024)
+        val buf = ByteArray(16 * 1024); val takt = TouchTakt()
+        // Lesen und Weitergeben getrennt: Die Ankunftszeit muss stimmen, auch während eine Berührung auf ihren Takt wartet
+        val q = java.util.concurrent.LinkedBlockingQueue<Pair<Long, ByteArray>>()
+        val w = thread(name = "takt") {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
+            try {
+                while (true) {
+                    val (due, b) = q.take(); if (b.isEmpty()) break
+                    val ms = due - android.os.SystemClock.uptimeMillis(); if (ms > 0) Thread.sleep(ms)
+                    synchronized(ctrlLock) { o.write(b); o.flush() }
+                }
+            } catch (_: Exception) { }
+        }
         try {
-            while (true) {
+            val split = TouchTakt.Split { b ->
+                var due = 0L
+                // Nur echte Berührungen (Typ 2) zählen, nicht App-Start (16) oder Größenänderung (21)
+                if (b[0].toInt() == 2) {
+                    lastTouch = android.os.SystemClock.elapsedRealtime()
+                    val t = TouchTakt.time(b, 0)
+                    if (t > 0) { TouchTakt.clearTime(b, 0); due = takt.due(t, android.os.SystemClock.uptimeMillis()) }
+                }
+                q.put(due to b)
+            }
+            while (w.isAlive) {
                 val n = i.read(buf)
                 if (n < 0) break
-                synchronized(ctrlLock) { o.write(buf, 0, n); o.flush() }
-                // Nur echte Berührungen (Typ 2) zählen, nicht App-Start (16) oder Größenänderung (21)
-                if (n > 0 && buf[0].toInt() == 2) lastTouch = android.os.SystemClock.elapsedRealtime()
+                split.feed(buf, n)
             }
         } catch (_: Exception) { }
+        q.put(0L to ByteArray(0)); w.join(1000)
     }
 
     /**
