@@ -5,10 +5,12 @@ import android.app.Activity
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONArray
 import java.util.Locale
 
 /** Hermines Schach: Web-Oberfläche aus assets/web, Sprachausgabe über die Android-Stimme. */
@@ -16,6 +18,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var web: WebView
     private var tts: TextToSpeech? = null
     @Volatile private var ttsBereit = false
+    private val sperre = Any()
+    private var wunschStimme = ""
+    private var wartend: String? = null // Text, der vor dem Start der Sprachausgabe kam
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,13 +50,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val r = t.setLanguage(Locale.GERMANY)
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.GERMAN)
         t.setSpeechRate(0.95f)
-        t.setPitch(1.08f)
+        t.setPitch(1.0f)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) { fertig() }
             @Deprecated("alt") override fun onError(id: String?) { fertig() }
         })
-        ttsBereit = true
+        synchronized(sperre) {
+            ttsBereit = true
+            stimmeSetzen()
+            wartend?.let { t.speak(it, TextToSpeech.QUEUE_FLUSH, null, "bit") }
+            wartend = null
+        }
+    }
+
+    /** Deutsche Stimmen, die auf dem Handy liegen und ohne Internet sprechen. */
+    private fun deutscheStimmen(): List<Voice> = try {
+        tts?.voices.orEmpty().filter {
+            it.locale.language in setOf("de", "deu", "ger") && !it.isNetworkConnectionRequired &&
+                !it.name.endsWith("-language") &&
+                it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }.sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
+    } catch (e: Exception) { emptyList() }
+
+    private fun stimmeSetzen() {
+        if (wunschStimme.isEmpty()) return
+        deutscheStimmen().find { it.name == wunschStimme }?.let { tts?.voice = it }
     }
 
     private fun fertig() = runOnUiThread { web.evaluateJavascript("window.sprecherFertig && sprecherFertig()", null) }
@@ -59,14 +83,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     inner class Sprecher {
         @JavascriptInterface
         fun sag(text: String) {
-            if (!ttsBereit) return
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bit")
+            synchronized(sperre) {
+                if (ttsBereit) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bit") else wartend = text
+            }
         }
         @JavascriptInterface
-        fun stop() { tts?.stop() }
+        fun stop() { synchronized(sperre) { wartend = null }; tts?.stop() }
+        /** Namen der deutschen Stimmen als JSON-Liste. */
+        @JavascriptInterface
+        fun stimmen(): String = JSONArray(if (ttsBereit) deutscheStimmen().map { it.name } else emptyList<String>()).toString()
+        @JavascriptInterface
+        fun stimme(name: String) { synchronized(sperre) { wunschStimme = name; if (ttsBereit) stimmeSetzen() } }
     }
 
-    override fun onPause() { super.onPause(); tts?.stop() }
+    override fun onPause() { super.onPause(); synchronized(sperre) { wartend = null }; tts?.stop() }
 
     override fun onDestroy() {
         tts?.shutdown()

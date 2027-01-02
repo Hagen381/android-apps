@@ -60,6 +60,8 @@ const Stimme = {
   stop() { if (window.Sprecher && Sprecher.stop) Sprecher.stop(); else if ('speechSynthesis' in window) speechSynthesis.cancel(); Bit.redet(false); }
 };
 window.sprecherFertig = () => Bit.redet(false);
+if (D.stimmName && window.Sprecher && Sprecher.stimme) Sprecher.stimme(D.stimmName);
+const stimmenListe = () => { try { return JSON.parse(Sprecher.stimmen()); } catch (e) { return []; } };
 
 const Klang = (() => {
   let ctx = null;
@@ -573,12 +575,25 @@ function einstellungen() {
   blattAuf(`<h2>Einstellungen</h2><p>Hier kannst du Name, Stimme und Geräusche einstellen.</p>
     <div class="zeile"><span>Name</span><input type="text" id="e-name" maxlength="14" value="${D.name}"></div>
     <div class="zeile"><span>Bit spricht</span><button id="e-st"></button></div>
+    <div id="e-stimmen"></div>
     <div class="zeile"><span>Geräusche</span><button id="e-ton"></button></div>
     <div class="zeile"><span>Bit hilft im Spiel</span><button id="e-lh"></button></div>
     <button class="start" id="e-ok">Fertig</button>
     <button class="start zweit" id="e-reset">Fortschritt löschen (3× tippen)</button>
     <p style="font-size:11.5px;margin-top:16px">Schachfiguren: Cburnett und Rfc1394, Wikimedia Commons, Lizenz CC BY-SA 3.0, über cm-chessboard. Schriften: Space Grotesk und Fredoka (SIL Open Font License).</p>`);
-  schalter($('#e-st'), () => D.stimme, v => { D.stimme = v; speichern(); if (v) Stimme.sag(`Hallo ${D.name}! Ich bin Bit.`); else Stimme.stop(); });
+  const stSchalter = () => schalter($('#e-st'), () => D.stimme, v => { D.stimme = v; speichern(); if (v) Stimme.sag(`Hallo ${D.name}! Ich bin Bit.`); else Stimme.stop(); });
+  stSchalter();
+  const liste = stimmenListe();
+  if (liste.length > 1) {
+    $('#e-stimmen').innerHTML = `<div class="zeile stimmzeile"><span>Bits Stimme</span><div class="stimmwahl">${liste.map((n, i) => `<button aria-label="Stimme ${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
+    const kn = [...document.querySelectorAll('.stimmwahl button')];
+    const zeigen = () => kn.forEach((b, i) => b.classList.toggle('an', liste[i] === D.stimmName));
+    kn.forEach((b, i) => b.onclick = () => {
+      D.stimmName = liste[i]; D.stimme = true; speichern(); Sprecher.stimme(D.stimmName); zeigen(); stSchalter();
+      Stimme.sag(`Hallo ${D.name}! Ich bin Bit. Wollen wir zusammen Schach spielen?`);
+    });
+    zeigen();
+  }
   schalter($('#e-ton'), () => D.ton, v => { D.ton = v; speichern(); });
   schalter($('#e-lh'), () => D.lernhilfe, v => { D.lernhilfe = v; speichern(); });
   let n = 0;
