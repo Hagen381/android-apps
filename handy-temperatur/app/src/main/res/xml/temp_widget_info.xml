@@ -12,5 +12,5 @@
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_temp"
     android:previewImage="@drawable/ic_temp"
-    android:description="Akkutemperatur als schwarze Kachel mit Racing-Ziffern"
+    android:description="@string/widget_desc"
     android:widgetCategory="home_screen" />

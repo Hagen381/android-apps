@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Handy-Temperatur</string>
+    <string name="widget_desc">Akkutemperatur als schwarze Kachel mit Racing-Ziffern</string>
 </resources>
