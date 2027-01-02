@@ -325,17 +325,22 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         }
     }
 
-    /** Klimaanlage unten in der Mitte: blaue LED = eingeschaltet, Balken und Zahl = Stärke, darunter der geschätzte Mehrverbrauch. */
+    private val acFill = LinearGradient(506f, 0f, 774f, 0f, 0xFF1E6BE0.toInt(), 0xFF8CCBFF.toInt(), Shader.TileMode.CLAMP)
+    private val acBox = RectF()
+    /** Klimaanlage unten in der Mitte: blaue LED = eingeschaltet, geschätzter Mehrverbrauch, Stärke als Zahl und darunter als breiter Balken. */
     protected fun klima(c: Canvas) {
         val on = Obd.get("acOn"); val q = Obd.get("ac"); val run = on > 0f
-        led.num(c, "AC", 506f, 685f, 25f, if (run) Dc.WHITE else 0xFF9AA3B2.toInt(), left)
-        if (run) glow.draw(c, 572f, 676f, 24f, BLUE, 1f, true)
-        p.style = Paint.Style.FILL; p.color = if (run) BLUE else Rc.grey(0xFF12161D.toInt()); c.drawCircle(572f, 676f, 8f, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFFCFE6FF.toInt() else 0xFF5A6372.toInt(); c.drawCircle(572f, 676f, 8f, p); p.style = Paint.Style.FILL
-        val n = if (!run || q.isNaN()) 0 else (q / 10).roundToInt().coerceIn(1, 10)
-        for (i in 0 until 10) { val hh = 8f + i * 1.5f; p.color = if (i < n) Rc.mix(BLUE, Color.WHITE, 0.25f) else Rc.grey(0xFF232A35.toInt()); c.drawRect(596f + i * 10.5f, 687f - hh, 603.5f + i * 10.5f, 687f, p) }
-        dp.text(c, (if (on.isNaN()) "–" else if (!run) "aus" else if (q.isNaN()) "an" else "${q.roundToInt()} %") + " ›", 712f, 685f, 20f, if (run) demoCol() else Rc.SUB, left)
-        if (run && !q.isNaN()) dp.text(c, "Klima ca. ${dp.num(Obd.get("acL"), 1)} l/h", 640f, 708f, 15f, Rc.SUB)
+        led.num(c, "AC", 506f, 679f, 25f, if (run) Dc.WHITE else Rc.grey(0xFF9AA3B2.toInt()), left)
+        if (run) glow.draw(c, 572f, 670f, 24f, BLUE, 1f, true)
+        p.style = Paint.Style.FILL; p.color = if (run) BLUE else Rc.grey(0xFF12161D.toInt()); c.drawCircle(572f, 670f, 8f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFFCFE6FF.toInt() else Rc.grey(0xFF5A6372.toInt()); c.drawCircle(572f, 670f, 8f, p); p.style = Paint.Style.FILL
+        if (run && !q.isNaN()) dp.text(c, "ca. ${dp.num(Obd.get("acL"), 1)} l/h", 594f, 677f, 17f, Rc.SUB, left)
+        dp.text(c, (if (on.isNaN()) "–" else if (!run) "aus" else if (q.isNaN()) "an" else "${q.roundToInt()} %") + " ›", 774f, 678f, 22f, if (run) demoCol() else Rc.SUB, right)
+        // Balken: leer = Kompressor steht, voll = er lief die ganzen zwei Minuten
+        acBox.set(506f, 687f, 774f, 705f); p.color = Rc.grey(0xFF141A24.toInt()); c.drawRoundRect(acBox, 5f, 5f, p)
+        if (run && !q.isNaN()) { acBox.set(508f, 689f, 508f + 264f * (q / 100f).coerceIn(0.03f, 1f), 703f); p.color = Color.WHITE; p.shader = acFill; c.drawRoundRect(acBox, 3.5f, 3.5f, p); p.shader = null }
+        p.color = 0x80000000.toInt(); for (i in 1..9) c.drawRect(506f + 26.8f * i - 1f, 689f, 506f + 26.8f * i + 1f, 703f, p)
+        acBox.set(506f, 687f, 774f, 705f); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFF7F93AE.toInt().let { Rc.grey(it) } else Rc.grey(0xFF4A5261.toInt()); c.drawRoundRect(acBox, 5f, 5f, p); p.style = Paint.Style.FILL
     }
 
     /** Verlauf der letzten 8 Sekunden. */
