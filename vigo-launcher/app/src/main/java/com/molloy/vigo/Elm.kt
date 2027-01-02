@@ -307,9 +307,9 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
 }
 
 /** Verbrauch der laufenden Fahrt aus Einspritzmenge und Drehzahl. */
-class TripFuel {
-    var liters = 0.0; private set
-    var km = 0.0; private set
+class TripFuel(liters: Double = 0.0, km: Double = 0.0) {
+    var liters = liters; private set
+    var km = km; private set
     private var last = 0L
     /** Vier Zylinder, Viertakt: zwei Einspritzungen je Umdrehung. */
     fun perHour(mm3: Float, rpm: Float) = mm3 * rpm * 120f / 1_000_000f

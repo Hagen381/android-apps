@@ -40,12 +40,18 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         if (glow && !Theme.mono) np.setShadowLayer(size * 0.22f, 0f, 0f, ACC) else np.clearShadowLayer()
         c.drawText(s, x, y, np)
     }
-    private fun width(s: String, size: Float): Float { np.textSize = size; return np.measureText(s) }
+    fun width(s: String, size: Float): Float { np.textSize = size; return np.measureText(s) }
 
     /** Zahl mit kleiner Einheit dahinter, zusammen mittig. */
     fun numUnit(c: Canvas, s: String, u: String, x: Float, y: Float, size: Float, color: Int) {
         val a = width(s, size); val b = dp.width(u, size * 0.56f); val x0 = x - (a + b + 6f) / 2
         num(c, s, x0, y, size, color, Paint.Align.LEFT); dp.text(c, u, x0 + a + 6f, y, size * 0.56f, ACC, Paint.Align.LEFT)
+    }
+
+    /** Wie [numUnit], aber links- oder rechtsbündig an [x]. */
+    fun numSide(c: Canvas, s: String, u: String, x: Float, y: Float, size: Float, right: Boolean = false, color: Int = Dc.WHITE, unit: Float = size * 0.56f, glow: Boolean = false) {
+        val a = width(s, size); val b = dp.width(u, unit); val x0 = if (right) x - a - b - 7f else x
+        num(c, s, x0, y, size, color, Paint.Align.LEFT, glow = glow); dp.text(c, u, x0 + a + 7f, y, unit, ACC, Paint.Align.LEFT)
     }
 
     // ---------- feste Ebene ----------

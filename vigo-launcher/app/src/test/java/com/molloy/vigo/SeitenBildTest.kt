@@ -67,6 +67,15 @@ class SeitenBildTest {
         for (i in listOf(1, 0, 2)) { Theme.look = i; val s = listOf("_rot", "_blau", "_sw")[i]
             act("tank$s", TankActivity::class.java)
             for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }
+        // mit laufendem Motor: Momentanverbrauch, Fahrtkosten und Durchschnitt
+        try {
+            Sprit.forget(); Sprit.load(c); Obd.link(Obd.ADAPTER); Obd.link(Obd.ECU)
+            fun fahre(kmh: Float, rpm: Float, mm: Float, n: Int) { repeat(n) { Obd.put("kmh", kmh); Obd.put("inj", mm); Obd.put("rpm", rpm); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2)) } }
+            fahre(75f, 1900f, 24f, 590)
+            org.junit.Assert.assertEquals(24.5, Sprit.trip.km, 0.2); org.junit.Assert.assertEquals(7.3f, Sprit.trip.average, 0.1f)
+            for (i in 0..2) { Theme.look = i; act("tank_fahrt" + listOf("_rot", "_blau", "_sw")[i], TankActivity::class.java) }
+            Theme.look = 0; fahre(20f, 2600f, 60f, 3); act("tank_anfahren", TankActivity::class.java); fahre(0f, 750f, 8f, 3); act("tank_stand_motor", TankActivity::class.java)
+        } finally { Obd.link(Obd.OFF); Sprit.forget() }
         Theme.blue = true
         act("tank_neu", TankEntryActivity::class.java) { a -> val r = a.window.decorView; for (k in listOf("4", "6", ",", "1")) org.junit.Assert.assertTrue(k, click(r, k)) }
         act("tank_km", KmActivity::class.java) { a -> for (k in "185900") click(a.window.decorView, "$k") }

@@ -80,9 +80,9 @@ object Gauges {
             alarm = AlarmDef(0.6f, 0.2f, 0.2f, 2f, below = true)),
         // Zahlen aus der unteren Leiste des Tachos
         GaugeDef("avg", "Ø FAHRT", "l/100 km", 1, 0f, 20f, 5f, 5, info = "Durchschnittsverbrauch seit dem Start dieser Fahrt.", related = listOf("cons", "avgTank", "used", "cost")),
-        GaugeDef("avgTank", "Ø SEIT TANKEN", "l/100 km", 1, 0f, 20f, 5f, 5, info = "Durchschnittsverbrauch seit dem letzten Volltanken. Je länger die Strecke, desto genauer.", related = listOf("cons", "avg", "tank")),
+        GaugeDef("avgTank", "Ø SEIT TANKEN", "l/100 km", 1, 0f, 20f, 5f, 5, info = "Durchschnittsverbrauch seit dem letzten Tanken, gemessen über OBD. Je länger die Strecke, desto genauer.", related = listOf("cons", "avg", "tank")),
         GaugeDef("used", "VERBRAUCHT", "l", 1, 0f, 20f, 5f, 5, info = "So viel Diesel hat der Motor auf dieser Fahrt verbraucht.", related = listOf("cost", "avg", "cons")),
-        GaugeDef("cost", "SPRITKOSTEN", "THB", 0, 0f, 600f, 100f, 4, info = "Verbrauchte Liter mal Dieselpreis. Der Preis kommt später aus deinem Tankbuch.", related = listOf("used", "avg", "avgTank")),
+        GaugeDef("cost", "SPRITKOSTEN", "THB", 0, 0f, 600f, 100f, 4, info = "Verbrauchte Liter mal Dieselpreis. Gerechnet wird mit dem Literpreis deiner letzten Tankung.", related = listOf("used", "avg", "avgTank")),
         GaugeDef("slope", "STEIGUNG", "%", 0, -30f, 30f, 10f, 2, info = "Aus Strecke und Höhe der letzten 80 m berechnet, am genauesten mit dem Luftdruck vom Handy. Das Bild ist doppelt so steil gezeichnet.", related = emptyList()),
         GaugeDef("height", "HÖHE", "m", 0, 0f, 1000f, 200f, 4, info = "Höhe über dem Meer vom Handy. Das Radio-GPS allein ist deutlich ungenauer.", related = emptyList()),
         GaugeDef("speed", "TEMPO", "km/h", 0, 0f, 180f, 20f, 4, info = "", related = emptyList(), alarm = AlarmDef(120f, 5f, 30f, 160f)),

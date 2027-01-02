@@ -22,71 +22,103 @@ private fun day(t: Long, f: String = "dd.MM.") = SimpleDateFormat(f, Locale.GERM
 private val MON = arrayOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 private val MONL = arrayOf("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
 
-/** Tankseite (Entwurf T1): Tankinhalt mit Reichweite, Verbrauch, letzte Füllung. Alles aus dem Tankbuch, ohne OBD. */
+/** Tankseite (Entwurf B, Wunsch Hagen 02.01.2027): Tank in der Mitte, Momentanverbrauch und Durchschnitt links, Fahrtkosten und letzte Füllung rechts. */
 class TankActivity : Activity() {
     private lateinit var page: TankPage
     private val h = Handler(Looper.getMainLooper())
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Sprit.load(this)
         page = TankPage(this)
         val root = pageRoot(page)
         place(root, whiteHome(), 24, 12, 60, 46)
         placeTabs(root, 2)
         placeBadge(root)
         dialTap(root, page.tank, "Reichweite") { stats(0) }
-        dialTap(root, page.cons, "Verbrauch") { stats(1) }
-        tapBox(root, 534, 98, 212, 370, "Letzte Füllung") { stats(3) }
-        listOf(2, 2, 1, 2, 2, 3).forEachIndexed { i, k -> tapBox(root, (30 + 1220 / 6f * i).toInt() + 6, 618, 191, 98, "Statistik $i") { stats(k) } }
-        place(root, plateButton("Tanken") { startActivity(Intent(this, TankEntryActivity::class.java)) }.apply { textSize = 26f; main() }, 534, 486, 212, 84)
+        tapBox(root, 26, 80, 340, 258, "Verbrauch jetzt") { openDetail("cons") }
+        tapBox(root, 26, 354, 340, 240, "Durchschnitt") { stats(1) }
+        tapBox(root, 914, 80, 340, 258, "Kosten der Fahrt") { openDetail("cost") }
+        tapBox(root, 914, 354, 340, 150, "Letzte Füllung") { stats(3) }
+        listOf(2, 2, 3, 2, 3, 0).forEachIndexed { i, k -> tapBox(root, (30 + 1220 / 6f * i).toInt() + 6, 618, 191, 98, "Statistik $i") { stats(k) } }
+        place(root, plateButton("Tanken") { startActivity(Intent(this, TankEntryActivity::class.java)) }.apply { textSize = 26f; main() }, 914, 520, 340, 74)
         setContentView(root)
     }
     private fun stats(i: Int) = startActivity(Intent(this, TankStatsActivity::class.java).putExtra("tab", i))
-    override fun onResume() { super.onResume(); Tankbuch.readStand(this); h.post(tick) }
+    override fun onResume() { super.onResume(); Tankbuch.readStand(this); Sprit.load(this); n = 0; h.post(tick) }
     override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
-    private val tick = object : Runnable { override fun run() { page.show(Tankbuch.data(this@TankActivity)); h.postDelayed(this, 2000) } }
+    private var n = 0
+    private val tick = object : Runnable { override fun run() { if (n++ % 2 == 0) page.show(Tankbuch.data(this@TankActivity)); page.refresh(); h.postDelayed(this, 1000) } }
 }
 
 class TankPage(ctx: Context) : DialPage(ctx) {
     override val carbon = true
-    val tank = ledDial(270f, 344f, 262f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F")).apply { ledZones = emptyList() }
-    val cons = ledDial(1010f, 344f, 262f, Gauges.of("avgTank"), 0.14f, 0.745f, leds = 60).apply { wash = listOf(Zone(0f, 9f, Dc.GREEN), Zone(9f, 13f, Dc.YELLOW), Zone(13f, 20f, Dc.RED)) }
+    val tank = ledDial(640f, 332f, 244f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F")).apply { ledZones = emptyList() }
     private var d = TankData(emptyList(), null, Tankbuch.SIZE, 0)
-    fun show(x: TankData) { d = x; value("tank", (x.gauge ?: 0f) * 4f); value("cons", x.avg ?: 0f); invalidate() }
+    private var cons = Float.NaN; private var lph = Float.NaN
+    private val left = Paint.Align.LEFT; private val right = Paint.Align.RIGHT
+    fun show(x: TankData) { d = x; value("tank", (x.gauge ?: 0f) * 4f); invalidate() }
+    /** Nur echte Werte vom Auto, hier gibt es keine Beispiele. */
+    fun refresh() { cons = if (Obd.live) Obd.get("cons") else Float.NaN; lph = if (Obd.live) Obd.get("lph") else Float.NaN; invalidate() }
     private fun mx(i: Int) = 30f + 1220f / 6 * (i + 0.5f)
+    private fun off(k: Int) = if (Theme.mono) Rc.mix(0xFF121212.toInt(), k, 0.14f) else Rc.mix(0xFF15181B.toInt(), k, 0.2f)
+    private fun fill(c: Canvas, x: Float, y: Float, w: Float, h: Float, k: Int, r: Float = 0f) { dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawRoundRect(x, y, x + w, y + h, r, r, dp.p) }
+
+    // Leuchtbalken mit der Verbrauchsskala vom Tacho: 0, 5, 10, 30, 50
+    private val segs = 32
+    private fun seg(c: Canvas, i: Int, k: Int) = fill(c, 46f + i * 9.45f, 216f, 7f, 44f, k)
+    private fun col(i: Int) = Rc.cons(i / (segs - 1f))
 
     override fun drawBase(c: Canvas) {
-        led.background(c, listOf(tank, cons))
-        led.face(c, tank); led.face(c, cons)
-        dp.text(c, "km Reichweite ›", 270f, 370f, 19f, Dc.SUB); dp.text(c, "Ø l/100 km ›", 1010f, 370f, 19f, Dc.SUB)
-        led.box(c, 534f, 98f, 212f, 370f, 18f)
+        led.background(c, listOf(tank)); led.face(c, tank)
+        dp.text(c, "km Reichweite ›", 640f, 358f, 18f, Dc.SUB)
+        led.box(c, 26f, 80f, 340f, 258f, 18f); led.box(c, 26f, 354f, 340f, 240f, 18f); led.box(c, 914f, 80f, 340f, 258f, 18f); led.box(c, 914f, 354f, 340f, 150f, 18f)
+        dp.text(c, "Verbrauch jetzt ›", 46f, 114f, 20f, Dc.SUB, left)
+        for (i in 0 until segs) seg(c, i, off(col(i)))
+        listOf("0", "5", "10", "30", "50").forEachIndexed { i, s -> dp.text(c, s, 49f + i * 73.2f, 288f, 17f, Dc.SUB) }
+        dp.text(c, "Durchschnitt ›", 46f, 388f, 20f, Dc.SUB, left); dp.text(c, "l/100 km", 346f, 388f, 16f, Dc.DIM, right)
+        for (i in 0..2) fill(c, 46f, 433f + i * 58f, 225f, 16f, if (Theme.mono) 0xFF1C1C1C.toInt() else 0xFF2A2C30.toInt(), 4f)
+        fill(c, 934f, 212f, 300f, 1f, 0x38FFFFFF)
+        listOf("Verbraucht", "Strecke", "Je Kilometer").forEachIndexed { i, s -> dp.text(c, s, 934f, 246f + i * 34f, 19f, Dc.SUB, left) }
+        dp.text(c, "Letzte Füllung ›", 934f, 388f, 20f, Dc.SUB, left)
         led.strip(c, 6)
-        listOf("Kosten je km ›", "", "Ausgewertet ›", "Getankt ›", "Ø Preis ›", "Tankungen ›").forEachIndexed { i, s -> dp.text(c, s, mx(i), 646f, 17f, Dc.SUB) }
+        listOf("Ø Preis ›", "", "Seit Tanken ›", "Kosten je km ›", "Tankungen ›", "Bis E ›").forEachIndexed { i, s -> dp.text(c, s, mx(i), 646f, 17f, Dc.SUB) }
     }
+    private fun side(c: Canvas, s: String?, u: String, x: Float, y: Float, size: Float) = if (s == null) led.num(c, "–", x, y, size, Dc.WHITE, right) else led.numSide(c, s, u, x, y, size, true, unit = 18f)
+
     override fun drawLive(c: Canvas) {
-        led.live(c, tank, v("tank")); led.live(c, cons, v("cons"))
-        led.num(c, d.range?.toString() ?: "–", 267f, 338f, 66f, if (d.left != null && d.left!! < Tankbuch.RESERVE + 8f) Dc.RED_HI else Dc.WHITE, maxW = 200f, glow = true)
-        led.num(c, d.avg?.let { dp.num(it, 1) } ?: "–", 1007f, 338f, 66f, maxW = 200f, glow = true)
-        val l = d.last; val m = d.months(1)[0]
-        if (l == null) {
-            dp.text(c, "Tankbuch leer", 640f, 140f, 22f, Dc.WHITE)
-            listOf("Beim nächsten", "Volltanken auf", "„Tanken“ tippen.", "", "Verbrauch und", "Reichweite gibt es", "ab der zweiten", "Volltankung.").forEachIndexed { i, s -> dp.text(c, s, 640f, 190f + i * 30f, 19f, Dc.SUB) }
-        } else {
-            dp.text(c, "Letzte Füllung ›", 640f, 134f, 19f, Dc.SUB); dp.text(c, day(l.t, "dd.MM.yyyy"), 640f, 162f, 18f, Dc.DIM)
-            led.num(c, "${dp.num(l.liters, 1)} l", 638f, 212f, 38f, maxW = 190f)
-            dp.text(c, "à ${dp.num(l.price, 2)} THB", 640f, 244f, 19f, Dc.SUB)
-            led.num(c, "${th(l.total)} THB", 638f, 282f, 26f, maxW = 190f)
-            led.fade(c, 546f, 734f, 304f)
-            dp.text(c, "Danach gefahren", 640f, 338f, 17f, Dc.DIM)
-            led.num(c, d.since?.let { "${th(it.toFloat())} km" } ?: "–", 638f, 378f, 32f, maxW = 190f)
-            val r = d.toE
-            dp.text(c, if (r != null) if (r > 0f) "Bis E ca. ${r.roundToInt()} l" else "Reserve" else "Rest erst nach der", 640f, if (r != null) 432f else 420f, if (r != null) 20f else 16f, if (r != null) Dc.WHITE else Dc.DIM)
-            if (r == null) dp.text(c, "2. Volltankung", 640f, 442f, 16f, Dc.DIM)
+        led.live(c, tank, v("tank"))
+        led.num(c, d.range?.toString() ?: "–", 637f, 328f, 62f, if (d.left != null && d.left!! < Tankbuch.RESERVE + 8f) Dc.RED_HI else Dc.WHITE, maxW = 186f, glow = true)
+        val l = d.last; val t = Sprit.trip; val now = Sprit.current(); val has = t.liters > 0.0
+        // Momentanverbrauch; im Stand gibt es keine Strecke, dann Liter je Stunde
+        when {
+            !cons.isNaN() -> { led.numSide(c, dp.num(cons.coerceAtMost(99.9f), 1), "l/100 km", 46f, 186f, 62f, unit = 26f, glow = true)
+                val e = if (cons <= 0f) -1 else (Gauges.CONS.f(cons).coerceIn(0f, 1f) * (segs - 1)).roundToInt(); for (i in 0..e) seg(c, i, Rc.lit(col(i))) }
+            !lph.isNaN() -> led.numSide(c, dp.num(lph, 1), "l/h", 46f, 186f, 62f, unit = 26f, glow = true)
+            else -> led.num(c, "–", 46f, 186f, 62f, Dc.WHITE, left)
         }
-        dp.text(c, Klima.text(context, d.last?.price), 640f, 597f, 18f, Dc.SUB)
-        dp.text(c, "${MONL[m.month]} ›", mx(1), 646f, 17f, Dc.SUB)
+        dp.text(c, if (!cons.isNaN()) "" else if (!lph.isNaN()) "Im Stand: Liter je Stunde" else "Nur bei laufendem Motor", 196f, 318f, 17f, Dc.SUB)
+        // Durchschnitt: gleiche Skala für alle drei, damit die Längen vergleichbar sind
+        listOf((if (now || !has) "Diese Fahrt" else "Letzte Fahrt") to t.average, "Seit Tanken" to Sprit.tank.average, "Letzte Füllung" to (d.segs.lastOrNull()?.cons ?: Float.NaN)).forEachIndexed { i, (s, a) ->
+            val y = 414f + i * 58f; dp.text(c, s, 46f, y + 11f, 17f, Dc.SUB, left); led.num(c, if (a.isNaN()) "–" else dp.num(a, 1), 346f, y + 35f, 27f, Dc.WHITE, right)
+            if (!a.isNaN()) fill(c, 46f, y + 19f, 225f * (a / 15f).coerceIn(0.02f, 1f), 16f, Rc.lit(if (a < 9f) Rc.GRU else if (a < 13f) Rc.GEL else Rc.HOT), 4f)
+        }
+        // Kosten der Fahrt mit dem Literpreis der letzten Tankung
+        val cost = if (has && l != null) t.liters.toFloat() * l.price else null
+        dp.text(c, if (now || !has) "Kosten dieser Fahrt ›" else "Kosten letzte Fahrt ›", 934f, 114f, 20f, Dc.SUB, left)
+        if (cost == null) led.num(c, "–", 934f, 186f, 62f, Dc.WHITE, left) else led.numSide(c, if (cost < 10f) dp.num(cost, 1) else th(cost), "THB", 934f, 186f, 62f, unit = 26f, glow = true)
+        side(c, if (has) dp.num(t.liters.toFloat(), 1) else null, "l", 1234f, 247f, 25f); side(c, if (has) dp.num(t.km.toFloat(), 1) else null, "km", 1234f, 281f, 25f)
+        side(c, if (cost != null && t.km >= 0.5) dp.num(cost / t.km.toFloat(), 2) else null, "THB", 1234f, 315f, 25f)
+        if (l == null) { dp.text(c, "Tankbuch leer", 934f, 430f, 22f, Dc.WHITE, left); dp.text(c, "Beim nächsten Volltanken eintragen", 934f, 466f, 17f, Dc.DIM, left, maxW = 300f) }
+        else {
+            dp.text(c, day(l.t, "dd.MM.yyyy"), 1234f, 388f, 16f, Dc.DIM, right)
+            led.numSide(c, dp.num(l.liters, 1), "l", 934f, 436f, 34f, unit = 20f); led.numSide(c, th(l.total), "THB", 934f, 482f, 28f, unit = 18f)
+            dp.text(c, "à ${dp.num(l.price, 2)}", 1234f, 482f, 18f, Dc.SUB, right)
+        }
+        dp.text(c, Klima.text(context, l?.price), 640f, 600f, 18f, Dc.SUB)
+        val m = d.months(1)[0]; dp.text(c, "${MONL[m.month]} ›", mx(1), 646f, 17f, Dc.SUB)
         fun f(i: Int, s: String?, u: String) = if (s == null) led.num(c, "–", mx(i), 681f, 31f) else led.numUnit(c, s, u, mx(i), 681f, 29f, Dc.WHITE)
-        f(0, d.perKm?.let { dp.num(it, 2) }, "THB"); f(1, th(m.cost), "THB"); f(2, if (d.km > 0) th(d.km.toFloat()) else null, "km")
-        f(3, if (l != null) dp.num(d.liters, 0) else null, "l"); f(4, d.avgPrice?.let { dp.num(it, 2) }, "THB"); led.num(c, "${d.fills.size}", mx(5), 681f, 31f)
+        f(0, d.avgPrice?.let { dp.num(it, 2) }, "THB"); f(1, th(m.cost), "THB"); f(2, d.since?.let { th(it.toFloat()) }, "km"); f(3, d.perKm?.let { dp.num(it, 2) }, "THB")
+        led.num(c, "${d.fills.size}", mx(4), 681f, 31f); f(5, d.toE?.let { "${it.roundToInt()}" }, "l")
     }
 }
 

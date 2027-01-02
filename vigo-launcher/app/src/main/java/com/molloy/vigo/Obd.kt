@@ -25,7 +25,6 @@ object Obd : ObdSink {
     private val hist = HashMap<String, FloatArray>()
     private var slot = -1L
     private var t0 = 0L
-    private var trip = TripFuel()
     private var level = AcLevel()
     /** Preis je Liter der letzten Tankung. */
     @Volatile var price = Float.NaN
@@ -42,7 +41,7 @@ object Obd : ObdSink {
 
     @Synchronized fun link(s: Int) {
         if (s == state) return
-        if (state == OFF) { t0 = ms(); trip = TripFuel(); level = AcLevel(); hist.clear(); slot = -1 }
+        if (state == OFF) { t0 = ms(); level = AcLevel(); hist.clear(); slot = -1 }
         if (s != ECU) { vals.clear(); codesRead = false; pendingRead = false; storedNow = emptyList(); pendingNow = emptyList(); lamp = null; frameNow = "" to emptyMap() }
         state = s; rev++
     }
@@ -60,8 +59,8 @@ object Obd : ObdSink {
             "gear" -> if (v in 5f..6f) gears = maxOf(gears, v.toInt())
             "map" -> raw("boost", ((v - (fresh("baro").takeIf { !it.isNaN() } ?: 101f)) / 100f).coerceAtLeast(0f), t)
             "rpm" -> fresh("inj").takeIf { !it.isNaN() }?.let { q ->
-                val kmh = fresh("kmh"); trip.add(t, q, v, kmh)
-                raw("cons", trip.per100(q, v, kmh), t); raw("lph", trip.perHour(q, v), t); raw("avg", trip.average, t); raw("used", trip.liters.toFloat(), t); raw("cost", trip.liters.toFloat() * price, t)
+                val kmh = fresh("kmh"); Sprit.add(t, q, v, kmh); val trip = Sprit.trip
+                raw("cons", trip.per100(q, v, kmh), t); raw("lph", trip.perHour(q, v), t); raw("avg", trip.average, t); raw("avgTank", Sprit.tank.average, t); raw("used", trip.liters.toFloat(), t); raw("cost", trip.liters.toFloat() * price, t)
             }
         }
     }

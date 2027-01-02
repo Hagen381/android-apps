@@ -332,8 +332,8 @@ class TankLive(private val ctx: Context) {
     private var was = on
     val on get() = d.left != null
     val range get() = d.range?.toString()
-    fun real(k: String) = Obd.live || (on && (k == "tank" || (k == "avgTank" && d.avg != null)))
-    fun value(k: String): Float? { if (k == "tank") d = Tankbuch.data(ctx); return if (!on) null else when (k) { "tank" -> d.gauge!! * 4f; "avgTank" -> d.avg; else -> null } }
+    fun real(k: String) = Obd.live || (on && (k == "tank" || (k == "avgTank" && d.avg != null))) || (k == "avgTank" && !Sprit.tank.average.isNaN())
+    fun value(k: String): Float? { if (k == "tank") d = Tankbuch.data(ctx); if (k == "avgTank" && !Sprit.tank.average.isNaN()) return Sprit.tank.average; return if (!on) null else when (k) { "tank" -> d.gauge!! * 4f; "avgTank" -> d.avg; else -> null } }
     /** true, wenn aus Beispielwerten gerade echte wurden oder umgekehrt. */
     fun changed() = (on != was).also { was = on }
 }
