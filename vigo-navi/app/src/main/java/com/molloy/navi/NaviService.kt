@@ -432,6 +432,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
      *  Antwort: "ZIEL OK", "ZIEL LEER" (nicht festgelegt), "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
+    private fun ortungAn(wer: String) {
+        if (sh2("cmd location is-location-enabled").trim() == "true") return
+        sh2("cmd location set-location-enabled true"); locByUs = true; log("$wer: Ortung eingeschaltet"); Thread.sleep(1500)
+    }
     private fun startZiel(nr: Int): String {
         val z = ziele[nr].orEmpty()
         if (z.isEmpty()) { log("Schnellziel $nr: nicht festgelegt"); return "ZIEL LEER" }
@@ -443,9 +447,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val maps = "com.google.android.apps.maps"
         return try {
             // Ohne Ortung startet Maps keine Navigation. Sie geht mit „Radio aus“ wieder aus.
-            if (sh2("cmd location is-location-enabled").trim() != "true") {
-                sh2("cmd location set-location-enabled true"); locByUs = true; log("Schnellziel $nr: Ortung eingeschaltet"); Thread.sleep(1500)
-            }
+            ortungAn("Schnellziel $nr")
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
             val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
             val aus = pr.inputStream.bufferedReader().readText(); pr.waitFor()
@@ -740,7 +742,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 open += c
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
-                linkWatch()
+                linkWatch(c)
                 ctrlOut = lc.outputStream
                 pipeCtrl(c.getInputStream(), lc.outputStream)
                 ctrlOut = null
@@ -782,7 +784,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try {
             var u = uri
             if (art == "Kurzlink") { val x = MapsLink.expand(uri); if (x != null) { u = x; art = "Kurzlink, aufgelöst" } else log("Kurzlink ließ sich nicht auflösen") }
-            if (locked()) { val r = MapsLink.asRoute(u); if (r != null) { u = r; art += ", Handy gesperrt: als Route" } else if ("Route" !in art) art += ", Handy gesperrt" }
+            if (locked()) { val r = MapsLink.asRoute(u); if (r != null) { u = r; art += ", Handy gesperrt: als Route"; ortungAn("Maps-Link") } else if ("Route" !in art) art += ", Handy gesperrt" }
             var bad = start(u, "-p", MapsLink.PKG)
             // Nimmt Maps ihn so nicht, entscheidet Android, welche App ihn öffnet – besser als gar nichts
             if (bad != null) { log("Maps-Link ($art): $bad"); bad = start(u); art += ", ohne feste App" }
@@ -820,20 +822,23 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         return false
     }
 
-    private fun linkWatch() = thread(name = "linkwache") {
-        val w = try { StartWatch(::onStart).also { it.on(); watching = true; log("Startwache für Kartenlinks an") } } catch (e: Throwable) { log("Startwache geht nicht: ${(e.cause ?: e).javaClass.simpleName}"); null }
-        try { linkLoop() } catch (e: Exception) { log("Linkwache: ${e.javaClass.simpleName}") } finally { watching = false; if (w != null) try { w.off() } catch (_: Throwable) { } }
+    /** Gilt für eine Sitzung, bis [c] (Steuerverbindung des Radios) zu ist. Nur der zuletzt gestartete Wächter darf sich abmelden, sonst nähme eine alte Sitzung der neuen den Wächter weg. */
+    private val wachSperre = Any(); private var wachAktuell: StartWatch? = null
+    private fun linkWatch(c: Socket) = thread(name = "linkwache") {
+        val w = try { StartWatch(::onStart).also { synchronized(wachSperre) { it.on(); wachAktuell = it; watching = true }; log("Startwache für Kartenlinks an") } } catch (e: Throwable) { log("Startwache geht nicht: ${(e.cause ?: e).javaClass.simpleName}"); null }
+        try { linkLoop(c) } catch (e: Exception) { log("Linkwache: ${e.javaClass.simpleName}") } finally { synchronized(wachSperre) { if (w != null && wachAktuell === w) { watching = false; wachAktuell = null; try { w.off() } catch (_: Throwable) { } } } }
     }
 
-    private fun linkLoop() {
+    private fun linkLoop(c: Socket) {
         var mapsSeen = 0L   // Berührung, deren Kartenlink schon geöffnet ist
         var touch = 0L; var first = 0L   // letzte Berührung und Beginn der Berührungsfolge
         if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
         var prev = topTasks()[0]
         val skip = listOf("com.sec.android.app.launcher", "com.android.systemui", "com.molloy.")
-        while (running && vdId >= 0 && open.isNotEmpty()) {
+        while (running && !c.isClosed) {
             Thread.sleep(700)
             val vd = vdId
+            if (vd < 0) continue   // die Radio-Anzeige entsteht oft erst kurz nach der Steuerverbindung
             // Kartenlinks zuerst; der Umweg über den Browser darf etwas dauern
             // Weitere Tipps nach dem Link dürfen ihn nicht veralten lassen: gezählt wird ab Beginn der Folge, höchstens 15 s
             val lt = lastTouch
