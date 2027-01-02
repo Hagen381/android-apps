@@ -14,6 +14,7 @@ als GitHub-Release (`<app>-latest`) veröffentlicht.
 | Vigo Start – schlanker Startbildschirm fürs Autoradio (Uhr + Musik mit Cover, Navigation, Telefon), Außentemperatur (Wetterdaten: Open-Meteo.com, CC BY 4.0), eigener BT-Player, Rückfahr-Hilfslinien zum Einmessen | `vigo-launcher/` | [Vigo-Launcher.apk](https://github.com/Hagen381/android-apps/releases/download/vigo-launcher-latest/Vigo-Launcher.apk) |
 | Vigo Licht – Handy-Brücke: steuert die Unterboden-LEDs (BLEDDM/ELK-BLEDOM) per Bluetooth LE auf Befehl des Autoradios (WLAN) | `vigo-licht/` | [Vigo-Licht.apk](https://github.com/Hagen381/android-apps/releases/download/vigo-licht-latest/Vigo-Licht.apk) |
 | Vigo Navi – Handy-Brücke (Test): Maps läuft über Shizuku auf einem unsichtbaren Handy-Bildschirm, Bild und Touch per WLAN zum Autoradio; enthält den scrcpy-Server (Apache-2.0), aus dem Quellcode gebaut | `vigo-navi/` | [Vigo-Navi.apk](https://github.com/Hagen381/android-apps/releases/download/vigo-navi-latest/Vigo-Navi.apk) |
+| Puppenstube – fünf Zimmer zum Einrichten (Möbel ziehen, Tapeten, Böden, Tag/Nacht, Licht); Haus bildschirmfüllend, Menüs zum Aufklappen | `puppenstube/` | [Puppenstube.apk](https://github.com/Hagen381/android-apps/releases/download/puppenstube-latest/Puppenstube.apk) |
 
 ## Puls-Overlay – Einrichtung
 1. Garmin-Uhr: Einstellungen › Gesundheit & Wellness › Herzfrequenz am Handgelenk ›
