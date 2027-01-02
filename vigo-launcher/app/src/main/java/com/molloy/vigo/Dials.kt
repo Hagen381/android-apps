@@ -304,7 +304,7 @@ private fun Context.sportPlate() = GradientDrawable(GradientDrawable.Orientation
 }
 
 /** Knopfhintergrund; [on] = eingeschaltet (rot). */
-fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tc(0xFFD8141C.toInt()), tc(0xFF96090F.toInt()))).apply {
+fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (Theme.mono) intArrayOf(0xFF6A6A6A.toInt(), 0xFF383838.toInt()) else intArrayOf(tc(0xFFD8141C.toInt()), tc(0xFF96090F.toInt()))).apply {
     cornerRadius = dpf(12f); setStroke(dp(1), Color.WHITE)
 }
 
@@ -334,7 +334,7 @@ fun Context.segTabs(names: List<String>, sel: Int, onPick: (Int) -> Unit): Linea
     names.forEachIndexed { i, s ->
         addView(TextView(context).apply {
             text = s; textSize = 17f; typeface = exo(true); gravity = Gravity.CENTER; setSingleLine(true)
-            if (i == sel) { setTextColor(Color.WHITE); background = plate(true).apply { cornerRadius = dpf(9f); setStroke(0, 0) } }
+            if (i == sel) { setTextColor(if (Theme.mono) Color.BLACK else Color.WHITE); background = plate(true).apply { if (Theme.mono) setColors(intArrayOf(0xFFF2F2F2.toInt(), 0xFFCFCFCF.toInt())); cornerRadius = dpf(9f); setStroke(0, 0) } }
             else { setTextColor(0xFFC8C8CC.toInt()); background = tapArea(9f); isClickable = true; setOnClickListener { onPick(i) } }
         }, LinearLayout.LayoutParams(0, -1, 1f))
     }

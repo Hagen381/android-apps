@@ -36,7 +36,7 @@ class TelemetryActivity : Activity() {
 class TelemetryPage(ctx: Context) : RingPage(ctx) {
     override val frameMs = 50L
     override val cy = 378f
-    override val scale = Scale(40f, 120f, 20f, 4, red = 105f)
+    override val scale = Scale(40f, 120f, 20f, 4, red = 105f, zones = Gauges.of("cool").zones)
     override val hubR = 84f
     override val dialFs = 24f
     override val dialLr = 0.625f
@@ -44,7 +44,7 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
     private val arcLoad = Bogen(cy, 128f, 232f, 44) { Rc.gas(it) }
     /** Ladedruck bis 1,6 bar wie die Uhr daneben: gelb ab 1,2, rot ab 1,4 bar. */
     private val arcBoost = Bogen(cy, 52f, -52f, 44) { if (it >= 0.875f) Rc.HOT else if (it >= 0.75f) Rc.GEL else Rc.CY }
-    private val batU = uhr(224f, 383f, 68f, Scale(10f, 16f, 1f, 2, red = 15.2f, low = 11.8f, labels = listOf("10", "", "12", "", "14", "", "16")))
+    private val batU = uhr(224f, 383f, 68f, Scale(10f, 16f, 1f, 2, red = 15.2f, low = 11.8f, labels = listOf("10", "", "12", "", "14", "", "16"), zones = Gauges.of("bat").zones))
     private val vntU = uhr(1056f, 383f, 68f, Scale(0f, 100f, 20f, 2)); private val railU = uhr(1056f, 560f, 66f, Scale(0f, 1800f, 600f, 3))
     private val coolD = ChromeDigits(ctx, 72f, Rc.M); private val railD = ChromeDigits(ctx, 38f, Rc.GREY); private val batD = ChromeDigits(ctx, 38f, Rc.GRU); private val vntD = ChromeDigits(ctx, 42f, Rc.CY)
     private val temps = listOf("atf" to Balken("atf", "Getriebeöl", 44f, 123f, 264f, 30f, 130f),
@@ -68,7 +68,7 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
         dp.text(c, Obd.label, 1052f, 43f, 18f, if (Obd.live) Dc.SUB else Dc.YELLOW, right)
         tafel(c, -1, 76f, 286f, Rc.GREY, ""); tafel(c, -1, 298f, 466f, Rc.GRU, "Batterie"); tafel(c, -1, 478f, 640f, Rc.GEL, "Fehlercodes")
         tafel(c, 1, 76f, 286f, Rc.VIO, ""); tafel(c, 1, 298f, 466f, Rc.CY, "Turbo"); tafel(c, 1, 478f, 640f, Rc.GREY, "Raildruck")
-        arcLoad.base(c); arcBoost.base(c); dp.text(c, "Motorlast", 503f, 643f, 17f, Rc.GRU); dp.text(c, "Ladedruck", 777f, 643f, 17f, Rc.CY); batU.face(c); vntU.face(c); railU.face(c)
+        arcLoad.base(c); arcBoost.base(c); dp.text(c, "Motorlast", 503f, 643f, 17f, Rc.txt(Rc.GRU)); dp.text(c, "Ladedruck", 777f, 643f, 17f, Rc.txt(Rc.CY)); batU.face(c); vntU.face(c); railU.face(c)
         for ((_, b) in temps) b.base(c)
         dp.text(c, "Volt", 92f, 417f, 18f, Rc.SUB); dp.text(c, "% Stellung", 1188f, 417f, 17f, Rc.SUB); dp.text(c, "bar", 1188f, 594f, 18f, Rc.SUB)
         dp.text(c, codesText().first, 44f, 556f, 28f, Dc.WHITE, left, maxW = 270f); dp.text(c, codesText().second, 44f, 586f, 18f, Rc.SUB, left); dp.text(c, "Menü öffnen ›", 44f, 620f, 18f, Dc.WHITE, left)
@@ -77,10 +77,10 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
         for (i in 0..3) { val y = 148f + i * 39
             dp.text(c, "Zyl ${i + 1} ›", 972f, y + 6, 19f, Rc.SUB, left)
             dp.p.style = Paint.Style.FILL
-            for ((w, k) in listOf(6f to Rc.HOT, 4.9f to Rc.GEL, 3f to Rc.GRU)) { dp.p.color = Rc.mix(0xFF0A0D14.toInt(), k, 0.28f); c.drawRect(ZX - w * ZK, y - 6, ZX + w * ZK, y + 6, dp.p) }
+            for ((w, k) in listOf(6f to Rc.HOT, 4.9f to Rc.GEL, 3f to Rc.GRU)) { dp.p.color = Rc.mix(0xFF0A0D14.toInt(), k, if (Theme.mono) 0.2f else 0.28f); c.drawRect(ZX - w * ZK, y - 6, ZX + w * ZK, y + 6, dp.p) }
             dp.p.color = 0xB0FFFFFF.toInt(); c.drawRect(ZX - 1, y - 10, ZX + 1, y + 10, dp.p) }
         led.box(c, 24f, 652f, 1232f, 58f, 12f)
-        strip.forEachIndexed { i, s -> dp.text(c, "${s.second} ›", sx(i), 675f, 18f, if (i == 0) Rc.GRU else if (i == 5) Rc.CY else Rc.SUB); if (i > 0) { dp.p.color = Rc.al(Rc.M, 0xC0); c.drawRect(24f + 1232f / 6 * i, 660f, 26f + 1232f / 6 * i, 702f, dp.p) } }
+        strip.forEachIndexed { i, s -> dp.text(c, "${s.second} ›", sx(i), 675f, 18f, if (i == 0) Rc.txt(Rc.GRU) else if (i == 5) Rc.txt(Rc.CY) else Rc.SUB); if (i > 0) { dp.p.color = if (Theme.mono) 0xFF4E4E4E.toInt() else Rc.al(Rc.M, 0xC0); c.drawRect(24f + 1232f / 6 * i, 660f, 26f + 1232f / 6 * i, 702f, dp.p) } }
     }
 
     private fun col(k: String) = when (Gauges.colorOf(k, zone(k), v(k))) { Dc.YELLOW -> Rc.GEL; Dc.RED -> 0xFFFF6A5A.toInt(); else -> Dc.WHITE }
@@ -94,16 +94,16 @@ class TelemetryPage(ctx: Context) : RingPage(ctx) {
         val cool = v("cool")
         mitte(c, cool, v("rpm") / 4500f, load / 90f, if (cool < 75f) Rc.BLA else if (cool <= 100f) Rc.GRU else if (cool <= 105f) Rc.GEL else Rc.HOT)
         coolD.draw(c, dp.num(cool, 0), 637f, cy + 27f, tint = tint("cool"), maxW = 146f)
-        if (!cool.isNaN()) dp.text(c, if (cool < 75f) "noch kalt" else if (cool <= 100f) "normal" else if (cool <= 105f) "wird warm" else "zu heiß", 640f, cy + 140f, 18f, if (cool < 75f) Rc.BLA else if (cool <= 100f) Rc.GRU else if (cool <= 105f) Rc.GEL else Rc.HOT)
+        if (!cool.isNaN()) dp.text(c, if (cool < 75f) "noch kalt" else if (cool <= 100f) "normal" else if (cool <= 105f) "wird warm" else "zu heiß", 640f, cy + 140f, 18f, if (cool < 75f) Rc.txt(Rc.BLA) else if (cool <= 100f) Rc.txt(Rc.GRU) else if (cool <= 105f) Rc.GEL else Rc.HOT)
         arcLoad.live(c, load / 100f, hLoad.peak(t, 5000) / 100f, glow); arcBoost.live(c, boost / 1.6f, hBoost.peak(t, 5000) / 1.6f, glow)
         gaenge(c, 100f)
         for ((k, b) in temps) b.live(c, v(k))
         batU.live(c, v("bat"), if (col("bat") == Dc.WHITE) Rc.GRU else col("bat")); batD.draw(c, dp.num(v("bat"), 1), 92f, 392f, tint = tint("bat"), maxW = 112f)
         vntU.live(c, v("vnt"), Rc.CY); vntD.draw(c, dp.num(v("vnt"), 0), 1188f, 392f, maxW = 112f)
-        railU.live(c, rail, Rc.GREY); railD.draw(c, if (rail.isNaN()) "–" else "${(rail / 10).toInt() * 10}", 1188f, 569f, maxW = 112f); dp.text(c, "Soll ${if (soll.isNaN()) "–" else "${(soll / 10).toInt() * 10}"}", 1188f, 620f, 18f, Rc.CY)
+        railU.live(c, rail, Rc.GREY); railD.draw(c, if (rail.isNaN()) "–" else "${(rail / 10).toInt() * 10}", 1188f, 569f, maxW = 112f); dp.text(c, "Soll ${if (soll.isNaN()) "–" else "${(soll / 10).toInt() * 10}"}", 1188f, 620f, 18f, Rc.txt(Rc.CY))
         zyl.forEachIndexed { i, k -> val x = v(k); val y = 148f + i * 39; if (!x.isNaN()) {
             val q = when (Gauges.colorOf(k, zone(k), x)) { Dc.YELLOW -> Rc.GEL; Dc.RED -> Rc.HOT; else -> Rc.GRU }; val e = ZX + x.coerceIn(-6f, 6f) * ZK
-            dp.p.style = Paint.Style.FILL; dp.p.color = q; c.drawRect(minOf(ZX, e), y - 6, maxOf(ZX, e), y + 6, dp.p); glow.draw(c, e, y, 15f, q, 0.9f) }
+            dp.p.style = Paint.Style.FILL; dp.p.color = Rc.lit(q); c.drawRect(minOf(ZX, e), y - 6, maxOf(ZX, e), y + 6, dp.p); glow.draw(c, e, y, 15f, q, 0.9f) }
             led.num(c, (if (x > 0) "+" else "") + dp.num(x, 1), 1236f, y + 7, 20f, col(k), right) }
         val w = firstWarning(context, dp, order) { v(it) }
         if (w == null) strip.forEachIndexed { i, s -> val q = if (i == 1) dp.tens(v("rpm")) else dp.num(v(s.first), if (s.first == "inj") 1 else if (s.first == "boost") 2 else 0)

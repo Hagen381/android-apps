@@ -219,7 +219,8 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
             val left = if (sport) w * emblemX - dw * em else (w * emblemX - dw * em).coerceIn(w - dw, 0f)
             val m = android.graphics.ColorMatrix()
             if (sport) {
-                m.setSaturation(1.4f)
+                // Schwarz-Weiß: das rote Foto nach Helligkeit in Grau umrechnen
+                if (Theme.mono) m.set(floatArrayOf(0.7f, 0.25f, 0.15f, 0f, 0f, 0.7f, 0.25f, 0.15f, 0f, 0f, 0.7f, 0.25f, 0.15f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)) else m.setSaturation(1.4f)
                 m.postConcat(android.graphics.ColorMatrix().apply { setScale(0.45f, 0.45f, 0.45f, 1f) })
             } else m.setScale(0.5f, 0.5f, 0.5f, 1f)
             p.colorFilter = android.graphics.ColorMatrixColorFilter(m)

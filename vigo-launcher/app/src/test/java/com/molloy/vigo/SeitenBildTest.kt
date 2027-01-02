@@ -25,7 +25,7 @@ class SeitenBildTest {
     }
     /** Ohne Fenster rückt TextView mittigen Text erst nach diesem Aufruf an seine Stelle. */
     private fun center(v: View) { if (v is android.widget.TextView) v.onPreDraw(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) center(v.getChildAt(i)) }
-    private fun both(name: String, f: () -> View) { for (blue in listOf(false, true)) { Theme.blue = blue; shot(name + if (blue) "_blau" else "_rot", f()) }; Theme.blue = false }
+    private fun both(name: String, f: () -> View) { for (i in 0..2) { Theme.look = i; shot(name + listOf("_rot", "_blau", "_sw")[i], f()) }; Theme.look = 0 }
 
     /** Seite mit Umschalter an seiner echten Stelle. */
     private fun tabs(sel: Int, p: View) = android.widget.FrameLayout(ctx).apply {
@@ -64,7 +64,7 @@ class SeitenBildTest {
         for ((i, x) in listOf(Triple(0, 60f, 32.44f), Triple(540, 51.2f, 31.94f), Triple(498, 44.1f, 31.94f), Triple(610, 57.9f, 31.44f), Triple(455, 40.5f, 31.44f), Triple(408, 38.4f, 31.44f), Triple(300, 25f, 30.94f), Triple(198, 22.8f, 30.94f), Triple(512, 56.1f, 30.94f)).withIndex()) {
             odo += x.first; Tankbuch.save(c, Fill(t0 - (8 - i) * 11 * day, x.second, x.third, x.second * x.third, odo, i != 6)) }
         Km.set(c, odo + 128, System.currentTimeMillis())
-        for (b in listOf(true, false)) { Theme.blue = b; val s = if (b) "_blau" else "_rot"
+        for (i in listOf(1, 0, 2)) { Theme.look = i; val s = listOf("_rot", "_blau", "_sw")[i]
             act("tank$s", TankActivity::class.java)
             for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }
         Theme.blue = true
@@ -162,6 +162,16 @@ class SeitenBildTest {
         addView(TachoPage(ctx).apply { refreshObd() }, -1, -1)
         for ((i, w) in listOf(Warning("cool", true, "Motor zu heiß", "Anhalten und abkühlen lassen. Kühlerdeckel nicht öffnen.", "107 °C"), Warning("rail", false, "Raildruck zu niedrig", "Dieselfilter und Einspritzung prüfen lassen.", "240 bar unter Soll")).withIndex())
             addView(WarnView(ctx, w) { }, android.widget.FrameLayout.LayoutParams(-1, WarnView.H.toInt()).apply { topMargin = i * 130 }) })
+    /** Umschalten läuft reihum, die alte Einstellung „Blau“ gilt weiter, und Schwarz-Weiß hat keine bunten Flächen. */
+    @Test fun schwarzWeiss() {
+        val p = ctx.getSharedPreferences("start", 0); p.edit().clear().putBoolean("theme_blue", true).commit(); Theme.load(ctx); org.junit.Assert.assertEquals(1, Theme.look)
+        Theme.set(ctx, 2); Theme.look = 0; Theme.load(ctx); org.junit.Assert.assertTrue(Theme.mono)
+        for (c in listOf(0xFFFF3A24.toInt(), 0x8C140505.toInt(), 0xFF3A1512.toInt())) { val g = tc(c); org.junit.Assert.assertEquals(c ushr 24, g ushr 24); org.junit.Assert.assertEquals(g and 255, g shr 8 and 255); org.junit.Assert.assertEquals(g and 255, g shr 16 and 255) }
+        for (k in listOf("ac", "cool", "rpm", "zyl3")) shot("detail_${k}_sw", DetailPage(ctx, Gauges.of(k)).apply { refresh() })
+        act("adapter_sw", ObdActivity::class.java); act("codes_sw", FaultActivity::class.java)
+        shot("start_sw", android.widget.FrameLayout(ctx).apply { background = GrillBg(ctx, 0.735f, true) })
+        p.edit().clear().commit(); Theme.look = 0
+    }
     @Test fun obdVerbindung() = act("obd_adapter", ObdActivity::class.java)
     @Test fun details() { for (k in listOf("cons", "cool", "zyl3", "cost", "slope")) shot("detail_$k", DetailPage(ctx, Gauges.of(k)).apply { value("slope", 9f); refresh() }) }
     /** Splitscreen: jede Auswahl in allen drei Größen, links graue Fläche statt Navi. */
@@ -169,11 +179,11 @@ class SeitenBildTest {
         val a = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).get()
         val host = object : SplitHost { override fun splitTab(i: Int) {}; override fun splitGrow() {}; override fun splitApps() {}; override fun splitZiel(nr: Int) {}; override fun splitDetail(key: String) {} }
         MediaHub.updateTrack(ctx, Track("Ein ziemlich langer Beispieltitel zum Prüfen", "Interpret mit langem Namen", "Album", 227_000), null)
-        for (tab in 0..4) for (size in 0..2) for (blue in listOf(false, true)) {
-            if (blue && size != 1) continue
-            Theme.blue = blue
+        for (tab in 0..4) for (size in 0..2) for (look in 0..2) {
+            if (look > 0 && size != 1) continue
+            Theme.look = look
             val p = SplitPanel(a, host, size, tab).apply { preview() }
-            shot("split_${tab}_${size}" + if (blue) "_blau" else "", android.widget.FrameLayout(ctx).apply {
+            shot("split_${tab}_${size}" + listOf("", "_blau", "_sw")[look], android.widget.FrameLayout(ctx).apply {
                 setBackgroundColor(0xFF333333.toInt())
                 addView(p, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[size], -1, android.view.Gravity.END).apply { rightMargin = 88 }) })
         }

@@ -37,7 +37,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     fun num(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int = Dc.WHITE, align: Paint.Align = Paint.Align.CENTER, maxW: Float = 0f, glow: Boolean = false) {
         np.textAlign = align; np.color = color; np.textSize = size
         if (maxW > 0f) { val w = np.measureText(s); if (w > maxW) np.textSize = size * maxW / w }
-        if (glow) np.setShadowLayer(size * 0.22f, 0f, 0f, ACC) else np.clearShadowLayer()
+        if (glow && !Theme.mono) np.setShadowLayer(size * 0.22f, 0f, 0f, ACC) else np.clearShadowLayer()
         c.drawText(s, x, y, np)
     }
     private fun width(s: String, size: Float): Float { np.textSize = size; return np.measureText(s) }
@@ -52,6 +52,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
 
     /** Karbon mit farbigem Lichtschein hinter den großen Instrumenten. */
     fun background(c: Canvas, lights: List<Dial>, strength: Int = 0x59, w: Float = 1280f) {
+        if (Theme.mono) { c.drawColor(Color.BLACK); return }
         val t = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888); val k = Canvas(t); val q = Paint()
         for (y in 0..1) for (x in 0..1) {
             val on = (x + y) % 2 == 1; val l = x * 8f; val o = y * 8f
@@ -76,10 +77,23 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         p.style = Paint.Style.FILL; p.color = al(0, 0xE0); p.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL); c.drawCircle(x, y, r, p); p.maskFilter = null
     }
 
+    /** Schwarz-Weiß: Farbbereiche als breites, ganz schwaches Band hinter der Skala. */
+    private fun wash(c: Canvas, d: Dial) {
+        val f = d.f; val m = f * 0.885f; val o = RectF(d.x - m, d.y - m, d.x + m, d.y + m); val z = d.ledZones.ifEmpty { d.zones }
+        p.style = Paint.Style.STROKE; p.strokeWidth = f * 0.2f
+        if (z.size <= 1) { p.color = Theme.wash(Theme.W_BLUE); c.drawArc(o, d.a0, d.sweep, false, p) }
+        for (q in z) { p.color = Theme.wash(Theme.zone(q.color)); val a = d.angle(q.from); c.drawArc(o, a, d.angle(q.to) - a, false, p) }
+        p.style = Paint.Style.FILL
+    }
+
     fun face(c: Canvas, d: Dial) {
         val x = d.x; val y = d.y; val f = d.f; val k = f / 226f; val ri = f * d.ri
         shadow(c, x, y + d.r * 0.03f, d.r, d.r * 0.09f)
-        if (d.leds > 0) {
+        val dark = d.dark || Theme.mono
+        if (Theme.mono) {
+            p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = Theme.chrome(x, y); c.drawCircle(x, y, d.r * 0.985f, p); p.shader = null
+            p.color = 0xFF000000.toInt(); c.drawCircle(x, y, f * 1.02f, p)
+        } else if (d.leds > 0) {
             p.style = Paint.Style.FILL; p.color = Color.BLACK
             p.shader = RadialGradient(x, y, d.r, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF1A1D20.toInt()), floatArrayOf(0f, 0.86f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, d.r, p); p.shader = null
@@ -94,21 +108,22 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         }
         // Blatt
         p.style = Paint.Style.FILL; p.color = Color.WHITE
-        p.shader = RadialGradient(x, y, f, if (d.dark) 0xFF2A2D32.toInt() else 0xFFFFFFFF.toInt(), if (d.dark) 0xFF0C0D0F.toInt() else 0xFFEEF3F7.toInt(), Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(x, y, f, if (Theme.mono) 0xFF161616.toInt() else if (d.dark) 0xFF2A2D32.toInt() else 0xFFFFFFFF.toInt(), if (Theme.mono) 0xFF050505.toInt() else if (d.dark) 0xFF0C0D0F.toInt() else 0xFFEEF3F7.toInt(), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, f, p)
-        val vg = if (d.dark) 0x80 else 0x40
+        if (Theme.mono) wash(c, d)
+        val vg = if (Theme.mono) 0 else if (d.dark) 0x80 else 0x40
         p.shader = RadialGradient(x, y, f, intArrayOf(al(0, vg), al(0, vg), al(0, vg / 5), 0), floatArrayOf(0f, d.ri, d.ri + (1 - d.ri) * 0.45f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, f, p); p.shader = null
         // Farbbereiche Gelb und Rot am Rand der Skala
         p.style = Paint.Style.STROKE; p.strokeWidth = f * 0.04f
         val o = f * 0.965f; val z0 = RectF(x - o, y - o, x + o, y + o)
-        for (z in d.zones) if (z.color == Dc.RED || z.color == Dc.YELLOW) {
+        if (!Theme.mono) for (z in d.zones) if (z.color == Dc.RED || z.color == Dc.YELLOW) {
             p.color = if (z.color == Dc.RED) 0xFFE5202A.toInt() else 0xFFF0B400.toInt()
             val a = d.angle(z.from); c.drawArc(z0, a, d.angle(z.to) - a, false, p)
         }
         // Skala
-        val ink = if (d.dark) Dc.WHITE else 0xFF101214.toInt(); val fine = if (d.dark) 0x99FFFFFF.toInt() else 0xA6101214.toInt()
-        val hotC = if (d.dark) 0xFFFF4A50.toInt() else 0xFFE00F1A.toInt()
+        val ink = if (dark) Dc.WHITE else 0xFF101214.toInt(); val fine = if (dark) 0x99FFFFFF.toInt() else 0xA6101214.toInt()
+        val hotC = if (Theme.mono) Dc.WHITE else if (d.dark) 0xFFFF4A50.toInt() else 0xFFE00F1A.toInt()
         val n = d.ticks
         for (i in 0..n) {
             val v = d.tick(i); val a = rad(d.angle(v)); val major = i % d.sub == 0
@@ -126,10 +141,10 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         shadow(c, x, y, ri, f * 0.05f)
         silver(c, x, y, ri, 105f)
         p.color = Color.BLACK
-        p.shader = RadialGradient(x, y - ri * 0.5f, ri * 1.35f, if (d.dark) 0xFF111111.toInt() else 0xFF23262A.toInt(), 0xFF050607.toInt(), Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(x, y - ri * 0.5f, ri * 1.35f, if (dark) 0xFF111111.toInt() else 0xFF23262A.toInt(), 0xFF050607.toInt(), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, ri - max(1.2f, 2.2f * k), p); p.shader = null
         // Lichthof um das helle Blatt
-        if (!d.dark) {
+        if (!dark) {
             val rg = f * 1.28f; p.xfermode = add; p.color = Color.WHITE
             p.shader = RadialGradient(x, y, rg, intArrayOf(0, 0, 0x1AFFFFFF, 0), floatArrayOf(0f, 0.43f, 0.69f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, rg, p); p.shader = null; p.xfermode = null
@@ -139,6 +154,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     /** Kasten mit abgeschrägten Ecken und Leuchtrand. */
     fun box(c: Canvas, x: Float, y: Float, w: Float, h: Float, cut: Float = 14f) {
         val q = Path().apply { moveTo(x + cut, y); lineTo(x + w - cut, y); lineTo(x + w, y + cut); lineTo(x + w, y + h - cut); lineTo(x + w - cut, y + h); lineTo(x + cut, y + h); lineTo(x, y + h - cut); lineTo(x, y + cut); close() }
+        if (Theme.mono) { p.style = Paint.Style.FILL; p.color = 0xFF0B0B0B.toInt(); c.drawPath(q, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = 0xFF4E4E4E.toInt(); c.drawPath(q, p); p.style = Paint.Style.FILL; return }
         p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = al(ACC, 0xB0); p.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL); c.drawPath(q, p); p.maskFilter = null
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = LinearGradient(0f, y, 0f, y + h, 0xFF15181B.toInt(), 0xFF050607.toInt(), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = ACC; c.drawPath(q, p); p.style = Paint.Style.FILL
@@ -150,7 +166,8 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     /** Untere Leiste mit Leuchtkante; [n] Felder, schräge Trenner. */
     fun strip(c: Canvas, n: Int) {
         p.style = Paint.Style.FILL; p.color = 0xDB040506.toInt(); c.drawRect(0f, 614f, 1280f, 720f, p)
-        p.color = ACC; p.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL); c.drawRect(0f, 611f, 1280f, 616f, p); p.maskFilter = null; c.drawRect(0f, 612f, 1280f, 615f, p)
+        if (Theme.mono) { p.color = 0xFF4E4E4E.toInt(); c.drawRect(0f, 613f, 1280f, 614.5f, p) }
+        else { p.color = ACC; p.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL); c.drawRect(0f, 611f, 1280f, 616f, p); p.maskFilter = null; c.drawRect(0f, 612f, 1280f, 615f, p) }
         for (i in 1 until n) { val x = 30f + 1220f / n * i; c.drawPath(Path().apply { moveTo(x + 2, 632f); lineTo(x + 5, 632f); lineTo(x - 2, 682f); lineTo(x - 5, 682f); close() }, p) }
     }
 
@@ -165,6 +182,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
 
     fun live(c: Canvas, d: Dial, v: Float) {
         if (v.isNaN()) return   // kein Wert: kein Zeiger
+        if (Theme.mono) { c.save(); c.translate(d.x, d.y); c.rotate(d.angle(v)); p.style = Paint.Style.FILL; p.color = 0x90000000.toInt(); c.drawPath(d.glowPath, p); p.color = Dc.WHITE; c.drawPath(d.needlePath, p); c.restore(); return }
         val f = d.f; val ri = f * d.ri
         val zero = d.angle(if (d.min < 0f) 0f else d.min); val a = d.angle(v); val back = a < zero; val span = abs(a - zero)
         c.save(); c.translate(d.x, d.y); c.rotate(a); if (back) c.scale(1f, -1f)

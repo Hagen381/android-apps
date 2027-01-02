@@ -93,9 +93,9 @@ class MainActivity : Activity() {
         pill(Pill(this, R.drawable.ic_tune, "Klang") { launchPackage(PKG_AUDIO) })
         pNight = Pill(this, R.drawable.ic_sun, "Tag") { toggleNight() }
         pill(pNight)
-        // Farbschema Rot / Blau
-        pill(Pill(this, R.drawable.ic_light, if (Theme.blue) "Blau" else "Rot") {
-            Theme.set(this, !Theme.blue)
+        // Farbschema Rot / Blau / Schwarz-Weiß
+        pill(Pill(this, R.drawable.ic_light, Theme.NAMES[Theme.look]) {
+            Theme.set(this, (Theme.look + 1) % 3)
             recreate()
         })
         pAudio = Pill(this, R.drawable.ic_car, "Auto") { pAudio.set(R.drawable.ic_car, "…", false); AudioSwitch.toggle(this) }
