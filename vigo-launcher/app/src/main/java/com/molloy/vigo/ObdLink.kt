@@ -35,7 +35,8 @@ object ObdLink {
     private var thread: Thread? = null
     private val wake = LinkedBlockingQueue<Job>()
     private var asked: String? = null
-    private var refused: String? = null
+    /** Vergebliche Versuche, den Adapter anzusprechen. Ohne Strom vom Auto schweigt er, darum nie ganz aufgeben. */
+    @Volatile private var fails = 0
     @Volatile var status = "Kein Adapter am USB-Anschluss"; private set
     @Volatile var info = ""; private set
     @Volatile var stop = false
@@ -45,11 +46,11 @@ object ObdLink {
         if (thread != null) return
         c = ctx.applicationContext
         val f = IntentFilter().apply { addAction(PERMISSION); addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED); addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
-        val r = object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { if (i.action != PERMISSION) { asked = null; refused = null }; wake.offer(Job.RECONNECT) } }
+        val r = object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { if (i.action != PERMISSION) { asked = null; fails = 0 }; wake.offer(Job.RECONNECT) } }
         if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else c.registerReceiver(r, f)
         thread = Thread({ loop() }, "obd").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1; start() }
     }
-    fun run(j: Job) { if (busy) return; if (j == Job.RECONNECT) { asked = null; refused = null }; stop = false; wake.offer(j) }
+    fun run(j: Job) { if (busy) return; if (j == Job.RECONNECT) { asked = null; fails = 0 }; stop = false; wake.offer(j) }
 
     private fun loop() {
         while (true) {
@@ -73,14 +74,14 @@ object ObdLink {
                 usb.requestPermission(dev, PendingIntent.getBroadcast(c, 0, Intent(PERMISSION).setPackage(c.packageName), if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)) }
             status = "USB-Erlaubnis fehlt – am Radio auf OK tippen"; return 30
         }
-        if (refused == dev.deviceName) return 60
         val con = usb.openDevice(dev) ?: run { status = "USB-Gerät lässt sich nicht öffnen"; return 15 }
         val port = drv.ports[0]
         try {
             port.open(con); status = "Adapter wird gesucht …"
             val s = ObdSession(Elm(PortWire(port), ::log).also { elm = it }, Obd, ::log)
-            s.trace = ::trace
-            if (!s.adapter()) { log("Kein ELM327 an diesem USB-Gerät ($info)"); status = "USB-Gerät antwortet nicht wie ein OBD-Adapter"; refused = dev.deviceName; return 60 }
+            s.trace = ::trace; elm?.quiet = fails > 0
+            if (!s.adapter()) { if (fails++ == 0) log("Adapter antwortet nicht, versuche es weiter ($info)"); status = "Adapter antwortet nicht. Steckt er im Auto?"; return if (fails < 10) 5 else 30 }
+            if (fails > 0) log("Adapter antwortet wieder nach $fails Versuchen"); fails = 0; elm?.quiet = false
             return talk(s)
         } finally { elm = null; try { port.close() } catch (_: Exception) { }; try { con.close() } catch (_: Exception) { } }
     }
