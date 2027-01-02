@@ -129,6 +129,9 @@ class ElmTest {
             assertTrue("210C1 610C20D9" in l); assertTrue(l.any { it.startsWith("21AD 61AD") }); assertEquals(0, o.misses)
         }
     }
+    @Test fun klimaKompressor() {
+        for ((a, x) in listOf("61E624800C" to 1f, "61E610800C" to 0f)) { val s = Store(); val o = session(SimWire(replies = SimWire.FAHRT + ("21E6" to a), toyo = true), s); o.adapter(); o.ecu(false); o.trace = { }; repeat(5) { o.step() }; assertEquals(x, s.m["ac"]!!, 0f) }
+    }
     @Test fun vollgasWirdDichtGemessen() {
         // 75 mm³: auch ohne Motorseite kommen Ladedruck und Raildruck in jedem Durchgang
         val w = SimWire(replies = SimWire.FAHRT + ("21AD" to SimWire.FAHRT.getValue("21AD").dropLast(4) + "0F00"), toyo = true); val o = session(w, Store()); o.adapter(); o.ecu(false); o.step(); w.sent.clear()

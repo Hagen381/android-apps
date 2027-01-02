@@ -82,6 +82,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
             dp.text(c, if (r != null) if (r > 0f) "Bis E ca. ${r.roundToInt()} l" else "Reserve" else "Rest erst nach der", 640f, if (r != null) 432f else 420f, if (r != null) 20f else 16f, if (r != null) Dc.WHITE else Dc.DIM)
             if (r == null) dp.text(c, "2. Volltankung", 640f, 442f, 16f, Dc.DIM)
         }
+        dp.text(c, Klima.text(context, d.last?.price), 640f, 597f, 18f, Dc.SUB)
         dp.text(c, "${MONL[m.month]} ›", mx(1), 646f, 17f, Dc.SUB)
         fun f(i: Int, s: String?, u: String) = if (s == null) led.num(c, "–", mx(i), 681f, 31f) else led.numUnit(c, s, u, mx(i), 681f, 29f, Dc.WHITE)
         f(0, d.perKm?.let { dp.num(it, 2) }, "THB"); f(1, th(m.cost), "THB"); f(2, if (d.km > 0) th(d.km.toFloat()) else null, "km")

@@ -109,7 +109,7 @@ object ObdLink {
                 if (wake.poll(if (tries < 5) 5 else 10, TimeUnit.SECONDS) == Job.RECONNECT) return 0
                 continue
             }
-            tries = 0; Peaks.load(c); Obd.link(Obd.ECU); Obd.price = Tankbuch.all(c).lastOrNull()?.price ?: Float.NaN
+            tries = 0; Peaks.load(c); Klima.load(c); Obd.link(Obd.ECU); Obd.price = Tankbuch.all(c).lastOrNull()?.price ?: Float.NaN
             status = "Verbunden über ${s.proto}, ${s.pids.size + s.blocks.size} Werte gemeldet"
             s.ids21 = ids; s.codes(); var codesAt = SystemClock.elapsedRealtime()
             elm?.quiet = true

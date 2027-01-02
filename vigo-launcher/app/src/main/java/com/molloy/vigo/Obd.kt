@@ -48,6 +48,7 @@ object Obd : ObdSink {
 
     @Synchronized override fun put(key: String, v: Float) {
         val t = ms()
+        if (key == "ac") { Klima.add(v > 0f, (recent("rpm", 10_000) ?: 0f) > 300f); return }
         if (key == "pedal") { raw(key, Pedal.pct(v), t); return }
         raw(key, v, t)
         when (key) {

@@ -74,7 +74,7 @@ class SeitenBildTest {
         act("tank_aendern", TankEntryActivity::class.java, android.content.Intent().putExtra("t", Tankbuch.all(c)[3].t))
         act("tacho_tank", TachoActivity::class.java); act("telemetrie_tabs", TelemetryActivity::class.java)
         // Eintragen über die Knöpfe speichert wirklich
-        val sf = File(c.getExternalFilesDir(null), "stand.txt"); sf.writeText("60"); act("tank_stand", TankActivity::class.java); org.junit.Assert.assertFalse(sf.exists())
+        val sf = File(c.getExternalFilesDir(null), "stand.txt"); sf.writeText("60"); Klima.forget(); Klima.load(c); for (i in 0..1152) { Klima.add(true, true); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10)) }; act("tank_stand", TankActivity::class.java); org.junit.Assert.assertFalse(sf.exists())
         org.junit.Assert.assertEquals(60f, Tankbuch.level(c)!!.liters, 0.01f); act("tank_stat0_stand", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", 0)); Tankbuch.setLevel(c, Level(System.currentTimeMillis(), 9f, Km.now(c)!!.toInt())); act("tank_reserve", TankActivity::class.java); act("tank_stat0_reserve", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", 0)); Tankbuch.setLevel(c, null)
         val n = Tankbuch.all(c).size; val a = org.robolectric.Robolectric.buildActivity(TankEntryActivity::class.java).setup().get(); val r = a.window.decorView
         for (k in listOf("4", "0", "Kilometerstand", "1", "8", "8", "3", "0", "0", "Speichern")) { org.junit.Assert.assertTrue(k, click(r, k)); org.robolectric.shadows.ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS) }
