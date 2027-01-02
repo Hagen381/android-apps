@@ -19,6 +19,16 @@ class KlimaTest {
         val a = m.ms; for (i in 0..9) { m.add(t, true, false); t += 7000 }; assertEquals("Motor aus", a, m.ms)
         t += 3_600_000; m.add(t, true, true); assertEquals("Pause zählt nicht", a, m.ms)
     }
+    @Test fun staerke() {
+        val l = AcLevel(); var t = 1_000_000L
+        for (i in 0..5) { l.add(t, i % 2 == 0, true); t += 3000 }
+        assertEquals("sofort an", 1f, l.on(t), 0f); assertTrue("noch zu wenige Messungen", l.pct(t).isNaN())
+        for (i in 0 until 100) { l.add(t, i % 4 != 3, true); t += 3000 }
+        assertEquals(75f, l.pct(t - 3000), 3f)
+        for (i in 0 until 15) { l.add(t, false, true); t += 3000 }; assertEquals("kurze Pause", 1f, l.on(t), 0f); assertTrue(l.pct(t) < 60f)
+        for (i in 0 until 10) { l.add(t, false, true); t += 3000 }; assertEquals(0f, l.on(t), 0f); assertEquals(0f, l.pct(t), 0f)
+        l.add(t, true, true); l.add(t, true, false); assertEquals("Motor aus", 0f, l.on(t), 0f)
+    }
     @Test fun neuNachDemTanken() {
         val c = RuntimeEnvironment.getApplication(); val k = "Klima seit dem Tanken: "; Tankbuch.forget(); Klima.forget()
         Tankbuch.save(c, Fill(1000, 60f, 41.01f, 2460f, 10_000, true)); assertEquals(k + "–", Klima.text(c, 41.01f))

@@ -211,6 +211,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = BitmapShader(t, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); c.drawRect(0f, 0f, 1280f, 720f, p)
         p.shader = RadialGradient(640f, cy, 780f, intArrayOf(Rc.al(Rc.M, k), Rc.al(Rc.M, k), Rc.al(Rc.M, (k * 0.28f).toInt()), 0xD1000000.toInt()), floatArrayOf(0f, 0.077f, 0.54f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1280f, 720f, p); p.shader = null
     }
+    private val BLUE = 0xFF2F9BFF.toInt()
     private var tile: Bitmap? = null
     /** Leuchtlinie mit weichem Hof. */
     protected fun neon(c: Canvas, q: Path, k: Int, w: Float = 1.5f) {
@@ -288,6 +289,19 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = if (on) Color.WHITE else 0xFF3B4250.toInt(); c.drawPath(gearOn, p); p.style = Paint.Style.FILL
             led.num(c, "$i", x - 1, y + 7, 19f, if (on) Color.WHITE else 0xFF6B7484.toInt())
         }
+    }
+
+    /** Klimaanlage unten in der Mitte: blaue LED = eingeschaltet, Balken und Zahl = Stärke, darunter der geschätzte Mehrverbrauch. */
+    protected fun klima(c: Canvas) {
+        val on = Obd.get("acOn"); val q = Obd.get("ac"); val run = on > 0f
+        led.num(c, "AC", 506f, 685f, 25f, if (run) Dc.WHITE else 0xFF9AA3B2.toInt(), left)
+        if (run) glow.draw(c, 572f, 676f, 24f, BLUE, 1f)
+        p.style = Paint.Style.FILL; p.color = if (run) BLUE else 0xFF12161D.toInt(); c.drawCircle(572f, 676f, 8f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFFCFE6FF.toInt() else 0xFF5A6372.toInt(); c.drawCircle(572f, 676f, 8f, p); p.style = Paint.Style.FILL
+        val n = if (!run || q.isNaN()) 0 else (q / 10).roundToInt().coerceIn(1, 10)
+        for (i in 0 until 10) { val hh = 8f + i * 1.5f; p.color = if (i < n) Rc.mix(BLUE, Color.WHITE, 0.25f) else 0xFF232A35.toInt(); c.drawRect(596f + i * 10.5f, 687f - hh, 603.5f + i * 10.5f, 687f, p) }
+        dp.text(c, (if (on.isNaN()) "–" else if (!run) "aus" else if (q.isNaN()) "an" else "${q.roundToInt()} %") + " ›", 712f, 685f, 20f, if (run) demoCol() else Rc.SUB, left)
+        if (run && !q.isNaN()) dp.text(c, "Klima ca. ${dp.num(Obd.get("acL"), 1)} l/h", 640f, 708f, 15f, Rc.SUB)
     }
 
     /** Verlauf der letzten 8 Sekunden. */

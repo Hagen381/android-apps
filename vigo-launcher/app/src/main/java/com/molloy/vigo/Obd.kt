@@ -26,6 +26,7 @@ object Obd : ObdSink {
     private var slot = -1L
     private var t0 = 0L
     private var trip = TripFuel()
+    private var level = AcLevel()
     /** Preis je Liter der letzten Tankung. */
     @Volatile var price = Float.NaN
     /** So viele Gänge zeigt die Gangleiste: vier, mehr nur, wenn das Auto einen höheren meldet (auf der ersten Fahrt kamen 1 bis 4). */
@@ -41,14 +42,17 @@ object Obd : ObdSink {
 
     @Synchronized fun link(s: Int) {
         if (s == state) return
-        if (state == OFF) { t0 = ms(); trip = TripFuel(); hist.clear(); slot = -1 }
+        if (state == OFF) { t0 = ms(); trip = TripFuel(); level = AcLevel(); hist.clear(); slot = -1 }
         if (s != ECU) { vals.clear(); codesRead = false; pendingRead = false; storedNow = emptyList(); pendingNow = emptyList(); lamp = null; frameNow = "" to emptyMap() }
         state = s; rev++
     }
 
     @Synchronized override fun put(key: String, v: Float) {
         val t = ms()
-        if (key == "ac") { Klima.add(v > 0f, (recent("rpm", 10_000) ?: 0f) > 300f); return }
+        if (key == "ac") {
+            val run = (recent("rpm", 10_000) ?: 0f) > 300f; Klima.add(v > 0f, run); level.add(t, v > 0f, run)
+            val x = level.pct(t); raw("acOn", level.on(t), t); raw("ac", x, t); raw("acL", x / 100 * Klima.COMP, t); return
+        }
         if (key == "pedal") { raw(key, Pedal.pct(v), t); return }
         raw(key, v, t)
         when (key) {
@@ -133,6 +137,9 @@ object Obd : ObdSink {
             "cost" -> 135f * ((t % TRIP) / TRIP).toFloat()
             "tank" -> 2.5f - 0.1f * s(9000.0)
             "boost" -> w(0.85f, 0.2f)
+            "acOn" -> 1f
+            "ac" -> 55f + 12f * s(260.0)
+            "acL" -> (55f + 12f * s(260.0)) / 100 * Klima.COMP
             "cool" -> 92f + 5f * s(900.0)
             "atf" -> 78f + 6f * s(1300.0)
             "rail" -> w(800f, 120f)

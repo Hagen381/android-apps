@@ -125,7 +125,7 @@ class ElmTest {
             val w = SimWire(replies = if (e6) SimWire.FAHRT + ("21E6" to "61E6108004") else SimWire.FAHRT, toyo = true); val l = ArrayList<String>()
             val o = session(w, Store()); o.adapter(); o.ecu(false); repeat(5) { o.step(fast) }; assertFalse("21E6" in w.sent)
             o.trace = { l += it }; repeat(10) { o.step(fast) }
-            assertEquals(2, w.sent.count { it == "21E6" }); assertEquals(2, l.count { it.startsWith("21E6 ") }); if (e6) assertTrue("21E6 61E6108004" in l)
+            assertEquals(5, w.sent.count { it == "21E6" }); assertEquals(5, l.count { it.startsWith("21E6 ") }); if (e6) assertTrue("21E6 61E6108004" in l)
             assertTrue("210C1 610C20D9" in l); assertTrue(l.any { it.startsWith("21AD 61AD") }); assertEquals(0, o.misses)
         }
     }

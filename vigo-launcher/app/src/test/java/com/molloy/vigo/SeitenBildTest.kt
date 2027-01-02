@@ -143,6 +143,10 @@ class SeitenBildTest {
             Obd.put("kmh", 43f); Obd.put("gear", 3f); Obd.put("rpm", 1500f); org.junit.Assert.assertEquals(43f, GpsFeed(ctx, record = false) { }.speed, 0f); org.junit.Assert.assertEquals(3, Obd.gearNow())
             val bat = Gauges.of("bat").dial(0f, 0f, 50f, 0.1f, 0.7f, 0.1f)
             org.junit.Assert.assertEquals(Dc.YELLOW, Gauges.colorOf("bat", bat, 12.6f)); org.junit.Assert.assertEquals(Dc.GREEN, Gauges.colorOf("bat", bat, 13.5f))
+            repeat(40) { Obd.put("rpm", 1500f); Obd.put("ac", if (it % 5 < 3) 1f else 0f); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) }
+            Obd.put("kmh", 43f); Obd.put("gear", 3f); Obd.put("rpm", 1500f)
+            org.junit.Assert.assertEquals(1f, Obd.get("acOn"), 0f); org.junit.Assert.assertEquals(60f, Obd.get("ac"), 2f); org.junit.Assert.assertEquals(0.37f, Obd.get("acL"), 0.02f)
+            shot("obd_detail_ac", DetailPage(ctx, Gauges.of("ac")).apply { span = 300; refresh() })
             shot("obd_tacho_fahrt", tabs(0, TachoPage(ctx).apply { value("speed", 43f); refreshObd() }))
             for (z in 0..2) shot("obd_split_tacho_$z", android.widget.FrameLayout(ctx).apply { addView(SplitPanel(a, host, z, 1).apply { preview() }, android.widget.FrameLayout.LayoutParams(SplitPanel.WIDTHS[z], -1)) })
             Obd.put("map", 193f); Obd.put("pedal", 62f); Obd.put("atf", 71f); shot("obd_motor", tabs(3, MotorPage(ctx).apply { onFrame() })); shot("obd_telemetrie_fahrt", tabs(1, TelemetryPage(ctx).apply { refresh() }))

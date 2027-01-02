@@ -250,7 +250,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         }
         if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }
         // Klimakompressor: erstes Byte, Bit 0x20 (am Auto geprüft)
-        if (toyo && trace != null && n % 5 == 0) Elm.data(ask("21E6"), 0x61, 0xE6).firstOrNull { it.isNotEmpty() }?.let { sink.put("ac", if (it[0] and 0x20 != 0) 1f else 0f) }
+        if (toyo && trace != null && n % 2 == 0) Elm.data(ask("21E6"), 0x61, 0xE6).firstOrNull { it.isNotEmpty() }?.let { sink.put("ac", if (it[0] and 0x20 != 0) 1f else 0f) }
         if (got) misses = 0 else misses++
         n++
     }

@@ -53,7 +53,7 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
     public override fun onFrame() { for (k in keys) value(k, Obd.get(k)) }
     fun check() { for (k in keys) Alarms.check(context, Gauges.of(k), Obd.get(k), Obd.live) }
 
-    override val taps = listOf(Tap("kmh", "Tempo", 30, 82, 300, 202), Tap("lph", "Verbrauch", 30, 308, 266, 160), Tap("boost", "Turbo", 30, 492, 300, 208), Tap("pedal", "Gaspedal", 950, 82, 300, 202), Tap("load", "Motorlast", 984, 308, 266, 160)) +
+    override val taps = listOf(Tap("ac", "Klimaanlage", 496, 652, 288, 62), Tap("kmh", "Tempo", 30, 82, 300, 202), Tap("lph", "Verbrauch", 30, 308, 266, 160), Tap("boost", "Turbo", 30, 492, 300, 208), Tap("pedal", "Gaspedal", 950, 82, 300, 202), Tap("load", "Motorlast", 984, 308, 266, 160)) +
         temps.mapIndexed { i, (k, _) -> Tap(k, k, 990, 498 + i * 43, 258, 42) }
 
     override fun drawFace(c: Canvas) { dp.text(c, "U/min ›", 640f, cy + 143f, 17f, Rc.SUB) }
@@ -75,7 +75,7 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
         led.num(c, dp.tens(r), 638f, cy + 120f, 26f)
         for (f in felder) f.live(c)
         arcBoost.live(c, b / 1.5f, boost.past.peak(t, 5000) / 1.5f, glow); arcPedal.live(c, v("pedal") / 100f, pedal.past.peak(t, 5000) / 100f, glow)
-        gaenge(c, 104f)
+        gaenge(c, 104f); klima(c)
         for ((k, q) in temps) q.live(c, v(k))
     }
     /** Nur für die Bildtests: Verlauf vorab füllen. */

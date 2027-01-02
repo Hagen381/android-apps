@@ -176,7 +176,7 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
     fun refreshObd() { for (k in listOf("rpm", "tank", "cons", "avg", "avgTank", "cool")) { val x = tb.value(k) ?: Obd.get(k); value(k, x); Alarms.check(context, Gauges.of(k), x, tb.real(k)) }; if (tb.changed()) redrawBase() else invalidate() }
     fun direction() = directionText(heading)
 
-    override val taps = listOf(Tap("rpm", "Drehzahl", 30, 82, 310, 202), Tap("tank", "Tank", 30, 308, 266, 160), Tap("cons", "Verbrauch", 984, 308, 266, 160), Tap("nav", "Navigation", 930, 82, 320, 202)) +
+    override val taps = listOf(Tap("ac", "Klimaanlage", 496, 652, 288, 62), Tap("rpm", "Drehzahl", 30, 82, 310, 202), Tap("tank", "Tank", 30, 308, 266, 160), Tap("cons", "Verbrauch", 984, 308, 266, 160), Tap("nav", "Navigation", 930, 82, 320, 202)) +
         listOf("avg", "cool", "", "speed").withIndex().filter { it.value.isNotEmpty() }.map { (i, k) -> Tap(k, k, 32, 494 + i * 50, 290, 48) } +
         listOf("avgTank", "height", "slope").mapIndexed { i, k -> Tap(k, k, 958, if (i == 2) 644 else 494 + i * 50, 290, 48) }
 
@@ -216,6 +216,6 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         if (Alarms.image(context, sp) && Alarms.active(context, sp, speed)) {
             dp.box(c, 470f, 652f, 340f, 44f, 0xFFD8141C.toInt(), 0xFF96090F.toInt(), Dc.WHITE)
             dp.text(c, "Tempo über ${Alarms.limit(context, sp).roundToInt()} km/h", 640f, 682f, 23f, Dc.WHITE)
-        }
+        } else klima(c)
     }
 }

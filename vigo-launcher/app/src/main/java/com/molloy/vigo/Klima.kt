@@ -16,11 +16,26 @@ class AcMeter(var ms: Long = 0) {
     }
 }
 
+/**
+ * Stärke der Klimaanlage: Anteil der letzten zwei Minuten, in dem der Kompressor lief. Er kennt nur an oder aus,
+ * geregelt wird über die Dauer. Gebläse, Kältemitteldruck und Leistung gibt das Motorsteuergerät nicht aus.
+ */
+class AcLevel {
+    private val q = ArrayDeque<Pair<Long, Boolean>>()
+    fun add(t: Long, comp: Boolean, run: Boolean) { if (!run) { q.clear(); return }; q.addLast(t to comp); while (t - q.first().first > 120_000) q.removeFirst() }
+    /** 1 = eingeschaltet (Kompressor lief in der letzten Minute), 0 = aus. */
+    fun on(t: Long) = if (q.any { it.second && t - it.first < 60_000 }) 1f else 0f
+    /** 0…100 %; NaN, solange zu wenige Messungen da sind. */
+    fun pct(t: Long): Float = if (on(t) == 0f) 0f else if (q.size < 8) Float.NaN else 100f * q.count { it.second } / q.size
+}
+
 /** Zählt seit der letzten Tankung und beginnt bei jeder neuen von vorn. */
 @SuppressLint("StaticFieldLeak")
 object Klima {
     /** Mehrverbrauch in l/h, gemessen am 02.01.2027 im warmen Leerlauf: 1,03 mit und 0,67 ohne. Unterwegs kann es abweichen. */
     const val EXTRA = 0.36f
+    /** Mehrverbrauch in l/h, solange der Kompressor wirklich zieht: 1,34 statt 0,72 im Leerlauf (02.01.2027, 218 Messungen). */
+    const val COMP = 0.62f
     private var c: Context? = null; private var m = AcMeter(); private var fill = 0L; private var saved = 0L
     private fun p(x: Context) = x.getSharedPreferences("klima", Context.MODE_PRIVATE)
     @Synchronized fun load(x: Context) { if (c == null) { c = x.applicationContext; val q = p(c!!); m = AcMeter(q.getLong("ms", 0)); fill = q.getLong("fill", 0) }; check() }
