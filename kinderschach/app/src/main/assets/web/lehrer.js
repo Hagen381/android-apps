@@ -1,4 +1,4 @@
-/* Bit, der Lehrer: Tipps, Warnungen, Eröffnungslektionen und Aufgaben.
+/* Minuam, der Lehrer: Tipps, Warnungen, Eröffnungslektionen und Aufgaben.
    Braucht regelnBauen(). Texte für Kinder von 6 bis 8 Jahren. */
 function lehrerBauen(R) {
   const { Stellung, WERT, feldName, feldIndex, farbeVon, gegner } = R;
@@ -103,7 +103,7 @@ function lehrerBauen(R) {
     }
     if (a === 'p' && ((ich === 'w' && (z.nach >> 4) >= 5) || (ich === 'b' && (z.nach >> 4) <= 2)))
       return { kurz: 'Lauf mit dem Bauern nach vorne!', lang: 'Wenn ein Bauer die letzte Reihe erreicht, wird er zu einer Dame. Je weiter vorne, desto gefährlicher ist er.' };
-    return { kurz: `Zieh ${deinen(a)} nach ${zielName}.`, lang: `Von ${zielName} aus arbeitet ${dein(a)} besser mit deinen anderen Figuren zusammen. Bit hat viele Züge durchgerechnet und das ist der stärkste.` };
+    return { kurz: `Zieh ${deinen(a)} nach ${zielName}.`, lang: `Von ${zielName} aus arbeitet ${dein(a)} besser mit deinen anderen Figuren zusammen. Minuam hat viele Züge durchgerechnet und das ist der stärkste.` };
   }
 
   /* Nach Hermines Zug: war das ein Fehler? s = Stellung NACH ihrem Zug. */

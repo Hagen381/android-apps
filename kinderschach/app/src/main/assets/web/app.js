@@ -543,7 +543,7 @@ function planetBlatt(i) {
   blattAuf(`<div class="gross-planet">${planetHtml(p, 'jetzt').replace('class="planet', 'style="width:110px;height:110px" class="planet')}</div>
     <h2 style="text-align:center">${p.n}</h2><p style="text-align:center">${p.text}<br><span style="color:var(--gold);letter-spacing:3px">${sterneText(D.planeten[i] || 0)}</span></p>
     ${farbWahlHtml('w')}
-    <div class="zeile"><span>Bit hilft mit Tipps</span><button class="sch-k" id="lh"></button></div>
+    <div class="zeile"><span>Minuam hilft mit Tipps</span><button class="sch-k" id="lh"></button></div>
     <button class="start" id="los">Los geht's! 🚀</button>`);
   farbWahlBinden(f => farbe = f);
   schalter($('#lh'), () => D.lernhilfe, v => { D.lernhilfe = v; speichern(); });
@@ -551,12 +551,12 @@ function planetBlatt(i) {
 }
 function zweiBlatt() {
   let farbe = 'w', drehen = !!D.drehen;
-  blattAuf(`<h2>Zu zweit spielen 🤝</h2><p>Ihr spielt abwechselnd am selben Handy. Bit passt auf und hilft euch beiden.</p>
+  blattAuf(`<h2>Zu zweit spielen 🤝</h2><p>Ihr spielt abwechselnd am selben Handy. Minuam passt auf und hilft euch beiden.</p>
     <div class="zeile"><span>Mitspieler</span><input type="text" id="mitsp" maxlength="14" value="${D.mitspieler}"></div>
     <div class="zeile" style="border:0"><span>${D.name} spielt</span></div>
     ${farbWahlHtml('w')}
     <div class="zeile"><span>Brett nach jedem Zug drehen</span><button id="dreh"></button></div>
-    <div class="zeile"><span>Bit hilft mit Tipps</span><button id="lh"></button></div>
+    <div class="zeile"><span>Minuam hilft mit Tipps</span><button id="lh"></button></div>
     <button class="start" id="los">Spiel starten</button>`);
   farbWahlBinden(f => farbe = f);
   schalter($('#dreh'), () => drehen, v => { drehen = v; D.drehen = v; speichern(); });
@@ -574,23 +574,23 @@ function schalter(el, holen, setzen) {
 function einstellungen() {
   blattAuf(`<h2>Einstellungen</h2><p>Hier kannst du Name, Stimme und Geräusche einstellen.</p>
     <div class="zeile"><span>Name</span><input type="text" id="e-name" maxlength="14" value="${D.name}"></div>
-    <div class="zeile"><span>Bit spricht</span><button id="e-st"></button></div>
+    <div class="zeile"><span>Minuam spricht</span><button id="e-st"></button></div>
     <div id="e-stimmen"></div>
     <div class="zeile"><span>Geräusche</span><button id="e-ton"></button></div>
-    <div class="zeile"><span>Bit hilft im Spiel</span><button id="e-lh"></button></div>
+    <div class="zeile"><span>Minuam hilft im Spiel</span><button id="e-lh"></button></div>
     <button class="start" id="e-ok">Fertig</button>
     <button class="start zweit" id="e-reset">Fortschritt löschen (3× tippen)</button>
     <p style="font-size:11.5px;margin-top:16px">Schachfiguren: Cburnett und Rfc1394, Wikimedia Commons, Lizenz CC BY-SA 3.0, über cm-chessboard. Schriften: Space Grotesk und Fredoka (SIL Open Font License).</p>`);
-  const stSchalter = () => schalter($('#e-st'), () => D.stimme, v => { D.stimme = v; speichern(); if (v) Stimme.sag(`Hallo ${D.name}! Ich bin Bit.`); else Stimme.stop(); });
+  const stSchalter = () => schalter($('#e-st'), () => D.stimme, v => { D.stimme = v; speichern(); if (v) Stimme.sag(`Hallo ${D.name}! Ich bin Minuam.`); else Stimme.stop(); });
   stSchalter();
   const liste = stimmenListe();
   if (liste.length > 1) {
-    $('#e-stimmen').innerHTML = `<div class="zeile stimmzeile"><span>Bits Stimme</span><div class="stimmwahl">${liste.map((n, i) => `<button aria-label="Stimme ${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
+    $('#e-stimmen').innerHTML = `<div class="zeile stimmzeile"><span>Minuams Stimme</span><div class="stimmwahl">${liste.map((n, i) => `<button aria-label="Stimme ${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
     const kn = [...document.querySelectorAll('.stimmwahl button')];
     const zeigen = () => kn.forEach((b, i) => b.classList.toggle('an', liste[i] === D.stimmName));
     kn.forEach((b, i) => b.onclick = () => {
       D.stimmName = liste[i]; D.stimme = true; speichern(); Sprecher.stimme(D.stimmName); zeigen(); stSchalter();
-      Stimme.sag(`Hallo ${D.name}! Ich bin Bit. Wollen wir zusammen Schach spielen?`);
+      Stimme.sag(`Hallo ${D.name}! Ich bin Minuam. Wollen wir zusammen Schach spielen?`);
     });
     zeigen();
   }
@@ -681,12 +681,12 @@ $('#b-menue').onclick = e => {
   if (menue.classList.contains('an')) { menueZu(); return; }
   const eintr = [];
   if (S.art === 'spiel') {
-    eintr.push(['💡', 'Bit hilft', () => D.lernhilfe, v => { D.lernhilfe = v; speichern(); if (!v) { brett.hervor = []; brett.gefahr = []; brett.markieren(); } }]);
+    eintr.push(['💡', 'Minuam hilft', () => D.lernhilfe, v => { D.lernhilfe = v; speichern(); if (!v) { brett.hervor = []; brett.gefahr = []; brett.markieren(); } }]);
     eintr.push(['🔄', 'Brett drehen', null, () => { brett.setSeite(gegner(brett.seite)); beuteZeigen(); menueZu(); }]);
     eintr.push(['✨', 'Neues Spiel', null, () => { menueZu(); spielStarten(S.start); }]);
     if (!S.vorbei) eintr.push(['🏳️', 'Aufgeben', null, () => { menueZu(); aufgeben(); }]);
   }
-  eintr.push(['🔊', 'Bit spricht', () => D.stimme, v => { D.stimme = v; speichern(); if (!v) Stimme.stop(); }]);
+  eintr.push(['🔊', 'Minuam spricht', () => D.stimme, v => { D.stimme = v; speichern(); if (!v) Stimme.stop(); }]);
   eintr.push(['🎵', 'Geräusche', () => D.ton, v => { D.ton = v; speichern(); }]);
   menue.innerHTML = eintr.map((m, i) => `<button data-i="${i}"><span>${m[0]}</span>${m[1]}${m[2] ? `<i class="sch ${m[2]() ? 'an' : ''}"></i>` : ''}</button>`).join('');
   menue.querySelectorAll('button').forEach(b => b.onclick = ev => { ev.stopPropagation(); Klang.klick(); const m = eintr[+b.dataset.i]; if (m[2]) { m[3](!m[2]()); b.querySelector('.sch').classList.toggle('an', m[2]()); } else m[3](); });
@@ -703,14 +703,14 @@ function spielStarten(start) {
   const pl = start.modus === 'computer' || start.modus === 'uebung' ? PLANETEN[start.planet] : null;
   S.stufe = start.modus === 'uebung' ? 2 : start.planet + 1;
   S.hermine = start.farbe;
-  S.gegnerName = start.modus === 'zwei' ? D.mitspieler : (start.modus === 'uebung' ? 'Bit' : pl.n);
+  S.gegnerName = start.modus === 'zwei' ? D.mitspieler : (start.modus === 'uebung' ? 'Minuam' : pl.n);
   S.namen = start.modus === 'zwei' ? { [start.farbe]: D.name, [gegner(start.farbe)]: D.mitspieler } : { [start.farbe]: D.name, [gegner(start.farbe)]: S.gegnerName };
   zeige('brett');
   $('#b-fort').hidden = true;
   brett.setSeite(start.modus === 'zwei' ? 'w' : start.farbe);
   brett.setStellung(new Stellung(start.fen), true);
   if (start.modus === 'zwei') kopf({ titel: `${D.name} gegen ${D.mitspieler}`, unter: 'Zu zweit', av: 'background: radial-gradient(circle at 35% 30%, #3ef0b5, #4a7bff)' });
-  else if (start.modus === 'uebung') kopf({ titel: 'Üben mit Bit', unter: 'Stufe 2', av: 'background: radial-gradient(circle at 35% 30%, #e8ebff, #9aa6ff)' });
+  else if (start.modus === 'uebung') kopf({ titel: 'Minuam', unter: 'Üben · Stufe 2', av: 'background: radial-gradient(circle at 35% 30%, #e8ebff, #9aa6ff)' });
   else kopf({ titel: pl.n, unter: `Stufe ${start.planet + 1} · <span style="color:var(--gold)">${sterneText(D.planeten[start.planet] || 0)}</span>`, av: planetStil(pl) });
   brett.darf = sq => !S.vorbei && farbeVon(brett.s.b[sq]) === brett.s.amZug && (S.modus === 'zwei' || brett.s.amZug === S.hermine) && !S.denkt;
   brett.onZug = z => spielerZug(z, gen);
@@ -959,7 +959,7 @@ function lektionFertig() {
     if (gen !== S.gen) return;
     endeAuf(`<span class="gross-ico">🎓</span><h2>Lektion geschafft!</h2><p>${lek.titel}${neu ? ' ist jetzt in deiner Sammlung.' : ''}</p>
       <div class="regelleiste" style="justify-content:center">${regeln.map(r => `<span>${L.REGELN[r].ico} ${L.REGELN[r].name}</span>`).join('')}</div>
-      ${lek.karten ? '' : '<button class="start" id="e-ueben">Jetzt mit Bit weiterspielen</button>'}
+      ${lek.karten ? '' : '<button class="start" id="e-ueben">Jetzt mit Minuam weiterspielen</button>'}
       <button class="start ${lek.karten ? '' : 'zweit'}" id="e-nochmal">Nochmal üben</button><button class="start zweit" id="e-liste">Zu den Lektionen</button>`);
     const ue = $('#e-ueben'); if (ue) ue.onclick = () => { endeZu(); spielStarten({ modus: 'uebung', planet: 1, farbe: lek.farbe, fen: brett.s.fen() }); };
     $('#e-nochmal').onclick = () => { endeZu(); lektionStarten(lek); };
@@ -1032,6 +1032,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) Stimm
 
 /* ================= Start ================= */
 zeige('start');
-setTimeout(() => { const h = new Date().getHours(); Stimme.sag(`${h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'}, ${D.name}! Ich bin Bit. Wollen wir Schach spielen?`); }, 700);
+setTimeout(() => { const h = new Date().getHours(); Stimme.sag(`${h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'}, ${D.name}! Ich bin Minuam. Wollen wir Schach spielen?`); }, 700);
 window.__schach = { D, brett, R, L, spielStarten, lektionStarten, aufgabeStarten, zeige, S: () => S };
 })();

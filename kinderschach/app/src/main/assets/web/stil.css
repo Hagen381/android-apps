@@ -35,7 +35,7 @@ body.vollbild .leiste { transform: translateY(110%); }
 .leiste button.an svg { filter: drop-shadow(0 0 8px rgba(62,240,181,.6)); }
 .leiste button:active { transform: scale(.9); }
 
-/* ---------- Bit ---------- */
+/* ---------- Minuam ---------- */
 .bit { width: 70px; height: 70px; flex: none; animation: schweben 3.2s ease-in-out infinite; }
 .bit .auge { transform-box: fill-box; transform-origin: center; animation: blinzeln 4.5s infinite; }
 .bit .froh { display: none; }
@@ -175,7 +175,7 @@ body.vollbild .leiste { transform: translateY(110%); }
 .b-innen.auftritt .feld { animation: feldRein .45s cubic-bezier(.3,1.4,.5,1) backwards; }
 @keyframes feldRein { from { transform: scale(0) rotate(45deg); opacity: 0; } }
 
-/* Bit-Sprechblase */
+/* Minuam-Sprechblase */
 .mentor { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; min-height: 92px; }
 .mentor .bit { width: 62px; height: 62px; }
 .blase { position: relative; flex: 1; padding: 11px 44px 11px 13px; border-radius: 18px 18px 18px 6px; font-size: 15px; line-height: 1.4;
