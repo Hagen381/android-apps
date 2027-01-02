@@ -112,7 +112,7 @@ class Bogen(private val cy: Float, private val a0: Float, private val a1: Float,
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     fun base(c: Canvas) {
         val m = (r0 + r1) / 2; val b = min(a0, a1) - 2.5f; val sw = abs(a1 - a0) + 5f
-        p.color = 0xDD05070C.toInt(); p.strokeWidth = r1 - r0 + 12; c.drawArc(RectF(cx - m, cy - m, cx + m, cy + m), b, sw, false, p)
+        p.color = Rc.grey(0xDD05070C.toInt()); p.strokeWidth = r1 - r0 + 12; c.drawArc(RectF(cx - m, cy - m, cx + m, cy + m), b, sw, false, p)
         val e = r1 + 7; p.color = 0x26FFFFFF; p.strokeWidth = 1.4f; c.drawArc(RectF(cx - e, cy - e, cx + e, cy + e), b, sw, false, p)
         p.strokeWidth = w; for (i in 0 until n) { p.color = Rc.al(cols[i], Rc.aus(cols[i])); c.drawLines(lines, i * 4, 4, p) }
     }
@@ -260,7 +260,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         val g = { f: Float -> if (Theme.mono) min(255f, 118 * f).toInt().let { Color.rgb(it, it, it) } else Color.rgb(min(255f, 92 * f).toInt(), min(255f, 101 * f).toInt(), min(255f, 120 * f).toInt()) }
         p.color = Color.WHITE; p.shader = SweepGradient(0f, 0f, intArrayOf(g(1.25f), g(0.6f), g(1.5f), g(0.55f), g(1.2f), g(0.6f), g(1.45f), g(1.25f)), floatArrayOf(0f, 0.12f, 0.28f, 0.45f, 0.62f, 0.78f, 0.9f, 1f)); c.drawPath(q, p); p.shader = null
         p.style = Paint.Style.STROKE; p.color = 0x90000000.toInt(); p.strokeWidth = 1.4f; c.drawPath(q, p); p.color = 0x38FFFFFF; p.strokeWidth = 1.2f; c.drawCircle(0f, 0f, 212f, p); p.color = 0x50000000; c.drawCircle(0f, 0f, 222f, p); p.style = Paint.Style.FILL
-        for (i in 0 until 12) { val x = 212f * cosD(i * 30f); val y = 212f * sinD(i * 30f); p.color = Color.WHITE; p.shader = RadialGradient(x - 1.6f, y - 1.6f, 6.6f, 0xFFF0F3F8.toInt(), 0xFF4A5261.toInt(), Shader.TileMode.CLAMP); c.drawCircle(x, y, 5.5f, p); p.shader = null; p.color = 0xFF1A1F29.toInt(); c.drawCircle(x, y, 2.8f, p) }
+        for (i in 0 until 12) { val x = 212f * cosD(i * 30f); val y = 212f * sinD(i * 30f); p.color = Color.WHITE; p.shader = RadialGradient(x - 1.6f, y - 1.6f, 6.6f, Rc.grey(0xFFF0F3F8.toInt()), Rc.grey(0xFF4A5261.toInt()), Shader.TileMode.CLAMP); c.drawCircle(x, y, 5.5f, p); p.shader = null; p.color = Rc.grey(0xFF1A1F29.toInt()); c.drawCircle(x, y, 2.8f, p) }
         // Lauflichter, drehen sich mit
         for (i in 0 until 3) for (j in 0 until 12) { val a = i * 120f - j * 2.3f; glow.draw(c, 198f * cosD(a), 198f * sinD(a), 11f - j * 0.6f, Rc.mix(Rc.M, Color.WHITE, 0.2f), (1 - j / 12f) * 0.6f) }
     }

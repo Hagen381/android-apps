@@ -93,7 +93,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
             c.drawCircle(x, y, d.r, p); p.shader = null
             // ausgeschaltete Leuchtpunkte, leicht in ihrer Farbe getönt
             lp.strokeWidth = d.ledW
-            for (i in 0 until d.leds) { lp.color = mix(0xFF22252A.toInt(), d.ledColor(i), if (d.ledZones.isEmpty()) 0f else 0.22f); c.drawLines(d.ledLines, i * 4, 4, lp) }
+            for (i in 0 until d.leds) { lp.color = mix(Rc.grey(0xFF22252A.toInt()), d.ledColor(i), if (d.ledZones.isEmpty()) 0f else 0.22f); c.drawLines(d.ledLines, i * 4, 4, lp) }
             silver(c, x, y, 236f * k, -75f)
             p.color = 0xFF050607.toInt(); c.drawCircle(x, y, 229f * k, p)
         } else {
@@ -134,7 +134,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         shadow(c, x, y, ri, f * 0.05f)
         silver(c, x, y, ri, 105f)
         p.color = Color.BLACK
-        p.shader = RadialGradient(x, y - ri * 0.5f, ri * 1.35f, if (dark) 0xFF111111.toInt() else 0xFF23262A.toInt(), 0xFF050607.toInt(), Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(x, y - ri * 0.5f, ri * 1.35f, if (dark) 0xFF111111.toInt() else Rc.grey(0xFF23262A.toInt()), Rc.grey(0xFF050607.toInt()), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, ri - max(1.2f, 2.2f * k), p); p.shader = null
         // Lichthof um das helle Blatt
         if (!dark) {
@@ -148,7 +148,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
     fun box(c: Canvas, x: Float, y: Float, w: Float, h: Float, cut: Float = 14f) {
         val q = Path().apply { moveTo(x + cut, y); lineTo(x + w - cut, y); lineTo(x + w, y + cut); lineTo(x + w, y + h - cut); lineTo(x + w - cut, y + h); lineTo(x + cut, y + h); lineTo(x, y + h - cut); lineTo(x, y + cut); close() }
         p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = al(ACC, 0xB0); p.maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL); c.drawPath(q, p); p.maskFilter = null
-        p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = LinearGradient(0f, y, 0f, y + h, 0xFF15181B.toInt(), 0xFF050607.toInt(), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null
+        p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = LinearGradient(0f, y, 0f, y + h, Rc.grey(0xFF15181B.toInt()), Rc.grey(0xFF050607.toInt()), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = ACC; c.drawPath(q, p); p.style = Paint.Style.FILL
     }
     /** Waagerechte Linie, die zu den Seiten ausläuft. */

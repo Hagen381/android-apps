@@ -41,7 +41,7 @@ class MotorPage(ctx: Context) : RingPage(ctx) {
     }
     private fun n(d: Int) = { q: Float -> dp.num(q, d) }
     private val kmh = Feld("kmh", "km/h", 160f, 174f, 74f, Rc.M, n(0), 40f, 212f, 272f, 64f) { it / 120f }
-    private val lph = Feld("lph", "l/h", 170f, 384f, 44f, Rc.GEL, n(1), 40f, 420f, 240f, 42f) { it / 35f }
+    private val lph = Feld("lph", "l/h", 170f, 384f, 44f, Rc.rand(Rc.GEL), n(1), 40f, 420f, 240f, 42f) { it / 35f }
     private val boost = Feld("boost", "bar", 160f, 576f, 62f, Rc.CY, n(2), 40f, 614f, 288f, 76f) { it / 1.3f }
     private val pedal = Feld("pedal", "%", 1120f, 174f, 74f, Rc.GRU, n(0), 968f, 212f, 272f, 64f) { it / 100f }
     private val load = Feld("load", "%", 1110f, 384f, 46f, Rc.VIO, n(0), 1000f, 420f, 240f, 42f) { it / 100f }

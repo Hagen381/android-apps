@@ -200,7 +200,7 @@ class TachoPage(ctx: Context) : RingPage(ctx) {
         gaenge(c, 104f)
         rpmU.live(c, rpm, Rc.GRU); num.draw(c, dp.tens(rpm), 90f, 196f, tint = demo(), maxW = 94f)
         tankU.live(c, v("tank"), if (v("tank") <= 0.5f) Rc.HOT else Rc.M); num.draw(c, tb.range ?: if (Obd.live) "–" else "540", 92f, 400f, tint = demo(tb.real("tank")), maxW = 110f)
-        consU.live(c, cons, Rc.GEL); num2.draw(c, dp.num(cons, 1), 1188f, 400f, tint = demo(), maxW = 104f)
+        consU.live(c, cons, Rc.rand(Rc.GEL)); num2.draw(c, dp.num(cons, 1), 1188f, 400f, tint = demo(), maxW = 104f)
         // Navigation
         val b = icon
         if (b != null) c.drawBitmap(b, null, ir, ip) else { arrow.setTint(Dc.DIM); arrow.setBounds(1142, 130, 1222, 210); arrow.draw(c) }

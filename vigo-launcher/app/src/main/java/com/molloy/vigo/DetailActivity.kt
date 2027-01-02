@@ -131,7 +131,7 @@ class DetailPage(ctx: Context, start: GaugeDef) : DialPage(ctx) {
         led.face(c, dial)
         dp.box(c, 468f, 78f, 786f, 296f); dp.text(c, "VERLAUF", 488f, 113f, 16f, Dc.DIM, left)
         p.style = Paint.Style.FILL
-        for (z in def.zones) { val a = yOf(z.to); val b = yOf(z.from); if (b > a) { p.color = z.color and 0x00FFFFFF or 0x33000000; c.drawRect(gx, a, gx + gw, b, p) } }
+        for (z in def.zones) { val a = yOf(z.to); val b = yOf(z.from); if (b > a) { p.color = if (!Theme.mono) z.color and 0x00FFFFFF or 0x33000000 else if (z.color == Dc.GREEN) 0x10FFFFFF else z.color and 0x00FFFFFF or 0x4D000000; c.drawRect(gx, a, gx + gw, b, p) } }
         val k = def.marks?.ticks(1) ?: ((def.max - def.min) / def.step).toInt()
         val skip = if (k > 6) 2 else 1
         for (i in 0..k step skip) { val v = def.marks?.at(i / k.toFloat()) ?: (def.min + i * def.step); val y = yOf(v)

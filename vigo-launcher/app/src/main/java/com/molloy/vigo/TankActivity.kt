@@ -193,9 +193,9 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         v.forEachIndexed { i, (s, a) ->
             val m = x + cw * (i + 0.5f); val t = b - a * k
             if (a > 0f) {
-                p.style = Paint.Style.FILL; p.color = if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
+                p.style = Paint.Style.FILL; p.color = if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, if (Theme.mono) 0.42f else 0.62f)
                 rr.set(m - bw / 2, t, m + bw / 2, b + 8f); c.save(); c.clipRect(m - bw, 0f, m + bw, b); c.drawRoundRect(rr, 7f, 7f, p); c.restore()
-                led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, if (mark == null) t - 10f else maxOf(t, b - mark * k) + 32f, 21f, maxW = bw - 6f)
+                led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, if (mark == null) t - 10f else maxOf(t, b - mark * k) + 32f, 21f, if (Theme.mono && mark != null && i == v.size - 1) 0xFF101010.toInt() else Dc.WHITE, maxW = bw - 6f)
             }
             dp.text(c, s, m, b + 24f, 16f, Dc.SUB)
         }
