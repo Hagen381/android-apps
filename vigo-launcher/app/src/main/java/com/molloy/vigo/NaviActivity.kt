@@ -97,6 +97,7 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
         stage = FrameLayout(this)
         stage.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(stage, FrameLayout.LayoutParams(-1, -1).apply { rightMargin = dp(88) })
+        stage.addView(ring, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         surface.setOnTouchListener { v, e -> touch(v, e); true }
 
         info = sportLabel("Suche Handy …", 22f, Sport.PALE, exo(true)).apply {
@@ -488,13 +489,16 @@ class NaviActivity : Activity(), SurfaceHolder.Callback, SplitHost {
     private var offY = 0f
     @Volatile private var takt = false   // Brücke stellt den Takt der Berührungen wieder her
 
+    private val ring by lazy { TapRing(this) }
+
     private fun touch(v: View, e: MotionEvent) {
+        ring.follow(v, e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { still = true; downX = e.x; downY = e.y; offX = 0f; offY = 0f }
             MotionEvent.ACTION_POINTER_DOWN -> still = false
             MotionEvent.ACTION_MOVE -> if (still) {
                 // Wer gleich losfährt, will scrollen; wer schon ruht, drückt lang
-                val grenze = dp(if (e.eventTime - e.downTime < 250) 5 else 16)
+                val grenze = dp(if (e.eventTime - e.downTime < 250) 10 else 16)
                 if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) <= grenze) return
                 still = false; offX = e.x - downX; offY = e.y - downY
             }
