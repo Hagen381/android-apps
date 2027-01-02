@@ -39,7 +39,7 @@ class SeitenBildTest {
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") }) }
     /** Verbrauchsskala bei verschiedenen Werten. */
-    @Test fun verbrauch() { for (x in listOf(8f, 10f, 18f, 32f, 50f, 75f)) shot("verbrauch_${x.toInt()}", tabs(0, TachoPage(ctx).apply { value("speed", 70f); refreshObd(); value("cons", x) })) }
+    @Test fun verbrauch() { for (x in listOf(8f, 10f, 18f, 32f, 50f, 75f)) shot("verbrauch_${x.toInt()}", tabs(0, TachoPage(ctx).apply { value("speed", 70f); value("cons", x); refreshObd() })) }
     /** Ganze Seite mit allen Knöpfen, so wie sie auf dem Radio steht. */
     private fun <T : android.app.Activity> act(name: String, k: Class<T>, i: android.content.Intent = android.content.Intent(), f: (T) -> Unit = { }) {
         val a = org.robolectric.Robolectric.buildActivity(k, i).setup().get(); f(a); org.robolectric.shadows.ShadowLooper.idleMainLooper(3, java.util.concurrent.TimeUnit.SECONDS)
