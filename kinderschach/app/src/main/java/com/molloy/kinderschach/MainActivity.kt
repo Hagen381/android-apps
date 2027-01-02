@@ -2,6 +2,7 @@ package com.molloy.kinderschach
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -9,6 +10,9 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.Locale
 
 /** Hermines Schach: Web-Oberfläche aus assets/web, Sprachausgabe über die Android-Stimme. */
@@ -16,6 +20,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var web: WebView
     private var tts: TextToSpeech? = null
     @Volatile private var ttsBereit = false
+    @Volatile private var wartend: String? = null
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,7 +40,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         web.overScrollMode = WebView.OVER_SCROLL_NEVER
         web.webViewClient = WebViewClient()
         web.addJavascriptInterface(Sprecher(), "Sprecher")
-        setContentView(web)
+        // Ab Android 15 zeichnen Apps hinter Status- und Navigationsleiste: Platz dafür freihalten
+        val rahmen = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#070817")); addView(web) }
+        ViewCompat.setOnApplyWindowInsetsListener(rahmen) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(rahmen)
         web.loadUrl("file:///android_asset/web/index.html")
     }
 
@@ -52,6 +64,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             @Deprecated("alt") override fun onError(id: String?) { fertig() }
         })
         ttsBereit = true
+        wartend?.let { t.speak(it, TextToSpeech.QUEUE_FLUSH, null, "bit") }
+        wartend = null
     }
 
     private fun fertig() = runOnUiThread { web.evaluateJavascript("window.sprecherFertig && sprecherFertig()", null) }
@@ -59,11 +73,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     inner class Sprecher {
         @JavascriptInterface
         fun sag(text: String) {
-            if (!ttsBereit) return
+            if (!ttsBereit) { wartend = text; return }
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bit")
         }
         @JavascriptInterface
-        fun stop() { tts?.stop() }
+        fun stop() { wartend = null; tts?.stop() }
     }
 
     override fun onPause() { super.onPause(); tts?.stop() }
