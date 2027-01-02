@@ -827,6 +827,45 @@ const snap=()=>JSON.stringify(S);
 function push(){ history.push(snap()); if(history.length>60) history.shift(); undoBtn.disabled=false; }
 function save(){ try{ localStorage.setItem('puppenstube.v2',snap()); }catch(e){} }
 
+/* ============ Raumhöhe ============
+   Gespeichert wird immer im Maß 1000 x 625. Im Hochformat ist der Raum höher (VH) und
+   alles darin um K größer; die übrige Höhe EX kommt der Wand zugute. */
+let VH=625, K=1, EX=0;
+function yZuBild(y,wand){
+  const w=wand?Math.max(0,Math.min(1,(y-8)/36)):1;
+  return (y*6.25*K+EX*w)/VH*100;
+}
+function bildZuY(b,wand){
+  if(!wand) return (b*VH/100-EX)/K/6.25;
+  let a=-20,z=120;
+  for(let n=0;n<30;n++){ const m=(a+z)/2; if(yZuBild(m,true)<b) a=m; else z=m; }
+  return (a+z)/2;
+}
+function raumMass(){
+  const app=document.getElementById('app2'), links=document.querySelector('.rail.links'),
+        rechts=document.querySelector('.rail.rechts'), haus=document.querySelector('.house');
+  let h=625;
+  if(window.matchMedia('(orientation:portrait)').matches){
+    const st=getComputedStyle(app);
+    const rest=links.offsetHeight+rechts.offsetHeight+haus.offsetHeight-stage.offsetHeight
+      +parseFloat(st.paddingTop)+parseFloat(st.paddingBottom)+46;
+    h=Math.round(Math.max(625,Math.min(1200,(window.innerHeight-rest)/stage.clientWidth*1000)));
+  }
+  app.style.setProperty('--leisteUnten',(app.getBoundingClientRect().bottom-rechts.getBoundingClientRect().top+8)+'px');
+  app.style.setProperty('--leisteOben',(links.getBoundingClientRect().bottom-app.getBoundingClientRect().top+8)+'px');
+  if(h===VH) return false;
+  VH=h; K=Math.min(1.5,VH/625); EX=VH-625*K;
+  stage.style.aspectRatio='1000 / '+VH;
+  room.setAttribute('viewBox','0 0 1000 '+VH);
+  wallSwitch.style.top=yZuBild(50,true)+'%';
+  return true;
+}
+function raumAnpassen(){
+  if(document.activeElement===plate) return; // Tastatur offen: nicht umbauen
+  if(raumMass()){ raumMass(); buildRoom(); cur().items.forEach(i=>{ const el=elOf(i.id); if(el) applyStyle(el,i); }); }
+  placeBar(); renderGlows();
+}
+
 /* ============ Raum ============ */
 function buildRoom(){
   const r=cur(), w=WALLS[r.wall]||WALLS[0], f=FLOORS[r.floor]||FLOORS[0], night=S.night;
@@ -838,11 +877,13 @@ function buildRoom(){
   s+='<linearGradient id="wallshade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>';
   s+='</defs>';
 
-  s+=R(0,0,1000,FLOOR_Y,w.base);
-  if(w.pat) s+=`<rect x="0" y="0" width="1000" height="${FLOOR_Y}" fill="url(#wp)" opacity=".85"/>`;
+  const wandH=EX+FLOOR_Y*K;
+  s+=R(0,0,1000,wandH,w.base);
+  if(w.pat) s+=`<rect x="0" y="0" width="1000" height="${wandH}" fill="url(#wp)" opacity=".85"/>`;
   s+=R(0,0,1000,54,'url(#wallshade)');
   s+=R(0,0,1000,26,'#EDE7DC')+R(0,24,1000,14,'#F6F1E8')+R(0,36,1000,5,'rgba(0,0,0,.10)');
 
+  s+=`<g transform="translate(734 ${yZuBild(28.8,true)*VH/100}) scale(${K}) translate(-734 -180)">`;
   s+=R(636,86,196,186,'#F4EEE3',5);
   s+=R(648,98,172,162,'url(#sky)');
   if(night){
@@ -859,11 +900,12 @@ function buildRoom(){
   s+=R(624,266,220,16,'#F6F1E8',4)+R(624,280,220,7,'rgba(0,0,0,.13)');
   s+=P('M612 78q30 18 26 104t-6 96h-32Z','#F0E3D4');
   s+=P('M856 78q-30 18-26 104t6 96h32Z','#F0E3D4');
-  s+=R(604,70,256,12,'#C9A96E',4);
+  s+=R(604,70,256,12,'#C9A96E',4)+'</g>';
 
+  s+=`<g transform="translate(0 ${EX}) scale(1 ${K})">`;
   s+=P(`M636 ${FLOOR_Y}H832L960 ${BOT}H524Z`,'url(#spill)');
   s+=floorGfx(f);
-  s+=R(0,FLOOR_Y-24,1000,26,'#F1EAE0')+R(0,FLOOR_Y-28,1000,6,'#FAF5EC')+R(0,FLOOR_Y-2,1000,5,'rgba(0,0,0,.16)');
+  s+=R(0,FLOOR_Y-24,1000,26,'#F1EAE0')+R(0,FLOOR_Y-28,1000,6,'#FAF5EC')+R(0,FLOOR_Y-2,1000,5,'rgba(0,0,0,.16)')+'</g>';
   room.innerHTML=s;
 }
 
@@ -882,8 +924,8 @@ function depthScale(i){
 function applyStyle(el,i){
   const d=ITEMS[i.k], s=depthScale(i)*i.s;
   el.style.left=i.x+'%';
-  el.style.top=i.y+'%';
-  el.style.width=(d.w/10)+'%';
+  el.style.top=yZuBild(i.y,isWall(i.k))+'%';
+  el.style.width=(d.w*K/10)+'%';
   el.style.transform=`translate(-50%,-100%) scale(${s.toFixed(3)}) scaleX(${i.fl?-1:1})`;
   el.style.zIndex=tierOf(i)*100000+Math.round(i.y*100)+i.b*3000;
   if(d.tint!==undefined&&d.tint!==null){
@@ -919,15 +961,15 @@ function renderGlows(){
     const d=ITEMS[i.k];
     if(!d.lamp) return;
     if(!S.lights&&!d.lamp.always) return;
-    const s=depthScale(i)*i.s;
-    const left=i.x*10-d.w*s/2, top=i.y*6.25-d.h*s;
+    const s=depthScale(i)*i.s*K;
+    const left=i.x*10-d.w*s/2, top=yZuBild(i.y,isWall(i.k))*VH/100-d.h*s;
     const lx=left+(i.fl?(d.w-d.lamp.x):d.lamp.x)*s;
     const ly=top+d.lamp.y*s;
     const col=d.lamp.c||'255,214,140';
     const g=document.createElement('div');
     g.className='halo';
     g.style.left=(lx/10)+'%';
-    g.style.top=(ly/6.25)+'%';
+    g.style.top=(ly/VH*100)+'%';
     g.style.width=(d.lamp.r*s/5)+'%';
     g.style.background=`radial-gradient(circle, rgba(${col},.85) 0%, rgba(${col},.4) 34%, rgba(${col},0) 70%)`;
     lamps.appendChild(g);
@@ -1186,7 +1228,7 @@ window.addEventListener('pointermove',e=>{
     if(!spawn.on&&Math.hypot(e.clientX-spawn.x0,e.clientY-spawn.y0)>7){
       spawn.on=true;
       flySetzen(flyCat,false);
-      makeGhost(spawn.k,ITEMS[spawn.k].w/1000*stage.getBoundingClientRect().width);
+      makeGhost(spawn.k,ITEMS[spawn.k].w*K/1000*stage.getBoundingClientRect().width);
     }
     if(spawn.on&&ghost){
       ghost.style.left=e.clientX+'px'; ghost.style.top=e.clientY+'px';
@@ -1205,7 +1247,7 @@ window.addEventListener('pointerup',e=>{
       const sr=stage.getBoundingClientRect();
       if(e.clientX>sr.left&&e.clientX<sr.right&&e.clientY>sr.top&&e.clientY<sr.bottom){
         push();
-        select(add(k,((e.clientX-sr.left)/sr.width)*100,((e.clientY-sr.top)/sr.height)*100).id);
+        select(add(k,((e.clientX-sr.left)/sr.width)*100,bildZuY(((e.clientY-sr.top)/sr.height)*100,isWall(k))).id);
       }
     }
   }
@@ -1240,7 +1282,7 @@ function moveDrag(e){
   if(!drag.moved){ push(); drag.moved=true; }
   const sr=stage.getBoundingClientRect();
   i.x=((e.clientX-sr.left)/sr.width)*100-drag.ox;
-  i.y=((e.clientY-sr.top)/sr.height)*100-drag.oy;
+  i.y=bildZuY(((e.clientY-sr.top)/sr.height)*100-drag.oy,isWall(i.k));
   clampItem(i);
   applyStyle(drag.el,i);
   if(objBar) objBar.style.opacity='0';
@@ -1328,7 +1370,7 @@ plate.addEventListener('input',()=>{ cur().name=plate.textContent.slice(0,26); b
 plate.addEventListener('pointerdown',()=>allesZu());
 plate.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); plate.blur(); } });
 plate.addEventListener('blur',()=>{ if(!plate.textContent.trim()){ plate.textContent='Zimmer'; cur().name='Zimmer'; buildRoomsNav(); save(); } });
-window.addEventListener('resize',()=>{ placeBar(); renderGlows(); });
+window.addEventListener('resize',raumAnpassen);
 
 /* ============ Start ============ */
 function boot(data){
@@ -1336,7 +1378,7 @@ function boot(data){
   if(!S||!S.rooms) S=freshState();
   plate.textContent=cur().name;
   catName.textContent=(GROUPS.find(g=>g.k===activeGroup)||{}).n||'Katalog';
-  buildRoomsNav(); buildTabs(); buildGrid(); buildRoom(); renderItems(); paintMood();
+  buildRoomsNav(); buildTabs(); buildGrid(); raumMass(); raumMass(); buildRoom(); renderItems(); paintMood();
 }
 try{
   if(window.claude&&window.claude.hot){
@@ -1424,16 +1466,19 @@ body{min-height:100vh;min-height:100dvh}
 
 /* ---- Hochformat: Leiste oben, Haus volle Breite, Katalog darunter ---- */
 @media (orientation:portrait){
-  .app2{grid-template-columns:1fr}
+  .app2{grid-template-columns:minmax(0,1fr);min-height:100vh;min-height:100dvh;align-content:space-between}
+  .roof{height:96px;margin-bottom:-11px}
+  .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .tab{min-height:54px}
+  .tab .ti{width:40px;height:28px}
+  .tab .tn{font-size:11px}
   .rail.links .rb{flex:1}
-  .rail.rechts{margin-top:12px}
-  .tab{min-width:58px}
+  .rail.rechts{margin-top:14px}
   .house{margin-top:4px}
-  .fly.klein{left:8px;right:8px;top:64px;transform:translateY(-10px)}
-  .fly.kat{position:static;display:none;opacity:1;visibility:visible;pointer-events:auto;transition:none}
-  .fly.kat.open{display:flex;animation:aufklappen .22s cubic-bezier(.2,.8,.2,1)}
+  .fly.klein{left:8px;right:8px;top:var(--leisteOben,64px);transform:translateY(-10px)}
+  .fly.kat{left:8px;right:8px;bottom:var(--leisteUnten,130px);max-height:74dvh;transform:translateY(18px)}
   .fly.kat .grid,.fly.kat .swatches{grid-template-columns:repeat(4,1fr)}
 }
-@keyframes aufklappen{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+/* Katalog liegt im Hochformat über dem Haus */
 @media (prefers-reduced-motion:reduce){.fly{transition:none!important}}
 </style></body></html>
