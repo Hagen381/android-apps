@@ -50,6 +50,29 @@ object MapsLink {
         return u.takeIf { host.startsWith("maps.") || path == "/maps" || path.startsWith("/maps/") }
     }
 
+    fun isShort(u: String) = Regex("""^https?://([a-z0-9-]+\.)*goo\.gl(/.*)?$""", RegexOption.IGNORE_CASE).matches(u)
+    /**
+     * Google-Kurzlink (so teilt WhatsApp Orte aus Maps) in den vollen Kartenlink auflösen; Maps nimmt den Kurzlink auf der Radio-Anzeige nicht an.
+     * Gefragt wird nur Google selbst, und nur ein Kartenlink von Google wird angenommen. [ask] liefert die Weiterleitung zu einer Adresse.
+     */
+    fun expand(u: String, ask: (String) -> String? = ::redirect): String? {
+        var x = u
+        repeat(4) {
+            val n = ask(x.replaceFirst(Regex("^http:", RegexOption.IGNORE_CASE), "https:")) ?: return null
+            val d = direct(n, "") ?: return null
+            if (!isShort(d)) return d
+            x = d
+        }
+        return null
+    }
+    private fun redirect(u: String): String? {
+        val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        return try {
+            c.instanceFollowRedirects = false; c.connectTimeout = 4000; c.readTimeout = 4000; c.setRequestProperty("User-Agent", "Mozilla/5.0")
+            if (c.responseCode in 300..399) c.getHeaderField("Location") else null
+        } catch (_: java.io.IOException) { null } finally { c.disconnect() }
+    }
+
     /** Form eines Aufrufs fürs Protokoll: nur Art, Google-Adresse und Namen der Angaben, nie deren Inhalt. */
     fun shape(uri: String?): String {
         if (uri == null) return "ohne Link"
