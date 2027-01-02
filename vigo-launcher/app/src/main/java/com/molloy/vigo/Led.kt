@@ -110,7 +110,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
         p.style = Paint.Style.FILL; p.color = Color.WHITE
         p.shader = RadialGradient(x, y, f, if (Theme.mono) 0xFF161616.toInt() else if (d.dark) 0xFF2A2D32.toInt() else 0xFFFFFFFF.toInt(), if (Theme.mono) 0xFF050505.toInt() else if (d.dark) 0xFF0C0D0F.toInt() else 0xFFEEF3F7.toInt(), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, f, p)
-        if (Theme.mono) wash(c, d)
+        if (Theme.mono) { p.shader = null; wash(c, d) }
         val vg = if (Theme.mono) 0 else if (d.dark) 0x80 else 0x40
         p.shader = RadialGradient(x, y, f, intArrayOf(al(0, vg), al(0, vg), al(0, vg / 5), 0), floatArrayOf(0f, d.ri, d.ri + (1 - d.ri) * 0.45f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, f, p); p.shader = null

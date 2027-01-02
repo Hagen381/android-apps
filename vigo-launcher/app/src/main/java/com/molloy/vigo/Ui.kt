@@ -196,12 +196,12 @@ class ChampagneBg(private val ctx: android.content.Context) : android.graphics.d
  */
 class GrillBg(private val ctx: android.content.Context, private val emblemX: Float = 0.5f,
               private val sport: Boolean = false) : android.graphics.drawable.Drawable() {
-    companion object { private var bmp: android.graphics.Bitmap? = null; private var bmpBlue = false }
+    companion object { private var bmp: android.graphics.Bitmap? = null; private var bmpLook = -1 }
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     private fun bitmap(): android.graphics.Bitmap? {
-        if (bmp == null || bmpBlue != Theme.blue) bmp = try {
-            bmpBlue = Theme.blue
-            android.graphics.BitmapFactory.decodeResource(ctx.resources, if (Theme.blue) R.drawable.grill_blau else R.drawable.grill,
+        if (bmp == null || bmpLook != Theme.look) bmp = try {
+            bmpLook = Theme.look
+            android.graphics.BitmapFactory.decodeResource(ctx.resources, if (Theme.mono) R.drawable.schoner else if (Theme.blue) R.drawable.grill_blau else R.drawable.grill,
                 android.graphics.BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })
         } catch (_: Throwable) { null }
         return bmp
@@ -210,6 +210,11 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
         c.drawColor(0xFF000000.toInt())
         val b = bitmap()
+        if (b != null && Theme.mono) {
+            // Emblem aus dem Bildschirmschoner, mittig über die ganze Fläche
+            val s = maxOf(w / b.width, h / b.height); val dw = b.width * s; val dh = b.height * s
+            c.drawBitmap(b, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), p); return
+        }
         if (b != null) {
             // Höhe füllen, Toyota-Zeichen (bei 49 % der Bildbreite) an emblemX
             val zoom = if (sport) 1.06f else 1f
@@ -219,8 +224,7 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
             val left = if (sport) w * emblemX - dw * em else (w * emblemX - dw * em).coerceIn(w - dw, 0f)
             val m = android.graphics.ColorMatrix()
             if (sport) {
-                // Schwarz-Weiß: das rote Foto nach Helligkeit in Grau umrechnen
-                if (Theme.mono) m.set(floatArrayOf(0.7f, 0.25f, 0.15f, 0f, 0f, 0.7f, 0.25f, 0.15f, 0f, 0f, 0.7f, 0.25f, 0.15f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)) else m.setSaturation(1.4f)
+                m.setSaturation(1.4f)
                 m.postConcat(android.graphics.ColorMatrix().apply { setScale(0.45f, 0.45f, 0.45f, 1f) })
             } else m.setScale(0.5f, 0.5f, 0.5f, 1f)
             p.colorFilter = android.graphics.ColorMatrixColorFilter(m)

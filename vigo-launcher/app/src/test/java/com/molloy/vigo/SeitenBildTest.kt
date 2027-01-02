@@ -170,6 +170,7 @@ class SeitenBildTest {
         for (k in listOf("ac", "cool", "rpm", "zyl3")) shot("detail_${k}_sw", DetailPage(ctx, Gauges.of(k)).apply { refresh() })
         act("adapter_sw", ObdActivity::class.java); act("codes_sw", FaultActivity::class.java)
         shot("start_sw", android.widget.FrameLayout(ctx).apply { background = GrillBg(ctx, 0.735f, true) })
+        for (i in 0..2) { Theme.look = i; runCatching { act("startseite" + listOf("_rot", "_blau", "_sw")[i], MainActivity::class.java) }.onFailure { println("Startseite nicht gezeichnet: $it") } }
         p.edit().clear().commit(); Theme.look = 0
     }
     @Test fun obdVerbindung() = act("obd_adapter", ObdActivity::class.java)

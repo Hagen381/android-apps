@@ -308,6 +308,9 @@ fun Context.plate(on: Boolean): GradientDrawable = if (!on) sportPlate() else Gr
     cornerRadius = dpf(12f); setStroke(dp(1), Color.WHITE)
 }
 
+/** Hauptknopf einer Seite: in Schwarz-Weiß hell mit schwarzer Schrift, sonst in der Themenfarbe. */
+fun TextView.main() { background = context.plate(true); if (Theme.mono) { (background as GradientDrawable).setColors(intArrayOf(0xFFF2F2F2.toInt(), 0xFFD2D2D2.toInt())); setTextColor(Color.BLACK) } }
+
 /** Handyanzeige oben rechts auf den gezeichneten Seiten. */
 fun Activity.placeBadge(root: FrameLayout) = place(root, PhoneBadge(this, Color.WHITE), 1064, 12, 190, 46)
 

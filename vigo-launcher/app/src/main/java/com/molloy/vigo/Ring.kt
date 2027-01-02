@@ -26,10 +26,12 @@ object Rc {
     val VIO get() = mix(M, 0xFFBE5AFF.toInt(), 0.5f)
     fun mix(a: Int, b: Int, t: Float) = LedPainter.mix(a, b, t)
     fun al(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
+    /** Bläuliche Grautöne werden in Schwarz-Weiß neutral. */
+    fun grey(c: Int) = if (!Theme.mono) c else (c shr 8 and 255).let { Color.rgb(it, it, it) }
     /** Farbige Beschriftung; in Schwarz-Weiß neutral. */
     fun txt(c: Int) = if (Theme.mono) SUB else c
     /** Leuchtendes Segment: in Schwarz-Weiß hellgrau mit einem Hauch der Farbe, nur Rot bleibt kräftig. */
-    fun lit(c: Int) = if (!Theme.mono) c else mix(0xFFCFCFCF.toInt(), c, if (c == HOT) 0.75f else 0.2f)
+    fun lit(c: Int) = if (!Theme.mono) c else mix(0xFFCFCFCF.toInt(), c, if (c == HOT) 0.75f else 0.13f)
     fun turbo(q: Float) = if (q > 0.93f) HOT else if (q > 0.8f) GEL else CY
     fun gas(q: Float) = mix(0xFF3CDC6E.toInt(), 0xFFBEFF78.toInt(), q)
     fun rpm(q: Float) = if (q > 0.86f) HOT else if (q > 0.5f) GEL else GRU
@@ -198,7 +200,7 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
         val f = s.f(v); val k = (f * (n - 1)).toInt() + 1
         if (!Theme.mono) { hard.strokeWidth = w * 1.06f; hard.color = Rc.al(col, 0x50); c.drawLines(hof, 0, k * 4, hard); soft.strokeWidth = w * 1.25f; soft.color = Rc.mix(col, Color.WHITE, 0.45f); c.drawLines(line, 0, k * 4, soft) }
         c.save(); c.translate(x, y); c.rotate(ang(f)); c.drawBitmap(hand, -tail * r - 6f, -hand.height / 2f, p); c.restore()
-        if (cap > 0f) { p.color = 0xFF9AA3B3.toInt(); c.drawCircle(x, y, cap * r, p); p.color = 0xFF2B313D.toInt(); c.drawCircle(x, y, cap * r * 0.72f, p); p.color = Color.WHITE }
+        if (cap > 0f) { p.color = Rc.grey(0xFF9AA3B3.toInt()); c.drawCircle(x, y, cap * r, p); p.color = Rc.grey(0xFF2B313D.toInt()); c.drawCircle(x, y, cap * r * 0.72f, p); p.color = Color.WHITE }
     }
 }
 
@@ -317,9 +319,9 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
             val x = 640f + (i - (n + 1) / 2f) * 44f; val on = g == "$i"
             gearOn.rewind(); gearOn.moveTo(x - 15, y - 13); gearOn.lineTo(x + 19, y - 13); gearOn.lineTo(x + 15, y + 13); gearOn.lineTo(x - 19, y + 13); gearOn.close()
             if (on) glow.draw(c, x, y, 40f, Rc.M, 0.8f)
-            p.style = Paint.Style.FILL; p.color = if (on) Rc.mix(Rc.M, Color.WHITE, 0.12f) else 0xFF0B0F18.toInt(); c.drawPath(gearOn, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = if (on) Color.WHITE else 0xFF3B4250.toInt(); c.drawPath(gearOn, p); p.style = Paint.Style.FILL
-            led.num(c, "$i", x - 1, y + 7, 19f, if (on) (if (Theme.mono) Color.BLACK else Color.WHITE) else 0xFF6B7484.toInt())
+            p.style = Paint.Style.FILL; p.color = if (on) Rc.mix(Rc.M, Color.WHITE, 0.12f) else Rc.grey(0xFF0B0F18.toInt()); c.drawPath(gearOn, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = if (on) Color.WHITE else Rc.grey(0xFF3B4250.toInt()); c.drawPath(gearOn, p); p.style = Paint.Style.FILL
+            led.num(c, "$i", x - 1, y + 7, 19f, if (on) (if (Theme.mono) Color.BLACK else Color.WHITE) else Rc.grey(0xFF6B7484.toInt()))
         }
     }
 
@@ -328,10 +330,10 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         val on = Obd.get("acOn"); val q = Obd.get("ac"); val run = on > 0f
         led.num(c, "AC", 506f, 685f, 25f, if (run) Dc.WHITE else 0xFF9AA3B2.toInt(), left)
         if (run) glow.draw(c, 572f, 676f, 24f, BLUE, 1f, true)
-        p.style = Paint.Style.FILL; p.color = if (run) BLUE else 0xFF12161D.toInt(); c.drawCircle(572f, 676f, 8f, p)
+        p.style = Paint.Style.FILL; p.color = if (run) BLUE else Rc.grey(0xFF12161D.toInt()); c.drawCircle(572f, 676f, 8f, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFFCFE6FF.toInt() else 0xFF5A6372.toInt(); c.drawCircle(572f, 676f, 8f, p); p.style = Paint.Style.FILL
         val n = if (!run || q.isNaN()) 0 else (q / 10).roundToInt().coerceIn(1, 10)
-        for (i in 0 until 10) { val hh = 8f + i * 1.5f; p.color = if (i < n) Rc.mix(BLUE, Color.WHITE, 0.25f) else 0xFF232A35.toInt(); c.drawRect(596f + i * 10.5f, 687f - hh, 603.5f + i * 10.5f, 687f, p) }
+        for (i in 0 until 10) { val hh = 8f + i * 1.5f; p.color = if (i < n) Rc.mix(BLUE, Color.WHITE, 0.25f) else Rc.grey(0xFF232A35.toInt()); c.drawRect(596f + i * 10.5f, 687f - hh, 603.5f + i * 10.5f, 687f, p) }
         dp.text(c, (if (on.isNaN()) "–" else if (!run) "aus" else if (q.isNaN()) "an" else "${q.roundToInt()} %") + " ›", 712f, 685f, 20f, if (run) demoCol() else Rc.SUB, left)
         if (run && !q.isNaN()) dp.text(c, "Klima ca. ${dp.num(Obd.get("acL"), 1)} l/h", 640f, 708f, 15f, Rc.SUB)
     }

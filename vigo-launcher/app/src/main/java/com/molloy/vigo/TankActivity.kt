@@ -37,7 +37,7 @@ class TankActivity : Activity() {
         dialTap(root, page.cons, "Verbrauch") { stats(1) }
         tapBox(root, 534, 98, 212, 370, "Letzte Füllung") { stats(3) }
         listOf(2, 2, 1, 2, 2, 3).forEachIndexed { i, k -> tapBox(root, (30 + 1220 / 6f * i).toInt() + 6, 618, 191, 98, "Statistik $i") { stats(k) } }
-        place(root, plateButton("Tanken") { startActivity(Intent(this, TankEntryActivity::class.java)) }.apply { textSize = 26f; background = plate(true) }, 534, 486, 212, 84)
+        place(root, plateButton("Tanken") { startActivity(Intent(this, TankEntryActivity::class.java)) }.apply { textSize = 26f; main() }, 534, 486, 212, 84)
         setContentView(root)
     }
     private fun stats(i: Int) = startActivity(Intent(this, TankStatsActivity::class.java).putExtra("tab", i))
@@ -161,7 +161,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         v.forEachIndexed { i, (s, a) ->
             val m = x + cw * (i + 0.5f); val t = b - a * k
             if (a > 0f) {
-                p.style = Paint.Style.FILL; p.color = if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
+                p.style = Paint.Style.FILL; p.color = if (Theme.mono) (if (i == v.size - 1) 0xFF858585.toInt() else 0xFF484848.toInt()) else if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
                 rr.set(m - bw / 2, t, m + bw / 2, b + 8f); c.save(); c.clipRect(m - bw, 0f, m + bw, b); c.drawRoundRect(rr, 7f, 7f, p); c.restore()
                 led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, if (mark == null) t - 10f else maxOf(t, b - mark * k) + 32f, 21f, maxW = bw - 6f)
             }
@@ -295,7 +295,7 @@ class TankEntryActivity : Activity() {
             b = plateButton("Löschen") { if (del) { Tankbuch.delete(this, old.t); finish() } else { del = true; b.text = "Wirklich löschen?"; b.background = plate(true); b.postDelayed({ del = false; b.text = "Löschen"; b.background = plate(false) }, 4000) } }.apply { textSize = 24f }
             place(root, b, 352, 596, 312, 100)
         }
-        place(root, plateButton("Speichern") { save(form, old) }.apply { textSize = 30f; background = plate(true) }, 696, 596, 558, 100)
+        place(root, plateButton("Speichern") { save(form, old) }.apply { textSize = 30f; main() }, 696, 596, 558, 100)
         setContentView(root)
     }
     private fun say(s: String) { page.note = s; if (s.isEmpty()) sure = ""; page.invalidate() }
@@ -349,7 +349,7 @@ class KmActivity : Activity() {
             val v = s.toIntOrNull() ?: 0; val last = Tankbuch.all(this).lastOrNull { it.odo > 0 }?.odo ?: 0
             if (v <= 0) { page.note = "Kilometerstand fehlt"; page.invalidate() } else if (v < last) { page.note = "Beim letzten Tanken waren es schon $last"; page.invalidate() }
             else { Km.set(this, v, System.currentTimeMillis()); finish() }
-        }.apply { textSize = 30f; background = plate(true) }, 696, 596, 558, 100)
+        }.apply { textSize = 30f; main() }, 696, 596, 558, 100)
         setContentView(root)
     }
 }
