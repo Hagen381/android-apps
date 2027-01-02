@@ -118,6 +118,13 @@ object Tankbuch {
     /** Füllstand merken oder mit null vergessen. */
     @SuppressLint("ApplySharedPref")
     fun setLevel(c: Context, v: Level?) { p(c).edit().apply { if (v == null) remove("standT").remove("standL").remove("standKm") else putLong("standT", v.t).putFloat("standL", v.liters).putInt("standKm", v.odo) }.commit() }
+    /** Abgelesenen Stand aus stand.txt übernehmen (Liter mit Reserve, „weg“ = vergessen); wird beim Öffnen der Tankseite gelesen und dann gelöscht. */
+    fun readStand(c: Context) {
+        val f = java.io.File(c.getExternalFilesDir(null), "stand.txt"); if (!f.exists()) return
+        val s = f.readText().trim(); val l = s.replace(',', '.').toFloatOrNull(); val km = Km.now(c)
+        if (s == "weg") setLevel(c, null) else if (l != null && km != null) setLevel(c, Level(System.currentTimeMillis(), l.coerceIn(0f, size(c).toFloat()), km.toInt())) else return
+        f.delete()
+    }
     fun data(c: Context) = TankData(all(c), Km.now(c), size(c), System.currentTimeMillis(), level(c))
     fun forget() { cache = null }
 }

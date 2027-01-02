@@ -62,6 +62,7 @@ object Obd : ObdSink {
     }
     private fun raw(key: String, v: Float, t: Long) {
         vals[key] = Val(t, v)
+        if (live && !v.isNaN() && key in Peaks.keys && (recent("rpm", 10_000) ?: 0f) > 300f) Peaks.add(key, v, recent("kmh", 10_000) ?: Float.NaN, System.currentTimeMillis())
         val s = t / STEP
         if (slot < 0) slot = s
         // übersprungene Zeit bleibt leer

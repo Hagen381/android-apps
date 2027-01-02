@@ -152,6 +152,9 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
     private var one = false      // nur ein Steuergerät antwortet: Adapter muss nicht auf weitere warten
     private var n = 0; private var slow = 0; private var calm = 0
     var misses = 0; private set
+    /** Viel Gas: Die Einspritzmenge kommt in jedem Durchgang, das Gaspedal nur alle paar Sekunden. Auf der Fahrt am 31.12.2026 (höchstens 40 % Pedal) waren es bis 58 mm³. */
+    private val HARD = 60f
+    private var hard = false
 
     fun adapter(): Boolean {
         name = elm.find() ?: return false
@@ -212,7 +215,8 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
 
     /** Ein Durchgang: Einspritzmenge, Drehzahl und Tempo, dazu zwei der übrigen Werte im Wechsel und jedes zweite Mal ein langsamer. */
     fun step(fast: Boolean = false) {
-        if (fast) { quick(); return }
+        // Bei Vollgas auch auf den anderen Seiten dicht messen, sonst fehlen die Spitzenwerte
+        if (fast || hard) { quick(hard); return }
         val b = blocks.map { it.id }; val have = b + pids
         val s = have.filter { it != Blocks.INJ && it != Blocks.GEAR && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
         // Einspritzmenge zuerst: Der Verbrauch wird mit der Drehzahl gerechnet
@@ -226,8 +230,8 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         run(now)
     }
     /** Für die bewegte Seite „Motor“: Drehzahl zweimal, dazu Ladedruck, Gaspedal, Menge, Motorlast, Tempo und Gang; von den übrigen nur einen je Durchgang, damit die Warnungen weiter alles bekommen. */
-    private fun quick() {
-        val have = blocks.map { it.id } + pids; val live = listOf(0x0C, 0x0B, 0x49, Blocks.INJ, 0x0C, 0x04, 0x0D, Blocks.GEAR)
+    private fun quick(hard: Boolean) {
+        val have = blocks.map { it.id } + pids; val live = listOf(0x0C, 0x0B, 0x49, Blocks.INJ, 0x0C, 0x04, 0x0D, Blocks.GEAR) + if (hard) listOf(0x23, 0xDF) else emptyList()
         // Soll- und Ist-Druck gehören zusammen, sonst vergleicht die Warnung Werte aus verschiedenen Augenblicken
         val rest = have.filter { it !in live && it !in Pids.rare && it != 0xDF }
         val now = ArrayList(live.filter { it in have })
@@ -239,7 +243,7 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         var got = false
         for (id in now) {
             val x = blocks.firstOrNull { it.id == id }
-            if (x != null) block(x)?.forEach { (k, v) -> sink.put(k, v); got = true }
+            if (x != null) block(x)?.forEach { (k, v) -> if (k == "inj") hard = v > HARD; sink.put(k, v); got = true }
             else Pids.all.first { it.id == id }.let { p -> read(p)?.let { sink.put(p.key, it); got = true } }
         }
         if (0x42 !in pids && n % 10 == 0) volt()?.let { sink.put("bat", it) }

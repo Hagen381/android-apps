@@ -12,11 +12,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Wischen zwischen Tacho, Telemetrie, Tank und Motor. */
+/** Wischen zwischen Tacho, Telemetrie, Tank, Motor und Spitzen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27], application = android.app.Application::class, qualifiers = "w1280dp-h720dp-land-mdpi")
 class WischenTest {
-    private val all = listOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java)
+    private val all = listOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java, PeakActivity::class.java)
     private fun root(a: Activity): View = a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).also {
         it.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY)); it.layout(0, 0, 1280, 720) }
     private fun drag(v: View, x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -27,11 +27,11 @@ class WischenTest {
     private fun next(a: Activity) = shadowOf(a).nextStartedActivity?.component?.className
 
     @Test fun reihum() {
-        for (i in 0..3) for (d in listOf(1, -1)) {
+        for (i in 0..4) for (d in listOf(1, -1)) {
             val a = Robolectric.buildActivity(all[i]).setup().get(); val v = root(a)
             // quer über die Felder: es darf nur die Nachbarseite aufgehen, kein Detail
             drag(v, 640f - d * -250f, 400f, 640f - d * 250f, 430f); idle()
-            val to = (i + d + 4) % 4
+            val to = (i + d + 5) % 5
             assertEquals("$i $d", if (to == 0) null else all[to].name, next(a)); assertNull(next(a)); assertEquals("$i $d", i != 0, a.isFinishing); a.finish()
         }
     }

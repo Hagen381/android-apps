@@ -129,6 +129,11 @@ class ElmTest {
             assertTrue("210C1 610C20D9" in l); assertTrue(l.any { it.startsWith("21AD 61AD") }); assertEquals(0, o.misses)
         }
     }
+    @Test fun vollgasWirdDichtGemessen() {
+        // 75 mm³: auch ohne Motorseite kommen Ladedruck und Raildruck in jedem Durchgang
+        val w = SimWire(replies = SimWire.FAHRT + ("21AD" to SimWire.FAHRT.getValue("21AD").dropLast(4) + "0F00"), toyo = true); val o = session(w, Store()); o.adapter(); o.ecu(false); o.step(); w.sent.clear()
+        repeat(10) { o.step() }; for (q in listOf("21AD", "210B", "21231", "21DF", "210D1")) assertEquals(q, 10, w.sent.count { it == q }); assertEquals(20, w.sent.count { it == "210C1" })
+    }
     @Test fun vigoSchnell() {
         // Motorseite offen: Drehzahl zweimal je Durchgang, Druck und Gaspedal jedes Mal, alle übrigen spätestens nach 12 (keiner fällt aus)
         val w = SimWire(replies = SimWire.FAHRT, toyo = true); val s = Store(); val o = session(w, s); o.adapter(); o.ecu(false); o.step(true); w.sent.clear(); s.m.clear()

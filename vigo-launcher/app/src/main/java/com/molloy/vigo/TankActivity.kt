@@ -41,7 +41,7 @@ class TankActivity : Activity() {
         setContentView(root)
     }
     private fun stats(i: Int) = startActivity(Intent(this, TankStatsActivity::class.java).putExtra("tab", i))
-    override fun onResume() { super.onResume(); h.post(tick) }
+    override fun onResume() { super.onResume(); Tankbuch.readStand(this); h.post(tick) }
     override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
     private val tick = object : Runnable { override fun run() { page.show(Tankbuch.data(this@TankActivity)); h.postDelayed(this, 2000) } }
 }
@@ -105,7 +105,6 @@ class TankStatsActivity : Activity() {
         place(root, segTabs(TankStatsPage.TABS, tab) { tab = it; build() }, 232, 12, 600, 46)
         placeBadge(root)
         if (tab == 0) {
-            tapBox(root, 30, 90, 592, 322, "Füllstand einstellen") { startActivity(Intent(this, LevelActivity::class.java)) }
             tapBox(root, 30, 634, 592, 58, "Kilometerstand eintragen") { startActivity(Intent(this, KmActivity::class.java)) }
             place(root, plateButton("−") { Tankbuch.resize(this, -1); page.show(Tankbuch.data(this)) }.apply { textSize = 28f }, 664, 474, 74, 66)
             place(root, plateButton("+") { Tankbuch.resize(this, 1); page.show(Tankbuch.data(this)) }.apply { textSize = 28f }, 912, 474, 74, 66)
@@ -176,7 +175,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
     private fun range(c: Canvas) {
         val l = d.left; val a = d.avg; val p = dp.p
         led.num(c, l?.let { "${it.roundToInt()}" } ?: "–", 60f, 208f, 92f, if (l != null && l < RESERVE) Dc.RED_HI else Dc.WHITE, left, glow = true)
-        dp.text(c, if (l != null) "von ${d.size} l · einstellen ›" else "Füllstand einstellen ›", if (l != null) 236f else 150f, 206f, 24f, Dc.SUB, left)
+        dp.text(c, if (l != null) "von ${d.size} l" else "Nach der 2. Volltankung", if (l != null) 236f else 150f, 206f, 24f, Dc.SUB, left)
         // Tankbalken mit rotem Reservebereich
         val x = 50f; val y = 260f; val w = 552f; val h = 54f
         p.style = Paint.Style.FILL; p.color = 0xFF22252A.toInt(); rr.set(x, y, x + w, y + h); c.drawRoundRect(rr, 10f, 10f, p)
@@ -338,55 +337,6 @@ class TankEntryPage(ctx: Context, private val f: FillForm, private val edit: Boo
 }
 
 /** Nur den aktuellen Kilometerstand eintragen; danach zählt das Radio selbst weiter. */
-/** Füllstand von der Tankuhr im Auto übernehmen: auf den Balken tippen, mit − und + fein einstellen. */
-class LevelActivity : Activity() {
-    private lateinit var page: LevelPage
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val d = Tankbuch.data(this); page = LevelPage(this, d.size, (d.left ?: (d.size / 2f)).coerceIn(0f, d.size.toFloat()))
-        val root = pageRoot(page); place(root, whiteHome(), 24, 12, 60, 46); placeBadge(root)
-        listOf("E", "¼", "½", "¾", "F").forEachIndexed { i, s -> place(root, plateButton(s) { page.gauge(i / 4f) }.apply { textSize = 34f }, 110 + i * 216, 430, 196, 90) }
-        place(root, plateButton("−") { page.step(-1f) }.apply { textSize = 40f }, 860, 92, 180, 100)
-        place(root, plateButton("+") { page.step(1f) }.apply { textSize = 40f }, 1060, 92, 180, 100)
-        place(root, plateButton("Abbrechen") { finish() }.apply { textSize = 24f }, 24, 596, 400, 100)
-        if (Tankbuch.level(this) != null) place(root, plateButton("Vergessen") { Tankbuch.setLevel(this, null); finish() }.apply { textSize = 24f }, 440, 596, 240, 100)
-        place(root, plateButton("Speichern") {
-            val km = Km.now(this)
-            if (km == null) { page.note = "Bitte zuerst den Kilometerstand eintragen"; page.invalidate() }
-            else { Tankbuch.setLevel(this, Level(System.currentTimeMillis(), page.l, km.toInt())); finish() }
-        }.apply { textSize = 30f; background = plate(true) }, 696, 596, 558, 100)
-        setContentView(root)
-    }
-}
-@android.annotation.SuppressLint("ClickableViewAccessibility")
-class LevelPage(ctx: Context, private val size: Int, l0: Float) : DialPage(ctx) {
-    override val carbon = true
-    var l = l0; private set
-    var note = ""
-    private val x = 110f; private val w = 1060f; private val y = 250f; private val h = 90f; private val r = Tankbuch.RESERVE
-    private val rr = RectF()
-    fun step(d: Float) { l = (l.roundToInt() + d).coerceIn(0f, size.toFloat()); invalidate() }
-    fun gauge(q: Float) { l = r + (size - r) * q; invalidate() }
-    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        val px = e.x * 1280f / width; val py = e.y * 720f / height
-        if (e.actionMasked == android.view.MotionEvent.ACTION_UP || py !in y - 30f..y + h + 30f) return e.actionMasked != android.view.MotionEvent.ACTION_DOWN
-        l = (size * (px - x) / w).coerceIn(0f, size.toFloat()); invalidate(); return true
-    }
-    override fun drawBase(c: Canvas) {
-        led.background(c, emptyList())
-        dp.text(c, "Stell den Balken so ein, wie die Tankuhr im Auto steht. Ab da rechnet das Radio mit den gefahrenen Kilometern weiter.", 110f, 560f, 18f, Dc.SUB, Paint.Align.LEFT, maxW = 1060f)
-    }
-    override fun drawLive(c: Canvas) {
-        val p = dp.p; val k = w / size
-        dp.text(c, note.ifEmpty { "Füllstand einstellen" }, 104f, 44f, if (note.isEmpty()) 25f else 21f, if (note.isEmpty()) Dc.WHITE else Dc.YELLOW, Paint.Align.LEFT)
-        led.num(c, "${l.roundToInt()}", 110f, 180f, 84f, if (l < r) Dc.RED_HI else Dc.WHITE, Paint.Align.LEFT, glow = true); dp.text(c, "von $size l", 290f, 178f, 26f, Dc.SUB, Paint.Align.LEFT)
-        p.style = Paint.Style.FILL; p.color = 0xFF22252A.toInt(); rr.set(x, y, x + w, y + h); c.drawRoundRect(rr, 12f, 12f, p)
-        if (l > 0f) { c.save(); c.clipRect(x, y, x + l * k, y + h); p.color = if (l < r) Dc.RED_HI else ACC; c.drawRoundRect(rr, 12f, 12f, p); c.restore() }
-        p.color = Dc.RED_HI; c.drawRect(x, y + h + 7f, x + r * k, y + h + 13f, p)
-        for (i in 0..4) { val m = x + (r + (size - r) * i / 4) * k; p.color = 0x88FFFFFF.toInt(); if (i < 4) c.drawRect(m - 1.5f, y, m + 1.5f, y + h, p); dp.text(c, listOf("E", "¼", "½", "¾", "F")[i], m - if (i == 4) 8f else 0f, y + h + 46f, 26f, if (i == 0) Dc.RED_HI else Dc.WHITE) }
-    }
-}
-
 class KmActivity : Activity() {
     private var s = ""
     private lateinit var page: KmPage

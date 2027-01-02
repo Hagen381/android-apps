@@ -328,7 +328,7 @@ fun Activity.plateButton(s: String, onClick: () -> Unit): TextView = TextView(th
 }
 
 /** Umschalter der Fahrzeug-Seiten; [sel] = gezeigte Seite, Tippen auf eine andere ruft [onPick] mit ihrer Nummer. */
-fun Context.vehicleTabs(sel: Int, onPick: (Int) -> Unit) = segTabs(listOf("Tacho", "Telemetrie", "Tank", "Motor"), sel, onPick)
+fun Context.vehicleTabs(sel: Int, onPick: (Int) -> Unit) = segTabs(listOf("Tacho", "Telemetrie", "Tank", "Motor", "Spitzen"), sel, onPick)
 fun Context.segTabs(names: List<String>, sel: Int, onPick: (Int) -> Unit): LinearLayout = LinearLayout(this).apply {
     val q = dp(3); setPadding(q, q, q, q); background = sportPlate()
     names.forEachIndexed { i, s ->
@@ -369,17 +369,17 @@ class SwipeFrame(c: Context) : FrameLayout(c) {
 
 /** Lage des Umschalters: neben dem Haus, auf allen Seiten gleich. Wischen blättert reihum durch dieselben Seiten. */
 fun Activity.placeTabs(root: FrameLayout, sel: Int) {
-    place(root, vehicleTabs(sel) { openTab(sel, it) }, 100, 12, 480, 46)
+    place(root, vehicleTabs(sel) { openTab(sel, it) }, 100, 12, 490, 46)
     var last = 0L
     (root as? SwipeFrame)?.onSwipe = { d ->
         // Bis die neue Seite steht, zählt ein zweites Wischen nicht
         val t = android.os.SystemClock.uptimeMillis()
-        if (!isFinishing && (last == 0L || t - last > 700)) { last = t; openTab(sel, (sel + d + 4) % 4, d) }
+        if (!isFinishing && (last == 0L || t - last > 700)) { last = t; openTab(sel, (sel + d + 5) % 5, d) }
     }
 }
 private fun Activity.openTab(sel: Int, i: Int, dir: Int = 0) {
     // Der Tacho bleibt als unterste Seite offen, die anderen wechseln sich darüber ab
-    if (i != 0) startActivity(android.content.Intent(this, arrayOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java)[i]).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    if (i != 0) startActivity(android.content.Intent(this, arrayOf(TachoActivity::class.java, TelemetryActivity::class.java, TankActivity::class.java, MotorActivity::class.java, PeakActivity::class.java)[i]).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
     if (sel != 0) finish()
     when (dir) { 1 -> overridePendingTransition(R.anim.in_right, R.anim.out_left); -1 -> overridePendingTransition(R.anim.in_left, R.anim.out_right); else -> overridePendingTransition(0, 0) }
 }

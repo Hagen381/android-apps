@@ -29,7 +29,7 @@ class SeitenBildTest {
 
     /** Seite mit Umschalter an seiner echten Stelle. */
     private fun tabs(sel: Int, p: View) = android.widget.FrameLayout(ctx).apply {
-        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(480, 46).apply { leftMargin = 100; topMargin = 12 }) }
+        addView(p, -1, -1); addView(ctx.vehicleTabs(sel) { }, android.widget.FrameLayout.LayoutParams(490, 46).apply { leftMargin = 100; topMargin = 12 }) }
     @Test fun kacheln() = both("kacheln") { android.widget.FrameLayout(ctx).apply {
         setBackgroundColor(0xFF000000.toInt())
         addView(ctx.tileRow(listOf(R.drawable.ic_speed to "Fahrzeug", R.drawable.ic_nav to "Navigation", R.drawable.ic_music to "Musik", R.drawable.ic_cast to "Mirror", R.drawable.ic_light to "Glow").map { (r, t) -> r to (t to { }) }),
@@ -38,6 +38,18 @@ class SeitenBildTest {
     @Test fun tacho() = both("tacho") { tabs(0, TachoPage(ctx).apply { temp = { 31 };
         value("speed", 92f); value("slope", 12f); slope = "+12 %"; alt = "86 m"; trip = 47_200.0; heading = 48f; refreshObd()
         nav(null, "350 m", "Rechts abbiegen auf Teststraße Nord", "21:07", "38 min · 31 km") }) }
+    @Test fun spitzen() {
+        both("spitzen_beispiel") { tabs(4, PeakPage(ctx).apply { refresh() }) }
+        try {
+            Obd.link(Obd.ADAPTER); Obd.link(Obd.ECU); Peaks.clear(ctx)
+            shot("spitzen_leer", tabs(4, PeakPage(ctx).apply { refresh() }))
+            val t = 1_798_870_000_000L
+            for ((k, v) in listOf("kmh" to 118f, "rpm" to 3920f, "boost" to 1.08f, "cons" to 64.2f, "lph" to 33.4f, "inj" to 78.3f, "maf" to 131f, "rail" to 1480f, "cool" to 93f, "atf" to 88f, "iat" to 51f)) Peaks.add(k, v, 96f, t - 86_400_000L)
+            for ((k, v) in listOf("kmh" to 97f, "rpm" to 3410f, "boost" to 1.12f, "cons" to 51.7f, "lph" to 29.1f, "inj" to 71.9f, "maf" to 118f, "rail" to 1390f, "cool" to 95f, "atf" to 84f, "iat" to 48f)) Peaks.add(k, v, 74f, t)
+            both("spitzen") { tabs(4, PeakPage(ctx).apply { refresh() }) }
+        } finally { Obd.link(Obd.OFF); Peaks.clear(ctx) }
+        act("spitzen_ganz", PeakActivity::class.java)
+    }
     /** Verbrauchsskala bei verschiedenen Werten. */
     @Test fun verbrauch() { for (x in listOf(8f, 10f, 18f, 32f, 50f, 75f)) shot("verbrauch_${x.toInt()}", tabs(0, TachoPage(ctx).apply { value("speed", 70f); value("cons", x); refreshObd() })) }
     /** Ganze Seite mit allen Knöpfen, so wie sie auf dem Radio steht. */
@@ -57,13 +69,12 @@ class SeitenBildTest {
             for (i in 0..3) act("tank_stat$i$s", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", i)) }
         Theme.blue = true
         act("tank_neu", TankEntryActivity::class.java) { a -> val r = a.window.decorView; for (k in listOf("4", "6", ",", "1")) org.junit.Assert.assertTrue(k, click(r, k)) }
-        act("tank_stand", LevelActivity::class.java) { a -> org.junit.Assert.assertTrue(click(a.window.decorView, "½")) }
         act("tank_km", KmActivity::class.java) { a -> for (k in "185900") click(a.window.decorView, "$k") }
         act("tank_neu_frage", TankEntryActivity::class.java) { a -> val r = a.window.decorView; click(r, "9"); click(r, "9"); click(r, "Speichern") }
         act("tank_aendern", TankEntryActivity::class.java, android.content.Intent().putExtra("t", Tankbuch.all(c)[3].t))
         act("tacho_tank", TachoActivity::class.java); act("telemetrie_tabs", TelemetryActivity::class.java)
         // Eintragen über die Knöpfe speichert wirklich
-        act("tank_stand_speichern", LevelActivity::class.java) { a -> click(a.window.decorView, "¾"); click(a.window.decorView, "Speichern") }
+        val sf = File(c.getExternalFilesDir(null), "stand.txt"); sf.writeText("60"); act("tank_stand", TankActivity::class.java); org.junit.Assert.assertFalse(sf.exists())
         org.junit.Assert.assertEquals(60f, Tankbuch.level(c)!!.liters, 0.01f); act("tank_stat0_stand", TankStatsActivity::class.java, android.content.Intent().putExtra("tab", 0)); Tankbuch.setLevel(c, null)
         val n = Tankbuch.all(c).size; val a = org.robolectric.Robolectric.buildActivity(TankEntryActivity::class.java).setup().get(); val r = a.window.decorView
         for (k in listOf("4", "0", "Kilometerstand", "1", "8", "8", "3", "0", "0", "Speichern")) { org.junit.Assert.assertTrue(k, click(r, k)); org.robolectric.shadows.ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS) }
