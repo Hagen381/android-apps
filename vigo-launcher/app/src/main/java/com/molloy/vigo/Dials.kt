@@ -56,6 +56,8 @@ class Dial(
 
     // LED-Ring (Led.kt): einmal berechnet, damit pro Bild nichts gerechnet werden muss
     var ledZones: List<Zone> = zones
+    /** Eigene Farbbereiche für die schwache Unterlegung in Schwarz-Weiß. */
+    var wash: List<Zone>? = null
     val ledW: Float by lazy { minOf(r * 0.0351f, (Math.toRadians(sweep.toDouble()) * r * 0.95 / maxOf(leds - 1, 1) * 0.62).toFloat()) }
     private val ledCols by lazy { IntArray(leds) { LedPainter.led(ledZones, marks?.at(it / (leds - 1f)) ?: (min + (max - min) * it / (leds - 1))) } }
     fun ledColor(i: Int) = ledCols[i]

@@ -370,7 +370,7 @@ class SplitTachoPage(ctx: Context, private val size: Int) : DialPage(ctx) {
     private val k = r / 262f
     private val cx = floatArrayOf(196f, 300f, 206f)[size]
     private val cy = floatArrayOf(194f, 264f, 200f)[size]
-    private val speed = ledDial(cx, cy, r, Gauges.of("speed"), 0.115f, 0.745f, leds = 60)
+    private val speed = ledDial(cx, cy, r, Gauges.of("speed"), 0.115f, 0.745f, leds = 60).apply { wash = Theme.SPEED }
     private val tank = subDial(cx, cy + 142f * k, 79f * k, Gauges.of("tank"), 0.21f, listOf("E", "", "½", "", "F"))
     private val rx = 594f
     private val rpm = if (size == 2) ledDial(rx, cy, r, Gauges.of("rpm"), 0.19f, leds = 60).apply { ledZones = LedPainter.RPM } else null

@@ -79,7 +79,7 @@ class LedPainter(ctx: Context, private val dp: DialPainter) {
 
     /** Schwarz-Weiß: Farbbereiche als breites, ganz schwaches Band hinter der Skala. */
     private fun wash(c: Canvas, d: Dial) {
-        val f = d.f; val m = f * 0.885f; val o = RectF(d.x - m, d.y - m, d.x + m, d.y + m); val z = d.ledZones.ifEmpty { d.zones }
+        val f = d.f; val m = f * 0.885f; val o = RectF(d.x - m, d.y - m, d.x + m, d.y + m); val z = d.wash ?: d.ledZones.ifEmpty { d.zones }
         p.style = Paint.Style.STROKE; p.strokeWidth = f * 0.2f
         if (z.size <= 1) { p.color = Theme.wash(Theme.W_BLUE); c.drawArc(o, d.a0, d.sweep, false, p) }
         for (q in z) { p.color = Theme.wash(Theme.zone(q.color)); val a = d.angle(q.from); c.drawArc(o, a, d.angle(q.to) - a, false, p) }

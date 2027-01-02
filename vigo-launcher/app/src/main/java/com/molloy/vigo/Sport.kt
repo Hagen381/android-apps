@@ -28,6 +28,7 @@ object Theme {
     const val W_BLUE = 0xFF508CDC.toInt(); const val W_GREEN = 0xFF46BE6E.toInt(); const val W_YELLOW = 0xFFE1AF3C.toInt(); const val W_RED = 0xFFE13C3C.toInt()
     /** Unterlegung zu einer Bereichsfarbe der Instrumente. */
     fun zone(k: Int) = when (k) { Dc.GREEN -> W_GREEN; Dc.YELLOW -> W_YELLOW; Dc.RED -> W_RED; else -> W_BLUE }
+    val SPEED = listOf(Zone(0f, 90f, Dc.GREEN), Zone(90f, 120f, Dc.YELLOW), Zone(120f, 180f, Dc.RED))
     /** Chromring um die Instrumente. */
     fun chrome(x: Float, y: Float) = android.graphics.SweepGradient(x, y, intArrayOf(0xFFF4F4F4.toInt(), 0xFF5C5C5C.toInt(), 0xFFBDBDBD.toInt(), 0xFF262626.toInt(), 0xFF8C8C8C.toInt(), 0xFF3A3A3A.toInt(), 0xFFF4F4F4.toInt()), floatArrayOf(0f, 0.14f, 0.3f, 0.46f, 0.62f, 0.8f, 1f))
         .apply { setLocalMatrix(android.graphics.Matrix().apply { setRotate(-75f, x, y) }) }

@@ -140,7 +140,7 @@ class TachoActivity : Activity() {
 /** Der gezeichnete Tacho: Tempo in der Mitte, Drehzahl und Verbrauch als Bogen und Uhr, Tankuhr, Navigation, Fahrtwerte. */
 class TachoPage(ctx: Context) : RingPage(ctx) {
     override val frameMs = 40L
-    override val scale = Scale(0f, 180f, 20f, 4, zones = listOf(Zone(0f, 90f, Dc.GREEN), Zone(90f, 120f, Dc.YELLOW), Zone(120f, 180f, Dc.RED)))
+    override val scale = Scale(0f, 180f, 20f, 4, zones = Theme.SPEED)
     override val hubR = 99f
     override val dialFs = 18f
     override val dialLr = 0.66f

@@ -49,7 +49,7 @@ class TankActivity : Activity() {
 class TankPage(ctx: Context) : DialPage(ctx) {
     override val carbon = true
     val tank = ledDial(270f, 344f, 262f, Gauges.of("tank"), 0.14f, 0.745f, leds = 60, labels = listOf("E", "¼", "½", "¾", "F")).apply { ledZones = emptyList() }
-    val cons = ledDial(1010f, 344f, 262f, Gauges.of("avgTank"), 0.14f, 0.745f, leds = 60)
+    val cons = ledDial(1010f, 344f, 262f, Gauges.of("avgTank"), 0.14f, 0.745f, leds = 60).apply { wash = listOf(Zone(0f, 9f, Dc.GREEN), Zone(9f, 13f, Dc.YELLOW), Zone(13f, 20f, Dc.RED)) }
     private var d = TankData(emptyList(), null, Tankbuch.SIZE, 0)
     fun show(x: TankData) { d = x; value("tank", (x.gauge ?: 0f) * 4f); value("cons", x.avg ?: 0f); invalidate() }
     private fun mx(i: Int) = 30f + 1220f / 6 * (i + 0.5f)
