@@ -799,10 +799,14 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private fun onStart(i: android.content.Intent, pkg: String): Boolean {
         val t = android.os.SystemClock.elapsedRealtime(); val vd = vdId
         if (vd < 0 || t - ownStart < 2000 || t - lastTouch > 10_000) return true
-        if (i.action != android.content.Intent.ACTION_VIEW) return true
-        val u = MapsLink.direct(i.dataString ?: return true, pkg) ?: return true
+        val d = i.dataString; val maps = pkg == MapsLink.PKG
+        val u = if (d != null && (maps || i.action == android.content.Intent.ACTION_VIEW)) MapsLink.direct(d, pkg) else null
+        if (u == null) {
+            if (maps || i.action == android.content.Intent.ACTION_VIEW || i.action == android.content.Intent.ACTION_CHOOSER) { val a = i.action?.substringAfterLast('.') ?: "ohne"; thread { log("App-Start ohne Kartenlink: $pkg, Aktion $a, ${MapsLink.shape(d)}") } }
+            return true
+        }
         ownStart = t; lastTouch = 0
-        thread { log("Maps-Link abgefangen (${u.length} Zeichen)"); openMapsLink(vd, u) }
+        thread { log("Maps-Link abgefangen: ${MapsLink.shape(d)}"); openMapsLink(vd, u) }
         return false
     }
 
