@@ -1,0 +1,39 @@
+package com.molloy.navi
+
+/**
+ * Links zu Google Maps, die im Mirror angetippt werden (WhatsApp, Claude …).
+ * Läuft Maps schon, bekommt es den Link nur zugerufen; beim Verschieben auf die Radio-Anzeige baut Android die Ansicht
+ * neu auf und der Ort geht verloren. Deshalb den zuletzt gestarteten Link nachschlagen und dort noch einmal öffnen.
+ * Quelle ist „dumpsys activity starter“ (Format an Android 16 im Emulator geprüft, 02.01.2027).
+ * Der Link verrät Orte: nie ins Protokoll schreiben, nie ans Radio schicken.
+ */
+object MapsLink {
+    const val PKG = "com.google.android.apps.maps"
+    private val TIME = Regex("""mLastStartActivityTimeMs=\D*.*?(\d{1,2}):(\d\d):(\d\d)""")
+    private val FROM = Regex("""launchedFromPackage=(\S+)""")
+    private val INTENT = Regex("""Intent \{.*?\bact=android\.intent\.action\.VIEW\b.*?\bdat=(\S+) .*?\bcmp=com\.google\.android\.apps\.maps/""")
+
+    /** Zuletzt gestarteter Maps-Link, wenn er höchstens [maxAge] Sekunden alt ist und nicht von der Brücke selbst stammt.
+     *  [nowSec] = Uhrzeit in Sekunden seit Mitternacht; verglichen wird auf 12 Stunden, weil das Datum je nach Sprache anders aussieht. */
+    fun find(dump: String, nowSec: Int, maxAge: Int): String? {
+        val d = dump.substringAfter("mLastStarter:", "")
+        val t = TIME.find(d)?.groupValues ?: return null
+        val age = Math.floorMod(nowSec - (t[1].toInt() * 3600 + t[2].toInt() * 60 + t[3].toInt()), 43_200)
+        if (age > maxAge && age < 43_198) return null
+        val a = d.substringAfter("mStartActivity:", "")
+        if (FROM.find(a)?.groupValues?.get(1).let { it == "com.android.shell" || it == PKG }) return null
+        return INTENT.find(a.lineSequence().firstOrNull { it.trim().startsWith("Intent {") } ?: return null)?.groupValues?.get(1)?.let { clean(it) }
+    }
+
+    /** Nur Karten-Links durchlassen. Den Navigations-Link ignoriert Maps auf der Radio-Anzeige, darum als Routen-Link. */
+    fun clean(u: String): String? {
+        if (u.length > 4000 || u.any { it.isISOControl() || it.isWhitespace() }) return null
+        if (u.startsWith("geo:", true)) return u
+        if (u.startsWith("google.navigation:", true)) {
+            val q = Regex("""[?:&]q=([^&]+)""").find(u)?.groupValues?.get(1) ?: return null
+            return "https://www.google.com/maps/dir/?api=1&destination=$q&dir_action=navigate"
+        }
+        val host = Regex("""^https?://([^/?#]+)""", RegexOption.IGNORE_CASE).find(u)?.groupValues?.get(1)?.lowercase() ?: return null
+        return u.takeIf { host == "goo.gl" || host.endsWith(".goo.gl") || Regex("""([a-z0-9-]+\.)*google(\.[a-z]{2,3}){1,2}""").matches(host) }
+    }
+}

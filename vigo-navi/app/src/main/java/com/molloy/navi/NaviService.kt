@@ -754,18 +754,45 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         return res
     }
 
+    /** Kartenlink [uri] auf der Radio-Anzeige [vd] neu öffnen, siehe [MapsLink]. */
+    private fun openMapsLink(vd: Int, uri: String) {
+        // Einzelne Argumente statt Shell-Zeile: der Link kann keine Befehle auslösen. Sein Inhalt kommt nicht ins Protokoll.
+        val art = when { uri.startsWith("geo:", true) -> "Position"; "goo.gl" in uri -> "Kurzlink"; "destination=" in uri -> "Route"; else -> "Weblink" }
+        try {
+            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", MapsLink.PKG).redirectErrorStream(true).start()
+            val bad = pr.inputStream.bufferedReader().readText().contains("Error"); pr.waitFor()
+            log("Maps-Link ($art) " + if (bad) "ließ sich nicht öffnen" else "auf der Radio-Anzeige geöffnet")
+            Thread.sleep(1500)
+            topTasks()[0]?.takeIf { it.second.startsWith(MapsLink.PKG) }?.let { sh2("am display move-stack ${it.first} $vd 2>&1"); log("Maps auf die Radio-Anzeige geholt") }
+        } catch (e: Exception) { log("Maps-Link ($art): ${e.javaClass.simpleName}") }
+    }
+    /** Kartenlink, der nach der letzten Berührung am Radio geöffnet wurde. */
+    private fun newMapsLink(sinceTouchMs: Long): String? {
+        val c = java.util.Calendar.getInstance()
+        return MapsLink.find(sh2("dumpsys activity starter 2>/dev/null"), c.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + c.get(java.util.Calendar.MINUTE) * 60 + c.get(java.util.Calendar.SECOND), (sinceTouchMs / 1000).toInt() + 1)
+    }
+
     /**
      * Links aus Mirror-Apps: Öffnet ein Tipp auf dem Radio eine App auf dem Handy-Display
      * (Browser, Maps …), wird sie auf die Radio-Anzeige verschoben. Nur kurz nach einem Tipp am Radio,
      * damit normale Bedienung am Handy unberührt bleibt.
      */
     private fun linkWatch() = thread(name = "linkwache") {
+        var mapsSeen = 0L   // Berührung, deren Kartenlink schon geöffnet ist
+        var touch = 0L
         if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
         var prev = topTasks()[0]
         val skip = listOf("com.sec.android.app.launcher", "com.android.systemui", "com.molloy.")
         while (running && vdId >= 0 && open.isNotEmpty()) {
             Thread.sleep(700)
             val vd = vdId
+            // Kartenlinks zuerst; der Umweg über den Browser darf etwas dauern
+            if (lastTouch > 0) touch = lastTouch
+            val ago = android.os.SystemClock.elapsedRealtime() - touch
+            if (touch > 0 && touch != mapsSeen && ago < 10_000) {
+                val u = newMapsLink(ago)
+                if (u != null) { mapsSeen = touch; lastTouch = 0; openMapsLink(vd, u); prev = topTasks()[0]; continue }
+            }
             if (android.os.SystemClock.elapsedRealtime() - lastTouch > 6000) { prev = null; continue }
             if (prev == null) { prev = topTasks()[0]; continue }
             val tops = topTasks()

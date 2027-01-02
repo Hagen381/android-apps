@@ -1,0 +1,37 @@
+package com.molloy.navi
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MapsLinkTest {
+    private fun dump(time: String, from: String, dat: String, cmp: String = "com.google.android.apps.maps/com.google.android.maps.MapsActivity") = """
+mLastHomeActivityStartRecord:
+  Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000100 cmp=x/.Home }
+mLastStarter:
+  mCurrentUser=0
+  mLastStartActivityTimeMs=$time
+  mLastStartActivityResult=0
+  mStartActivity:
+    packageName=com.google.android.apps.maps processName=com.google.android.apps.maps
+    launchedFromUid=10234 launchedFromPackage=$from launchedFromFeature=null userId=0
+    Intent { act=android.intent.action.VIEW dat=$dat flg=0x10000000 xflg=0x4 pkg=com.google.android.apps.maps cmp=$cmp }
+"""
+    private val l = "https://maps.app.goo.gl/AbC123?g_st=iw"
+    private val now = 13 * 3600 + 22 * 60 + 57
+    @Test fun gefunden() {
+        assertEquals(l, MapsLink.find(dump("02.01.2027, 13:22:55", "com.whatsapp", l), now, 6))
+        assertEquals(l, MapsLink.find(dump("Jan 2, 2027 1:22:55 PM", "com.anthropic.claude", l), now, 6))
+        assertEquals("geo:51.5,-0.12?q=Ort", MapsLink.find(dump("02.01.2027, 13:22:58", "com.whatsapp", "geo:51.5,-0.12?q=Ort"), now, 6))
+    }
+    @Test fun nicht() {
+        assertNull("alt", MapsLink.find(dump("02.01.2027, 13:22:40", "com.whatsapp", l), now, 6))
+        assertNull("selbst gestartet", MapsLink.find(dump("02.01.2027, 13:22:55", "com.android.shell", l), now, 6))
+        assertNull("andere App", MapsLink.find(dump("02.01.2027, 13:22:55", "com.whatsapp", "https://example.com/", "com.android.chrome/.Main"), now, 6))
+        assertNull(MapsLink.find("", now, 6))
+    }
+    @Test fun saubereLinks() {
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12&dir_action=navigate", MapsLink.clean("google.navigation:q=51.5,-0.12&mode=d"))
+        for (u in listOf("https://www.google.com/maps/place/X", "https://maps.google.co.th/?q=1,2", "https://goo.gl/maps/x")) assertEquals(u, MapsLink.clean(u))
+        for (u in listOf("https://google.com.boese.example/maps", "https://notgoogle.com/maps", "intent://x", "file:///x")) assertNull(u, MapsLink.clean(u))
+    }
+}
