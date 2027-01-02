@@ -19,10 +19,13 @@ class Fill(val t: Long, val liters: Float, val price: Float, val total: Float, v
 /** Von Volltankung zu Volltankung; Teiltankungen dazwischen sind mitgezählt. */
 class Seg(val to: Fill, val km: Int, val liters: Float, val cost: Float) { val cons get() = liters / km * 100f }
 
+/** Von der Tankuhr im Auto abgelesener Füllstand in Litern (mit Reserve) beim Kilometerstand [odo]. */
+class Level(val t: Long, val liters: Float, val odo: Int)
+
 class Month(val year: Int, val month: Int, val cost: Float, val liters: Float)
 
 /** Alles, was sich aus dem Tankbuch ausrechnen lässt. Ohne Android, damit es testbar ist. */
-class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long) {
+class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long, val level: Level? = null) {
     val fills = list.sortedBy { it.t }
     val last = fills.lastOrNull()
     val segs: List<Seg> = ArrayList<Seg>().apply {
@@ -45,17 +48,22 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long)
     /** Seit der letzten Eintragung gefahren. */
     val since: Double? = if (last != null && last.odo > 0 && odo != null) (odo - last.odo).coerceAtLeast(0.0) else null
 
-    /** Geschätzter Tankinhalt in Litern: voll minus gefahrene km mal Durchschnitt, Teiltankungen dazu. */
+    /** Verbrauch für die Schätzung: aus dem Tankbuch, sonst die Annahme, sobald ein Füllstand abgelesen wurde. */
+    val rate: Float? = avg ?: if (level != null) Tankbuch.GUESS else null
+
+    /** Geschätzter Tankinhalt in Litern: letzte Volltankung oder späterer abgelesener Stand, minus gefahrene km mal Verbrauch, Teiltankungen dazu. */
     val left: Float? = run {
-        val i = fills.indexOfLast { it.full }; val a = avg
-        if (i < 0 || fills[i].odo <= 0 || a == null || odo == null) return@run null
-        var lv = size.toFloat(); var at = fills[i].odo.toDouble()
-        for (f in fills.drop(i + 1)) { if (f.odo <= 0) { lv = (lv + f.liters).coerceAtMost(size.toFloat()); continue }; lv = (lv - ((f.odo - at) * a / 100).toFloat()).coerceAtLeast(0f); lv = (lv + f.liters).coerceAtMost(size.toFloat()); at = f.odo.toDouble() }
+        val i = fills.indexOfLast { it.full }; val a = rate
+        if (a == null || odo == null) return@run null
+        val mark = level?.takeIf { i < 0 || it.t > fills[i].t }
+        if (mark == null && (i < 0 || fills[i].odo <= 0)) return@run null
+        var lv = mark?.liters ?: size.toFloat(); var at = (mark?.odo ?: fills[i].odo).toDouble()
+        for (f in if (mark != null) fills.filter { it.t > mark.t } else fills.drop(i + 1)) { if (f.odo <= 0) { lv = (lv + f.liters).coerceAtMost(size.toFloat()); continue }; lv = (lv - ((f.odo - at) * a / 100).toFloat()).coerceAtLeast(0f); lv = (lv + f.liters).coerceAtMost(size.toFloat()); at = f.odo.toDouble() }
         (lv - ((odo - at).coerceAtLeast(0.0) * a / 100).toFloat()).coerceAtLeast(0f)
     }
     fun rangeAt(cons: Float?, rest: Float = 0f): Int? { val l = left; return if (l == null || cons == null || cons <= 0f) null else ((l - rest).coerceAtLeast(0f) / cons * 100f).toInt() }
     /** Bis zur Marke E, wie die Restreichweite im Auto. */
-    val range get() = rangeAt(avg, Tankbuch.RESERVE)
+    val range get() = rangeAt(rate, Tankbuch.RESERVE)
     /** Stellung der Tankanzeige von 0 (E) bis 1 (F). */
     val gauge: Float? get() = left?.let { ((it - Tankbuch.RESERVE) / (size - Tankbuch.RESERVE)).coerceIn(0f, 1f) }
     /** Erst ab drei Tagen Tankbuch aussagekräftig. */
@@ -85,6 +93,8 @@ object Tankbuch {
     const val SIZE = 76
     /** So viel ist bei E noch im Tank: Hagen hat bei 23 km Restreichweite rund 62 l getankt, blieben 14 l, davon etwa 2 l bis E. */
     const val RESERVE = 12f
+    /** Annahme in l/100 km bis zur zweiten Volltankung; gemessen auf der Fahrt am 01.01.2027, rund 9,0. */
+    const val GUESS = 9f
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("tankbuch", Context.MODE_PRIVATE)
     private var cache: List<Fill>? = null
 
@@ -104,7 +114,11 @@ object Tankbuch {
     fun delete(c: Context, t: Long) = store(c, all(c).filter { it.t != t })
     fun size(c: Context) = p(c).getInt("size", SIZE)
     fun resize(c: Context, d: Int) { p(c).edit().putInt("size", (size(c) + d).coerceIn(40, 150)).apply() }
-    fun data(c: Context) = TankData(all(c), Km.now(c), size(c), System.currentTimeMillis())
+    fun level(c: Context): Level? = p(c).let { if (it.contains("standT")) Level(it.getLong("standT", 0), it.getFloat("standL", 0f), it.getInt("standKm", 0)) else null }
+    /** Füllstand merken oder mit null vergessen. */
+    @SuppressLint("ApplySharedPref")
+    fun setLevel(c: Context, v: Level?) { p(c).edit().apply { if (v == null) remove("standT").remove("standL").remove("standKm") else putLong("standT", v.t).putFloat("standL", v.liters).putInt("standKm", v.odo) }.commit() }
+    fun data(c: Context) = TankData(all(c), Km.now(c), size(c), System.currentTimeMillis(), level(c))
     fun forget() { cache = null }
 }
 
@@ -307,7 +321,7 @@ class TankLive(private val ctx: Context) {
     private var was = on
     val on get() = d.left != null
     val range get() = d.range?.toString()
-    fun real(k: String) = Obd.live || (on && (k == "tank" || k == "avgTank"))
+    fun real(k: String) = Obd.live || (on && (k == "tank" || (k == "avgTank" && d.avg != null)))
     fun value(k: String): Float? { if (k == "tank") d = Tankbuch.data(ctx); return if (!on) null else when (k) { "tank" -> d.gauge!! * 4f; "avgTank" -> d.avg; else -> null } }
     /** true, wenn aus Beispielwerten gerade echte wurden oder umgekehrt. */
     fun changed() = (on != was).also { was = on }

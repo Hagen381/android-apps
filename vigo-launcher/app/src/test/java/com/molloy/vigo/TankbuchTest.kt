@@ -26,6 +26,15 @@ class TankbuchTest {
         val e = TankData(d.fills + f(t(12, 12), 10f, 30f, 10_700, false), 10_800.0, 76, t(12, 13))
         assertEquals(76f - 20f + 10f - 10f, e.left!!, 0.01f)
     }
+    @Test fun abgelesenerFuellstand() {
+        val v = Level(t(12, 10), 44f, 10_000)
+        val a = TankData(emptyList(), 10_100.0, 76, t(12, 12), v); assertEquals(35f, a.left!!, 0.01f); assertNull(a.avg); assertEquals(255, a.range)
+        // Teiltankung danach zählt dazu, eine spätere Volltankung ersetzt den abgelesenen Stand
+        assertEquals(44f - 9f + 20f - 9f, TankData(listOf(f(t(12, 11), 20f, 30f, 10_100, false)), 10_200.0, 76, t(12, 12), v).left!!, 0.01f)
+        assertEquals(76f - 9f, TankData(listOf(f(t(12, 11), 40f, 30f, 10_100)), 10_200.0, 76, t(12, 12), v).left!!, 0.01f)
+        // Früher Getanktes steckt schon im abgelesenen Stand
+        assertEquals(35f, TankData(listOf(f(t(12, 9), 40f, 30f, 9_990)), 10_100.0, 76, t(12, 12), v).left!!, 0.01f)
+    }
     @Test fun ohneDatenKeineZahlen() {
         val d = TankData(emptyList(), null, 76, t(12, 29)); assertNull(d.avg); assertNull(d.left); assertNull(d.range); assertNull(d.trend)
         val e = TankData(listOf(f(t(12, 1), 60f, 30f, 10_000)), 10_100.0, 76, t(12, 2)); assertNull(e.avg); assertNull(e.left)
