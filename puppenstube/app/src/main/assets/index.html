@@ -862,7 +862,8 @@ function raumMass(){
 }
 function raumAnpassen(){
   if(document.activeElement===plate) return; // Tastatur offen: nicht umbauen
-  if(raumMass()){ raumMass(); buildRoom(); cur().items.forEach(i=>{ const el=elOf(i.id); if(el) applyStyle(el,i); }); }
+  const neu=raumMass(); if(neu) raumMass();
+  if(neu){ buildRoom(); cur().items.forEach(i=>{ const el=elOf(i.id); if(el) applyStyle(el,i); }); }
   placeBar(); renderGlows();
 }
 
@@ -1371,6 +1372,9 @@ plate.addEventListener('pointerdown',()=>allesZu());
 plate.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); plate.blur(); } });
 plate.addEventListener('blur',()=>{ if(!plate.textContent.trim()){ plate.textContent='Zimmer'; cur().name='Zimmer'; buildRoomsNav(); save(); } });
 window.addEventListener('resize',raumAnpassen);
+// Die Gestaltung steht teils hinter diesem Skript: nach dem Laden noch einmal messen
+window.addEventListener('load',raumAnpassen);
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(raumAnpassen);
 
 /* ============ Start ============ */
 function boot(data){
@@ -1477,6 +1481,7 @@ body{min-height:100vh;min-height:100dvh}
   .house{margin-top:4px}
   .fly.klein{left:8px;right:8px;top:var(--leisteOben,64px);transform:translateY(-10px)}
   .fly.kat{left:8px;right:8px;bottom:var(--leisteUnten,130px);max-height:74dvh;transform:translateY(18px)}
+  .fly.klein.open,.fly.kat.open{transform:none}
   .fly.kat .grid,.fly.kat .swatches{grid-template-columns:repeat(4,1fr)}
 }
 /* Katalog liegt im Hochformat über dem Haus */
