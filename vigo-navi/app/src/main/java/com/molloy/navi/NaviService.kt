@@ -912,6 +912,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private val ctrlLock = Any()
 
     /** Steuerbefehle Radio → scrcpy; gesperrt, damit eigene Befehle der Brücke nicht dazwischenrutschen. */
+    private val touchIn = java.util.concurrent.atomic.AtomicInteger(); private val touchOut = java.util.concurrent.atomic.AtomicInteger(); @Volatile private var touchWait = 0L
+    /** Zahl der Berührungen seit der letzten Zeile (nie deren Ort), um einen tauben Mirror zu erkennen. */
+    private fun touchStat(): String { val a = touchIn.getAndSet(0); val b = touchOut.getAndSet(0); val w = touchWait; touchWait = 0; return if (a + b == 0) "" else ", Berührungen $a an / $b weiter, Takt bis $w ms" }
     private fun pipeCtrl(i: InputStream, o: OutputStream) {
         val buf = ByteArray(16 * 1024); val takt = TouchTakt()
         // Lesen und Weitergeben getrennt: Die Ankunftszeit muss stimmen, auch während eine Berührung auf ihren Takt wartet
@@ -923,15 +926,16 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val (due, b) = q.take(); if (b.isEmpty()) break
                     val ms = due - android.os.SystemClock.uptimeMillis(); if (ms > 0) Thread.sleep(ms)
                     synchronized(ctrlLock) { o.write(b); o.flush() }
+                    if (b[0].toInt() == 2) { touchOut.incrementAndGet(); if (ms > touchWait) touchWait = ms }
                 }
-            } catch (_: Exception) { }
+            } catch (e: Exception) { log("Steuerung, Weitergabe: ${e.javaClass.simpleName}") }
         }
         try {
             val split = TouchTakt.Split { b ->
                 var due = 0L
                 // Nur echte Berührungen (Typ 2) zählen, nicht App-Start (16) oder Größenänderung (21)
                 if (b[0].toInt() == 2) {
-                    lastTouch = android.os.SystemClock.elapsedRealtime()
+                    lastTouch = android.os.SystemClock.elapsedRealtime(); touchIn.incrementAndGet()
                     val t = TouchTakt.time(b, 0)
                     if (t > 0) { TouchTakt.clearTime(b, 0); due = takt.due(t, android.os.SystemClock.uptimeMillis()) }
                 }
@@ -1005,7 +1009,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                     val dp = sh2("dumpsys power")
                     val wake = Regex("mWakefulness=(\\w+)").find(dp)?.groupValues?.get(1) ?: "?"
                     val groups = Regex("""groupId=(\d+)[^\n]*?wakefulness=(\w+)""").findAll(dp).joinToString(" ") { "G${it.groupValues[1]}=${it.groupValues[2]}" }
-                    log("10s: ${bytes / 1024} KB gesendet, Warten aufs Handy-Bild $rWait ms, Warten aufs WLAN $wWait ms, Handy $wake $groups")
+                    log("10s: ${bytes / 1024} KB gesendet, Warten aufs Handy-Bild $rWait ms, Warten aufs WLAN $wWait ms, Handy $wake $groups" + touchStat())
                     bytes = 0; rWait = 0; wWait = 0; t = now
                 }
             }
