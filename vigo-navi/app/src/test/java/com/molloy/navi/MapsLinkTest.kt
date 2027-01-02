@@ -36,6 +36,16 @@ mLastStarter:
         assertFalse(MapsLink.why(dump("02.01.2027, 13:22:55", "com.whatsapp", l, "com.android.chrome/.Main"), now, 6).contains("goo.gl"))
         assertTrue(MapsLink.why("", now, 6).startsWith("kein letzter Start"))
     }
+    /** So kürzen manche Geräte Weblinks: dann lieber nichts öffnen als Maps ohne Ort. */
+    @Test fun gekuerzt() {
+        val d = dump("02.01.2027, 13:22:55", "com.anthropic.claude", "https://www.google.com/...")
+        assertNull(MapsLink.find(d, now, 6)); assertTrue(MapsLink.why(d, now, 6).endsWith("Art https (gekürzt)")); assertFalse("gekürzt" in MapsLink.why(dump("02.01.2027, 13:22:55", "com.whatsapp", l), now, 6))
+    }
+    @Test fun direkt() {
+        val s = "https://www.google.com/maps/search/?api=1&query=Ort"; val b = "com.android.chrome"
+        assertEquals(s, MapsLink.direct(s, b)); assertEquals(l, MapsLink.direct(l, b)); assertEquals("geo:1,2", MapsLink.direct("geo:1,2", "android")); assertEquals("https://www.google.com/x", MapsLink.direct("https://www.google.com/x", MapsLink.PKG))
+        for (u in listOf("https://www.google.com/search?q=maps", "https://example.com/maps/", "https://www.google.com/mapsx")) assertNull(u, MapsLink.direct(u, b))
+    }
     @Test fun saubereLinks() {
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12&dir_action=navigate", MapsLink.clean("google.navigation:q=51.5,-0.12&mode=d"))
         for (u in listOf("https://www.google.com/maps/place/X", "https://maps.google.co.th/?q=1,2", "https://goo.gl/maps/x")) assertEquals(u, MapsLink.clean(u))

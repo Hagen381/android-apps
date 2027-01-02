@@ -37,12 +37,23 @@ object MapsLink {
         val act = Regex("""\bact=(\S+)""").find(line)?.groupValues?.get(1)?.substringAfterLast('.') ?: "ohne"
         val cmp = Regex("""\bcmp=([^/\s]+)/""").find(line)?.groupValues?.get(1) ?: "offen"
         val art = Regex("""\bdat=([A-Za-z][A-Za-z0-9+.-]*):""").find(line)?.groupValues?.get(1)?.lowercase() ?: "ohne"
-        return "letzter Start vor $age s (erlaubt $maxAge), von $from, Ziel $cmp, Aktion $act, Art $art"
+        val kurz = if (Regex("""\bdat=\S*/(\.\.\.|…)(\s|$)""").containsMatchIn(line)) " (gekürzt)" else ""
+        return "letzter Start vor $age s (erlaubt $maxAge), von $from, Ziel $cmp, Aktion $act, Art $art$kurz"
+    }
+
+    /** Kartenlink aus einem App-Start mit Ziel [pkg]; auch, wenn ihn erst ein Browser öffnen soll. null = kein Kartenlink. */
+    fun direct(uri: String, pkg: String): String? {
+        val u = clean(uri) ?: return null
+        if (pkg == PKG || u.startsWith("geo:", true) || uri.startsWith("google.navigation:", true)) return u
+        val m = Regex("""^https?://([^/?#]+)(/[^?#]*)?""", RegexOption.IGNORE_CASE).find(u) ?: return null
+        val host = m.groupValues[1].lowercase(); val path = m.groupValues[2].lowercase()
+        return u.takeIf { host.startsWith("maps.") || path == "/maps" || path.startsWith("/maps/") }
     }
 
     /** Nur Karten-Links durchlassen. Den Navigations-Link ignoriert Maps auf der Radio-Anzeige, darum als Routen-Link. */
     fun clean(u: String): String? {
         if (u.length > 4000 || u.any { it.isISOControl() || it.isWhitespace() }) return null
+        if (u.endsWith("/...") || u.endsWith("/…")) return null   // vom System gekürzt, der Ort fehlt
         if (u.startsWith("geo:", true)) return u
         if (u.startsWith("google.navigation:", true)) {
             val q = Regex("""[?:&]q=([^&]+)""").find(u)?.groupValues?.get(1) ?: return null
