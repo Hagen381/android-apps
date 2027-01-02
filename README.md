@@ -17,6 +17,7 @@ als GitHub-Release (`<app>-latest`) veröffentlicht.
 | Puppenstube – fünf Zimmer zum Einrichten (Möbel ziehen, Tapeten, Böden, Tag/Nacht, Licht); Haus bildschirmfüllend, Menüs zum Aufklappen | `puppenstube/` | [Puppenstube.apk](https://github.com/Hagen381/android-apps/releases/download/puppenstube-latest/Puppenstube.apk) |
 | Hermines Schach – Kinderschach im Weltraum-Design: 8 Computergegner (Planeten), Lernhilfe mit Tipps und Sprachausgabe, Eröffnungslektionen, Rätsel, Erfolge, 2-Spieler-Modus | `kinderschach/` | [Hermines-Schach.apk](https://github.com/Hagen381/android-apps/releases/download/kinderschach-latest/Hermines-Schach.apk) |
 | Heinrichs Schach – Schachtrainer im Notizbuch-Design: 8 Computergegner, Coach mit Zugbewertung, Partie-Analyse, Eröffnungs-, Taktik- und Endspieltraining, 2-Spieler-Modus mit Uhr | `heinrichschach/` | [Heinrichs-Schach.apk](https://github.com/Hagen381/android-apps/releases/download/heinrichschach-latest/Heinrichs-Schach.apk) |
+| Handy-Temperatur – zeigt die Akkutemperatur dauerhaft als Symbol in der Statusleiste (links neben der Uhr) | `handy-temperatur/` | [Handy-Temperatur.apk](https://github.com/Hagen381/android-apps/releases/download/handy-temperatur-latest/Handy-Temperatur.apk) |
 
 ## Puls-Overlay – Einrichtung
 1. Garmin-Uhr: Einstellungen › Gesundheit & Wellness › Herzfrequenz am Handgelenk ›
