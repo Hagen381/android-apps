@@ -769,6 +769,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     /** Kartenlink [uri] auf der Radio-Anzeige [vd] neu öffnen, siehe [MapsLink]. */
+    private fun locked() = Regex("""\(id=0,[^\n]*deviceLocked=(\d)""").find(sh2("dumpsys trust"))?.groupValues?.get(1) == "1"
     private fun openMapsLink(vd: Int, uri: String) {
         // Einzelne Argumente statt Shell-Zeile: der Link kann keine Befehle auslösen. Sein Inhalt kommt nicht ins Protokoll.
         var art = when { uri.startsWith("geo:", true) -> "Position"; MapsLink.isShort(uri) -> "Kurzlink"; "destination=" in uri -> "Route"; else -> "Weblink" }
@@ -781,6 +782,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try {
             var u = uri
             if (art == "Kurzlink") { val x = MapsLink.expand(uri); if (x != null) { u = x; art = "Kurzlink, aufgelöst" } else log("Kurzlink ließ sich nicht auflösen") }
+            if (locked()) { val r = MapsLink.asRoute(u); if (r != null) { u = r; art += ", Handy gesperrt: als Route" } else if ("Route" !in art) art += ", Handy gesperrt" }
             var bad = start(u, "-p", MapsLink.PKG)
             // Nimmt Maps ihn so nicht, entscheidet Android, welche App ihn öffnet – besser als gar nichts
             if (bad != null) { log("Maps-Link ($art): $bad"); bad = start(u); art += ", ohne feste App" }

@@ -82,6 +82,24 @@ object MapsLink {
         return art + host + (if (q.isEmpty()) "" else " mit $q") + ", ${uri.length} Zeichen" + if (uri.any { it.isWhitespace() }) ", Leerzeichen" else ""
     }
 
+    /**
+     * Orts-Link als Route dorthin. Bei gesperrtem Handy ignoriert Maps Orts-Links, geo: und google.navigation:, einen Routen-Link zeigt es
+     * (im Emulator mit Android 16 geprüft, 02.01.2027). null = kein Ort erkennbar oder schon eine Route.
+     */
+    fun asRoute(u: String): String? {
+        fun p(n: String) = Regex("[?&]$n=([^&#]+)").find(u)?.groupValues?.get(1)
+        val num = """-?\d{1,3}(?:\.\d+)?"""
+        fun pos(s: String?) = s?.let { Regex("^($num)(?:,|%2C)($num)", RegexOption.IGNORE_CASE).find(it) }?.let { it.groupValues[1] + "," + it.groupValues[2] }?.takeIf { it != "0,0" }
+        val ort = if (u.startsWith("geo:", true)) p("q")?.let { pos(it) ?: it } ?: pos(u.substring(4)) else {
+            val path = u.substringBefore('?').substringBefore('#')
+            if ("/maps/dir" in path || p("daddr") != null || p("destination") != null) return null
+            val d = Regex("!3d($num)!4d($num)").find(u)?.let { it.groupValues[1] + "," + it.groupValues[2] }
+            val name = Regex("/maps/(?:place|search)/([^/@]+)").find(path)?.groupValues?.get(1)
+            d ?: p("q") ?: p("query") ?: name ?: pos(path.substringAfter("/@", "")) ?: pos(p("ll"))
+        }
+        return ort?.let { "https://www.google.com/maps/dir/?api=1&destination=${it.replace("&", "%26")}&travelmode=driving" }
+    }
+
     /** Nur Karten-Links durchlassen. Den Navigations-Link ignoriert Maps auf der Radio-Anzeige, darum als Routen-Link. */
     fun clean(raw: String): String? {
         // Ortsnamen kommen manchmal mit Leerzeichen, etwa „geo:…?q=…(Mein Ort)“

@@ -64,6 +64,16 @@ mLastStarter:
         assertNull("keine Antwort", MapsLink.expand(kurz) { null }); assertNull("fremde Seite", MapsLink.expand(kurz) { "https://example.com/maps/" }); assertNull("im Kreis", MapsLink.expand(kurz) { kurz })
         assertNull("Zustimmungsseite", MapsLink.expand(kurz) { "https://consent.google.com/ml?continue=x" })
     }
+    @Test fun alsRoute() {
+        fun r(z: String) = "https://www.google.com/maps/dir/?api=1&destination=$z&travelmode=driving"
+        assertEquals("aufgelöster Kurzlink", r("Ort+A,+Weg+1"), MapsLink.asRoute("https://maps.google.com/?q=Ort+A,+Weg+1&ftid=0x1:0x2&entry=gps&g_st=ic"))
+        assertEquals("genaue Lage vor Name", r("51.5007,-0.1246"), MapsLink.asRoute("https://www.google.com/maps/place/Big+Ben/@51.6,-0.2,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d51.5007!4d-0.1246!16z?entry=ttu"))
+        assertEquals(r("Big+Ben"), MapsLink.asRoute("https://www.google.com/maps/place/Big+Ben/@51.6,-0.2,17z"))
+        assertEquals(r("Big%20Ben"), MapsLink.asRoute("https://www.google.com/maps/search/?api=1&query=Big%20Ben"))
+        assertEquals("nur Kartenmitte", r("51.6,-0.2"), MapsLink.asRoute("https://www.google.com/maps/@51.6,-0.2,17z"))
+        assertEquals(r("51.5,-0.12"), MapsLink.asRoute("geo:0,0?q=51.5,-0.12(Mein%20Ort)")); assertEquals(r("51.5,-0.12"), MapsLink.asRoute("geo:51.5,-0.12?z=15")); assertEquals(r("Big+Ben"), MapsLink.asRoute("geo:0,0?q=Big+Ben"))
+        for (u in listOf("https://www.google.com/maps/dir/?api=1&destination=X", "https://www.google.com/maps/dir/A/B/", "https://maps.google.com/?daddr=1,2", "https://www.google.com/maps", "geo:0,0")) assertNull(u, MapsLink.asRoute(u))
+    }
     @Test fun saubereLinks() {
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12&dir_action=navigate", MapsLink.clean("google.navigation:q=51.5,-0.12&mode=d"))
         for (u in listOf("https://www.google.com/maps/place/X", "https://maps.google.co.th/?q=1,2", "https://goo.gl/maps/x")) assertEquals(u, MapsLink.clean(u))
