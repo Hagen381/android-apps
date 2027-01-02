@@ -432,6 +432,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Maps-Navigation zum gespeicherten Ziel auf der Mirror-Anzeige starten.
      *  Antwort: "ZIEL OK", "ZIEL LEER" (nicht festgelegt), "ZIEL KEINBILD" (Mirror noch nicht bereit) oder "ZIEL FEHLER". */
+    private fun ortungAn(wer: String) {
+        if (sh2("cmd location is-location-enabled").trim() == "true") return
+        sh2("cmd location set-location-enabled true"); locByUs = true; log("$wer: Ortung eingeschaltet"); Thread.sleep(1500)
+    }
     private fun startZiel(nr: Int): String {
         val z = ziele[nr].orEmpty()
         if (z.isEmpty()) { log("Schnellziel $nr: nicht festgelegt"); return "ZIEL LEER" }
@@ -443,9 +447,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         val maps = "com.google.android.apps.maps"
         return try {
             // Ohne Ortung startet Maps keine Navigation. Sie geht mit „Radio aus“ wieder aus.
-            if (sh2("cmd location is-location-enabled").trim() != "true") {
-                sh2("cmd location set-location-enabled true"); locByUs = true; log("Schnellziel $nr: Ortung eingeschaltet"); Thread.sleep(1500)
-            }
+            ortungAn("Schnellziel $nr")
             // Einzelne Argumente statt Shell-Zeile: der gespeicherte Text kann keine Befehle auslösen
             val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", maps).redirectErrorStream(true).start()
             val aus = pr.inputStream.bufferedReader().readText(); pr.waitFor()
@@ -782,7 +784,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try {
             var u = uri
             if (art == "Kurzlink") { val x = MapsLink.expand(uri); if (x != null) { u = x; art = "Kurzlink, aufgelöst" } else log("Kurzlink ließ sich nicht auflösen") }
-            if (locked()) { val r = MapsLink.asRoute(u); if (r != null) { u = r; art += ", Handy gesperrt: als Route" } else if ("Route" !in art) art += ", Handy gesperrt" }
+            if (locked()) { val r = MapsLink.asRoute(u); if (r != null) { u = r; art += ", Handy gesperrt: als Route"; ortungAn("Maps-Link") } else if ("Route" !in art) art += ", Handy gesperrt" }
             var bad = start(u, "-p", MapsLink.PKG)
             // Nimmt Maps ihn so nicht, entscheidet Android, welche App ihn öffnet – besser als gar nichts
             if (bad != null) { log("Maps-Link ($art): $bad"); bad = start(u); art += ", ohne feste App" }
