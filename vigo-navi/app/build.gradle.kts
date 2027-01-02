@@ -11,8 +11,8 @@ android {
         applicationId = "com.molloy.navi"
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "5.31"
+        versionCode = 82
+        versionName = "5.32"
     }
     buildFeatures {
         aidl = true
@@ -43,6 +43,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets["main"].java.srcDir("../fahrten")
     kotlinOptions { jvmTarget = "17" }
 }
 

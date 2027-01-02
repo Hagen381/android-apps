@@ -11,8 +11,8 @@ android {
         applicationId = "com.molloy.vigo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 130
-        versionName = "2.58"
+        versionCode = 131
+        versionName = "2.59"
     }
 
     // Fester Schlüssel aus dem GitHub-Secret SIGNING_KEYSTORE_B64 (der Workflow legt ihn als Datei ab).
@@ -40,6 +40,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // Die Gegenstelle am Handy läuft im Test mit, damit beide Seiten zueinander passen
+    sourceSets["test"].java.srcDir("../../vigo-navi/fahrten")
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 

@@ -44,7 +44,7 @@ object ObdLink {
 
     @Synchronized fun start(ctx: Context) {
         if (thread != null) return
-        c = ctx.applicationContext
+        c = ctx.applicationContext; Fahrdaten.start(c)
         val f = IntentFilter().apply { addAction(PERMISSION); addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED); addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
         val r = object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { if (i.action != PERMISSION) { asked = null; fails = 0 }; wake.offer(Job.RECONNECT) } }
         if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else c.registerReceiver(r, f)
@@ -144,8 +144,8 @@ object ObdLink {
 
     // ---------- Protokoll ----------
     fun file(x: Context) = File(x.getExternalFilesDir(null), "obd.log")
-    /** Rohwerte der Fahrt, ohne Ort. Höchstens zwei Dateien zu 5 MB, die ältere fällt weg. */
-    private fun trace(s: String) { try { val f = File(c.getExternalFilesDir(null), "fahrt.log"); if (f.length() > 5_000_000) f.renameTo(File(f.path + ".alt")); f.appendText("%tF %<tT.%<tL ".format(Locale.US, Date()) + s + "\n") } catch (_: Exception) { } }
+    /** Rohwerte der Fahrt, ohne Ort; gehen stückweise ans Handy. */
+    private fun trace(s: String) = Fahrdaten.add("%tF %<tT.%<tL ".format(Locale.US, Date()) + s)
     private val tail = ArrayDeque<String>()
     fun lines(): List<String> = synchronized(tail) { tail.toList() }
     fun log(s: String) {
@@ -189,7 +189,7 @@ class ObdActivity : Activity() {
         setContentView(root)
     }
     private val tick = object : Runnable { override fun run() {
-        top.text = ObdLink.status + "\n" + ObdLink.info + (if (ObdLink.busy) "" else "\nVolltest nur im Stand. Er liest nur und löscht nichts."); halt.alpha = if (ObdLink.busy) 1f else 0.4f
+        top.text = ObdLink.status + "\n" + ObdLink.info + (if (ObdLink.busy) "" else "\nVolltest nur im Stand. Er liest nur und löscht nichts.  ·  " + Fahrdaten.status()); halt.alpha = if (ObdLink.busy) 1f else 0.4f
         val s = ObdLink.lines().joinToString("\n"); if (s != was) { was = s; log.text = s; scroll.post { scroll.fullScroll(android.view.View.FOCUS_DOWN) } }
         h.postDelayed(this, 500) } }
     override fun onResume() { super.onResume(); h.post(tick) }

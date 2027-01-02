@@ -64,6 +64,9 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     private var findSock: DatagramSocket? = null
     private var appsSrv: ServerSocket? = null
     private var updSrv: ServerSocket? = null
+    private var fahrtSrv: ServerSocket? = null
+    /** Motorwerte der Fahrten vom Radio, kein Ort; der eigene Rechner holt sie ab. */
+    private val fahrten by lazy { Fahrten(File("/data/local/tmp/vigo-fahrten"), ::log) }
     @Volatile private var appsCache: String? = null
     @Volatile private var appsTime = 0L
     private val log = ArrayDeque<String>()
@@ -96,6 +99,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             findSock = DatagramSocket(null).apply { reuseAddress = true; broadcast = true; bind(InetSocketAddress(PORT_FIND)) }
             appsSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_APPS)) }
             updSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(PORT_UPDATE)) }
+            fahrtSrv = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(Fahrten.PORT)) }
         } catch (e: Exception) { closeServers(); return "Ports belegt: ${e.message}" }
         running = true
         log("Brücke gestartet, warte auf das Radio …")
@@ -107,6 +111,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         thread(name = "accept") { acceptLoop() }
         thread(name = "apps") { appsLoop() }
         thread(name = "updates") { updateLoop() }
+        thread(name = "fahrten") { fahrtLoop() }
         thread(name = "btwache") { btWatchLoop() }
         thread(name = "kopfwache", isDaemon = true) { headWatchLoop() }
         thread(name = "hitze") { heatLoop() }
@@ -147,7 +152,8 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         try { findSock?.close() } catch (_: Exception) { }
         try { appsSrv?.close() } catch (_: Exception) { }
         try { updSrv?.close() } catch (_: Exception) { }
-        videoSrv = null; ctrlSrv = null; findSock = null; appsSrv = null; updSrv = null
+        try { fahrtSrv?.close() } catch (_: Exception) { }
+        videoSrv = null; ctrlSrv = null; findSock = null; appsSrv = null; updSrv = null; fahrtSrv = null
     }
 
     /** Antwortet auf die Suche des Radios, damit es die Adresse des Handys kennt. */
@@ -578,6 +584,14 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     }
 
     /** Schickt dem Radio die Mirror-Apps, die auf dem Handy installiert sind: je Zeile „Name<TAB>Paket“. */
+    private fun fahrtLoop() {
+        try { fahrten.clean() } catch (_: Exception) { }
+        while (running) {
+            val s = try { fahrtSrv?.accept() ?: break } catch (_: Exception) { break }
+            thread(name = "fahrt") { try { fahrten.handle(s) } catch (e: Exception) { log("Fahrdaten: ${e.message}") } }
+        }
+    }
+
     private fun appsLoop() {
         while (running) {
             val s = try { appsSrv?.accept() ?: break } catch (_: Exception) { break }

@@ -218,11 +218,11 @@ class ObdSession(private val elm: Elm, private val sink: ObdSink, private val lo
         // Bei Vollgas auch auf den anderen Seiten dicht messen, sonst fehlen die Spitzenwerte
         if (fast || hard) { quick(hard); return }
         val b = blocks.map { it.id }; val have = b + pids
-        val s = have.filter { it != Blocks.INJ && it != Blocks.GEAR && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm }; val c = have.filter { it in Pids.calm }
+        val s = have.filter { it != Blocks.INJ && it != Blocks.GEAR && it !in Pids.fast && it !in Pids.rare && it !in Pids.calm && it != 0xDF }; val c = have.filter { it in Pids.calm }
         // Einspritzmenge zuerst: Der Verbrauch wird mit der Drehzahl gerechnet
         val now = ArrayList(have.filter { it == Blocks.INJ } + have.filter { it in Pids.fast })
         if (n % 300 == 0) now += have.filter { it in Pids.rare }
-        if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { now += s[slow++ % s.size] }
+        if (s.isNotEmpty()) repeat(2.coerceAtMost(s.size)) { val r = s[slow++ % s.size]; now += r; if (r == 0x23 && 0xDF in have) now += 0xDF }
         now += have.filter { it == Blocks.GEAR }
         if (c.isNotEmpty() && n % 2 == 0) now += c[calm++ % c.size]
         // Tempo zweimal je Durchgang, damit der Tacho flüssiger läuft
