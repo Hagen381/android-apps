@@ -231,6 +231,10 @@ body.vollbild .leiste { transform: translateY(110%); }
 .wahlreihe button svg { width: 34px; height: 34px; }
 .wahlreihe button.an { border-color: var(--mint); background: rgba(62,240,181,.15); color: var(--mint); }
 .zeile { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px; border-top: 1px solid rgba(255,255,255,.07); font-size: 15px; }
+.stimmzeile { gap: 14px; }
+.stimmwahl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.stimmwahl button { width: 44px; height: 44px; border-radius: 14px; font-weight: 700; font-size: 16px; color: var(--text); background: var(--glas); border: 1px solid var(--rand); }
+.stimmwahl button.an { background: var(--mint); color: #0b1030; border-color: transparent; }
 .zeile input[type=text] { width: 55%; font: inherit; color: var(--text); background: var(--glas); border: 1px solid var(--rand); border-radius: 11px; padding: 9px 11px; user-select: text; -webkit-user-select: text; }
 .start { width: 100%; margin-top: 14px; padding: 16px; border-radius: 17px; background: var(--mint); color: var(--tief); font-size: 18px; font-weight: 700; font-family: Fredoka, sans-serif; box-shadow: 0 10px 30px rgba(62,240,181,.35); }
 .start:active { transform: scale(.97); }
