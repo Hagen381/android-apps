@@ -152,15 +152,11 @@ class RoundBg(ctx: Context, private val main: Boolean = false, private val glow:
     override fun draw(c: Canvas) {
         val b = bounds; val x = b.exactCenterX(); val y = b.exactCenterY()
         p.style = Paint.Style.FILL
-        if (main && Theme.mono) {
-            val i = minOf(b.width(), b.height()) / 2f - glow
-            p.shader = RadialGradient(x, y - i * 0.4f, i * 1.5f, 0xFF6A6A6A.toInt(), 0xFF262626.toInt(), Shader.TileMode.CLAMP); c.drawCircle(x, y, i, p); p.shader = null
-            p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = 0xFFD0D0D0.toInt(); c.drawCircle(x, y, i - d, p)
-        } else if (main) {
+        if (main) {
             val o = minOf(b.width(), b.height()) / 2f; val i = o - glow
             p.shader = RadialGradient(x, y, max(o, 1f), intArrayOf(tc(0x99FF3A24.toInt()), tc(0x99FF3A24.toInt()), tc(0x00FF3A24)), floatArrayOf(0f, i / o, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, o, p)
-            p.shader = RadialGradient(x, y - i * 0.4f, i * 1.5f, tc(0xFFFF5A46.toInt()), tc(0xFFC01C0C.toInt()), Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(x, y - i * 0.4f, i * 1.5f, if (Theme.mono) 0xFF8C8C8C.toInt() else tc(0xFFFF5A46.toInt()), if (Theme.mono) 0xFF303030.toInt() else tc(0xFFC01C0C.toInt()), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, i, p); p.shader = null
             p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = tc(0xFFFF9E92.toInt()); c.drawCircle(x, y, i - d, p)
         } else {

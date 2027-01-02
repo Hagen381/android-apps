@@ -26,7 +26,7 @@ class MotorActivity : Activity() {
 }
 
 class MotorPage(ctx: Context) : RingPage(ctx) {
-    override val scale = Scale(0f, 5000f, 1000f, 10, 1000f, 4300f, zones = LedPainter.RPM)
+    override val scale = Scale(0f, 5000f, 1000f, 10, 1000f, 4300f)
     private val arcBoost = Bogen(cy, 128f, 232f, 44) { Rc.turbo(it) }
     private val arcPedal = Bogen(cy, 52f, -52f, 44) { Rc.gas(it) }
     private val gang = ChromeDigits(ctx, 84f, Rc.M)

@@ -17,21 +17,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Farbschema: Rot (Standard), Blau oder Schwarz-Weiß ([mono], Entwurf B mit Chromringen). Wird beim App-Start geladen, Umschalten baut die Seiten neu auf. */
+/** Farbschema: Rot (Standard), Blau oder Schwarz-Weiß ([mono]): gleicher Aufbau und gleiche Bewegung, Farbe nur als Warnung (Gelb, Rot). Wird beim App-Start geladen, Umschalten baut die Seiten neu auf. */
 object Theme {
     val NAMES = listOf("Rot", "Blau", "S/W")
     @Volatile var look = 0
     var blue: Boolean get() = look == 1; set(b) { look = if (b) 1 else 0 }
     val mono get() = look == 2
-    /** Dezente Unterlegung auf Schwarz: [k] = Farbe, [t] = Anteil. */
-    fun wash(k: Int, t: Float = 0.2f) = LedPainter.mix(0xFF0C0C0C.toInt(), k, t)
-    const val W_BLUE = 0xFF508CDC.toInt(); const val W_GREEN = 0xFF46BE6E.toInt(); const val W_YELLOW = 0xFFE1AF3C.toInt(); const val W_RED = 0xFFE13C3C.toInt()
-    /** Unterlegung zu einer Bereichsfarbe der Instrumente. */
-    fun zone(k: Int) = when (k) { Dc.GREEN -> W_GREEN; Dc.YELLOW -> W_YELLOW; Dc.RED -> W_RED; else -> W_BLUE }
-    val SPEED = listOf(Zone(0f, 90f, Dc.GREEN), Zone(90f, 120f, Dc.YELLOW), Zone(120f, 180f, Dc.RED))
-    /** Chromring um die Instrumente. */
-    fun chrome(x: Float, y: Float) = android.graphics.SweepGradient(x, y, intArrayOf(0xFFF4F4F4.toInt(), 0xFF5C5C5C.toInt(), 0xFFBDBDBD.toInt(), 0xFF262626.toInt(), 0xFF8C8C8C.toInt(), 0xFF3A3A3A.toInt(), 0xFFF4F4F4.toInt()), floatArrayOf(0f, 0.14f, 0.3f, 0.46f, 0.62f, 0.8f, 1f))
-        .apply { setLocalMatrix(android.graphics.Matrix().apply { setRotate(-75f, x, y) }) }
     fun load(ctx: Context) { val p = ctx.getSharedPreferences("start", Context.MODE_PRIVATE); look = p.getInt("theme", if (p.getBoolean("theme_blue", false)) 1 else 0).coerceIn(0, 2) }
     fun set(ctx: Context, n: Int) { look = n; ctx.getSharedPreferences("start", Context.MODE_PRIVATE).edit().putInt("theme", n).apply() }
 }
@@ -39,7 +30,7 @@ object Theme {
 /** Themenfarbe: Rottöne werden im blauen Schema zu Blautönen (gleiche Helligkeit und Sättigung), in Schwarz-Weiß zu Grau. */
 fun tc(c: Int): Int {
     if (Theme.look == 0) return c
-    if (c == 0xFFFF2A14.toInt() && Theme.mono) return 0   // Leuchten hinter Schrift entfällt
+    if (c == 0xFFFF2A14.toInt() && Theme.mono) return 0x70FFFFFF   // Leuchten hinter Schrift: schwächer, damit sie scharf bleibt
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(c, hsv)
     if (Theme.mono) { val g = (255 * hsv[2] * (1 - 0.17f * hsv[1])).toInt(); return android.graphics.Color.argb(c ushr 24, g, g, g) }
@@ -72,7 +63,7 @@ fun Context.sportLabel(s: String, sizeSp: Float, color: Int, tf: Typeface): Text
  * Fläche mit abgeschrägten Ecken (oben links, unten rechts), rotem Verlauf und Neon-Rand.
  * [horizontal] = Verlauf von links nach rechts (Musikkarte), sonst von oben nach unten (Kacheln).
  */
-class ChamferBg(private val ctx: Context, private val cutDp: Float, private val horizontal: Boolean, private val wash: Int = 0) : Drawable() {
+class ChamferBg(private val ctx: Context, private val cutDp: Float, private val horizontal: Boolean) : Drawable() {
     /** Ausgewählt: kräftig rot gefüllt, weißer Rand. */
     var active = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -92,13 +83,7 @@ class ChamferBg(private val ctx: Context, private val cutDp: Float, private val 
             LinearGradient(l, 0f, r, 0f, intArrayOf(tc(0x38FF2819), tc(0xA60A0202.toInt()), tc(0xA60A0202.toInt())),
                 floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
         else LinearGradient(0f, t, 0f, btm, tc(0x40FF2819), tc(0xB30A0202.toInt()), Shader.TileMode.CLAMP)
-        if (active) fill.shader = LinearGradient(0f, t, 0f, btm, tc(0xF0FF2A14.toInt()), tc(0xC0801008.toInt()), Shader.TileMode.CLAMP)
-        if (Theme.mono) {
-            fill.shader = if (active) LinearGradient(0f, t, 0f, btm, 0xFF707070.toInt(), 0xFF383838.toInt(), Shader.TileMode.CLAMP) else null
-            fill.color = 0xD1080808.toInt(); c.drawPath(path, fill)
-            if (wash != 0 && !active) { fill.shader = LinearGradient(0f, t, 0f, btm, wash and 0xFFFFFF, (wash and 0xFFFFFF) or 0x1E000000, Shader.TileMode.CLAMP); c.drawPath(path, fill) }
-            line.color = if (active) 0xFFFFFFFF.toInt() else 0xFF6A6A6A.toInt(); line.strokeWidth = (if (active) 2.5f else 1.3f) * d; c.drawPath(path, line); return
-        }
+        if (active) fill.shader = LinearGradient(0f, t, 0f, btm, if (Theme.mono) 0xFF8C8C8C.toInt() else tc(0xF0FF2A14.toInt()), if (Theme.mono) 0xFF3C3C3C.toInt() else tc(0xC0801008.toInt()), Shader.TileMode.CLAMP)
         c.drawPath(path, fill)
         glow.color = tc(0x40FF2814); glow.strokeWidth = 6 * d
         c.drawPath(path, glow)
@@ -123,7 +108,7 @@ class SlantBg(private val ctx: Context) : Drawable() {
         path.lineTo(b.right - s, b.bottom.toFloat()); path.lineTo(b.left.toFloat(), b.bottom.toFloat()); path.close()
         p.color = tc(0x24FF2819)
         c.drawPath(path, p)
-        p.color = if (Theme.mono) 0xFF5A5A5A.toInt() else Sport.RED
+        p.color = Sport.RED
         c.drawRect(b.left.toFloat(), b.bottom - 2 * d, b.right - s, b.bottom.toFloat(), p)
     }
     override fun setAlpha(alpha: Int) {}
@@ -156,11 +141,11 @@ class Pill(ctx: Context, iconRes: Int, text: String, onClick: () -> Unit) : Line
 }
 
 /** Kachel im Stil C: abgeschrägt, Symbol rot, Text in Orbitron. */
-fun Context.sportTile(iconRes: Int, text: String, textSp: Float = 21f, iconDp: Int = 40, wash: Int = 0, onClick: () -> Unit): LinearLayout =
+fun Context.sportTile(iconRes: Int, text: String, textSp: Float = 21f, iconDp: Int = 40, onClick: () -> Unit): LinearLayout =
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
-        background = withRipple(ChamferBg(this@sportTile, 18f, false, wash))
+        background = withRipple(ChamferBg(this@sportTile, 18f, false))
         isClickable = true
         setOnClickListener { onClick() }
         addView(icon(iconRes, Sport.RED, iconDp))
@@ -175,7 +160,7 @@ fun Context.tileRow(tiles: List<Pair<Int, Pair<String, () -> Unit>>>): LinearLay
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         tiles.forEachIndexed { i, (res, t) ->
-            addView(sportTile(res, t.first, 20f, 36, listOf(0xFFAAAAAA.toInt(), Theme.W_BLUE, Theme.W_YELLOW, Theme.W_GREEN, Theme.W_RED)[i % 5], t.second), LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(16) })
+            addView(sportTile(res, t.first, 20f, 36, t.second), LinearLayout.LayoutParams(0, -1, 1f).apply { if (i < tiles.size - 1) rightMargin = dp(16) })
         }
     }
 

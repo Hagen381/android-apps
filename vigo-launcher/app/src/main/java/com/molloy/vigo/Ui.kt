@@ -201,7 +201,7 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
     private fun bitmap(): android.graphics.Bitmap? {
         if (bmp == null || bmpLook != Theme.look) bmp = try {
             bmpLook = Theme.look
-            android.graphics.BitmapFactory.decodeResource(ctx.resources, if (Theme.mono) R.drawable.schoner else if (Theme.blue) R.drawable.grill_blau else R.drawable.grill,
+            android.graphics.BitmapFactory.decodeResource(ctx.resources, if (Theme.blue) R.drawable.grill_blau else R.drawable.grill,
                 android.graphics.BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })
         } catch (_: Throwable) { null }
         return bmp
@@ -210,11 +210,6 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
         c.drawColor(0xFF000000.toInt())
         val b = bitmap()
-        if (b != null && Theme.mono) {
-            // Emblem aus dem Bildschirmschoner, mittig über die ganze Fläche
-            val s = maxOf(w / b.width, h / b.height); val dw = b.width * s; val dh = b.height * s
-            c.drawBitmap(b, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), p); return
-        }
         if (b != null) {
             // Höhe füllen, Toyota-Zeichen (bei 49 % der Bildbreite) an emblemX
             val zoom = if (sport) 1.06f else 1f
@@ -227,6 +222,7 @@ class GrillBg(private val ctx: android.content.Context, private val emblemX: Flo
                 m.setSaturation(1.4f)
                 m.postConcat(android.graphics.ColorMatrix().apply { setScale(0.45f, 0.45f, 0.45f, 1f) })
             } else m.setScale(0.5f, 0.5f, 0.5f, 1f)
+            if (Theme.mono) { val k = if (sport) 0.62f else 0.7f; val z = floatArrayOf(0.62f * k, 0.25f * k, 0.25f * k, 0f, 0f); m.set(z + z + z + floatArrayOf(0f, 0f, 0f, 1f, 0f)) }   // das Foto ist fast reines Rot: nach Grau umrechnen
             p.colorFilter = android.graphics.ColorMatrixColorFilter(m)
             c.drawBitmap(b, null, android.graphics.RectF(left, (h - dh) / 2f, left + dw, (h + dh) / 2f), p)
             p.colorFilter = null

@@ -14,26 +14,32 @@ import kotlin.math.*
  * weil das Radio Kurven jedes Mal auf dem Prozessor ausrechnen müsste.
  */
 object Rc {
-    val M get() = if (Theme.mono) 0xFFE0E0E0.toInt() else if (Theme.blue) 0xFF2A6BFF.toInt() else 0xFFFF2233.toInt()
-    const val CY = 0xFF46BEFF.toInt()
-    const val GRU = 0xFF5CFF7A.toInt()
+    val M get() = if (Theme.mono) 0xFFF0F0F0.toInt() else if (Theme.blue) 0xFF2A6BFF.toInt() else 0xFFFF2233.toInt()
+    /** Farbe für einen normalen Bereich: in Schwarz-Weiß weiß, damit nur Gelb und Rot (Warnung) auffallen. */
+    private fun ok(c: Long) = if (Theme.mono) 0xFFF0F0F0.toInt() else c.toInt()
+    val CY get() = ok(0xFF46BEFF)
+    val GRU get() = ok(0xFF5CFF7A)
     const val GEL = 0xFFFFBE28.toInt()
     const val HOT = 0xFFFF3C28.toInt()
-    const val BLA = 0xFF5AAAFF.toInt()
-    const val GREY = 0xFF96ACD7.toInt()
+    val BLA get() = ok(0xFF5AAAFF)
+    val GREY get() = if (Theme.mono) 0xFFC8C8C8.toInt() else 0xFF96ACD7.toInt()
     /** Beschriftungen: hell, damit sie auch in der Sonne lesbar sind. */
     const val SUB = 0xFFE6EAF2.toInt()
-    val VIO get() = mix(M, 0xFFBE5AFF.toInt(), 0.5f)
+    val VIO get() = if (Theme.mono) M else mix(M, 0xFFBE5AFF.toInt(), 0.5f)
     fun mix(a: Int, b: Int, t: Float) = LedPainter.mix(a, b, t)
     fun al(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
     /** Bläuliche Grautöne werden in Schwarz-Weiß neutral. */
-    fun grey(c: Int) = if (!Theme.mono) c else (c shr 8 and 255).let { Color.rgb(it, it, it) }
+    fun grey(c: Int) = if (!Theme.mono) c else (c shr 8 and 255).let { Color.argb(c ushr 24, it, it, it) }
     /** Farbige Beschriftung; in Schwarz-Weiß neutral. */
     fun txt(c: Int) = if (Theme.mono) SUB else c
-    /** Leuchtendes Segment: in Schwarz-Weiß hellgrau mit einem Hauch der Farbe, nur Rot bleibt kräftig. */
-    fun lit(c: Int) = if (!Theme.mono) c else mix(0xFFCFCFCF.toInt(), c, if (c == HOT) 0.75f else 0.13f)
+    /** Warnfarbe (Gelb bis Rot)? */
+    fun warns(c: Int): Boolean { val h = FloatArray(3); Color.colorToHSV(c, h); return h[1] > 0.3f && h[0] <= 60f }
+    /** Rahmenfarbe einer Tafel: in Schwarz-Weiß ohne Farbe. */
+    fun rand(c: Int) = if (Theme.mono && warns(c)) M else c
+    /** Deckkraft ausgeschalteter Segmente; in Schwarz-Weiß ist der Warnbereich deutlicher zu sehen. */
+    fun aus(c: Int) = if (Theme.mono && warns(c)) 0x66 else if (Theme.mono) 0x2C else 0x22
     fun turbo(q: Float) = if (q > 0.93f) HOT else if (q > 0.8f) GEL else CY
-    fun gas(q: Float) = mix(0xFF3CDC6E.toInt(), 0xFFBEFF78.toInt(), q)
+    fun gas(q: Float) = if (Theme.mono) GRU else mix(0xFF3CDC6E.toInt(), 0xFFBEFF78.toInt(), q)
     fun rpm(q: Float) = if (q > 0.86f) HOT else if (q > 0.5f) GEL else GRU
     /** Anteil auf der Verbrauchsskala: bis zur Mitte (10 l) grün, dann über Gelb (30 l) nach Rot (50 l). */
     fun cons(q: Float) = if (q <= 0.5f) GRU else if (q <= 0.75f) mix(GRU, GEL, (q - 0.5f) / 0.25f) else mix(GEL, HOT, (q - 0.75f) / 0.25f)
@@ -44,7 +50,7 @@ private fun cosD(a: Float) = cos(Math.toRadians(a.toDouble())).toFloat()
 private fun sinD(a: Float) = sin(Math.toRadians(a.toDouble())).toFloat()
 /** Winkel eines Anteils 0…1 auf allen Zifferblättern. */
 private fun ang(f: Float) = 135f + 270f * f.coerceIn(0f, 1f)
-private fun alu(y0: Float, y1: Float) = LinearGradient(0f, y0, 0f, y1, intArrayOf(0xFFE6EBF3.toInt(), 0xFFAAB3C2.toInt(), 0xFF6D7687.toInt(), 0xFF444C5B.toInt(), 0xFF2B313D.toInt()), floatArrayOf(0f, 0.15f, 0.5f, 0.85f, 1f), Shader.TileMode.CLAMP)
+private fun alu(y0: Float, y1: Float) = LinearGradient(0f, y0, 0f, y1, intArrayOf(Rc.grey(0xFFE6EBF3.toInt()), Rc.grey(0xFFAAB3C2.toInt()), Rc.grey(0xFF6D7687.toInt()), Rc.grey(0xFF444C5B.toInt()), Rc.grey(0xFF2B313D.toInt())), floatArrayOf(0f, 0.15f, 0.5f, 0.85f, 1f), Shader.TileMode.CLAMP)
 private fun poly(vararg v: Float) = Path().apply { moveTo(v[0], v[1]); for (i in 2 until v.size step 2) lineTo(v[i], v[i + 1]); close() }
 
 /** Verchromte Ziffern mit Leuchtrand; jedes Zeichen wird einmal gezeichnet und danach nur noch kopiert. */
@@ -55,9 +61,8 @@ class ChromeDigits(ctx: Context, private val size: Float, private val glow: Int)
     private val chars = HashMap<Char, Bitmap>()
     private fun bmp(ch: Char) = chars.getOrPut(ch) {
         val s = ch.toString(); val b = Bitmap.createBitmap((tp.measureText(s) + 2 * pad).toInt() + 1, (asc + pad).toInt(), Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        if (Theme.mono) { tp.color = 0xFFF4F4F4.toInt(); c.drawText(s, pad, asc, tp); return@getOrPut b }
-        tp.shader = null; tp.color = Rc.al(glow, 0xB8); tp.maskFilter = BlurMaskFilter(size * 0.13f, BlurMaskFilter.Blur.NORMAL); c.drawText(s, pad, asc, tp); tp.maskFilter = null
-        tp.color = Color.WHITE; tp.shader = LinearGradient(0f, asc - size * 0.72f, 0f, asc, intArrayOf(-1, 0xFFE6ECF7.toInt(), 0xFFB4C0D4.toInt(), -1), floatArrayOf(0f, 0.5f, 0.53f, 1f), Shader.TileMode.CLAMP); c.drawText(s, pad, asc, tp); tp.shader = null
+        tp.shader = null; tp.color = Rc.al(Rc.rand(glow), if (Theme.mono) 0x70 else 0xB8); tp.maskFilter = BlurMaskFilter(size * 0.13f, BlurMaskFilter.Blur.NORMAL); c.drawText(s, pad, asc, tp); tp.maskFilter = null
+        tp.color = Color.WHITE; tp.shader = LinearGradient(0f, asc - size * 0.72f, 0f, asc, if (Theme.mono) intArrayOf(-1, 0xFFF4F4F4.toInt(), 0xFFD2D2D2.toInt(), -1) else intArrayOf(-1, 0xFFE6ECF7.toInt(), 0xFFB4C0D4.toInt(), -1), floatArrayOf(0f, 0.5f, 0.53f, 1f), Shader.TileMode.CLAMP); c.drawText(s, pad, asc, tp); tp.shader = null
         b
     }
     fun width(s: String): Float { var w = 0f; for (ch in s) w += bmp(ch).width - 1 - 2 * pad; return w }
@@ -106,11 +111,10 @@ class Bogen(private val cy: Float, private val a0: Float, private val a1: Float,
     private val lines = ring(r0, r1); private val mid = ring(r0 + 9, r1 - 9); private val core = ring(r0 + 17, r1 - 17); private val out = ring(r0 - 4, r1 + 4)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     fun base(c: Canvas) {
-        if (Theme.mono) { p.strokeWidth = w; for (i in 0 until n) { p.color = Rc.mix(0xFF121212.toInt(), cols[i], 0.14f); c.drawLines(lines, i * 4, 4, p) }; return }
         val m = (r0 + r1) / 2; val b = min(a0, a1) - 2.5f; val sw = abs(a1 - a0) + 5f
         p.color = 0xDD05070C.toInt(); p.strokeWidth = r1 - r0 + 12; c.drawArc(RectF(cx - m, cy - m, cx + m, cy + m), b, sw, false, p)
         val e = r1 + 7; p.color = 0x26FFFFFF; p.strokeWidth = 1.4f; c.drawArc(RectF(cx - e, cy - e, cx + e, cy + e), b, sw, false, p)
-        p.strokeWidth = w; for (i in 0 until n) { p.color = Rc.al(cols[i], 0x22); c.drawLines(lines, i * 4, 4, p) }
+        p.strokeWidth = w; for (i in 0 until n) { p.color = Rc.al(cols[i], Rc.aus(cols[i])); c.drawLines(lines, i * 4, 4, p) }
     }
     private val edge = FloatArray(16)
     fun live(c: Canvas, f: Float, peak: Float, glow: Glow) {
@@ -119,7 +123,6 @@ class Bogen(private val cy: Float, private val a0: Float, private val a1: Float,
         while (i <= end) {
             var j = i; while (j < end && cols[j + 1] == cols[i]) j++
             val cnt = (j - i + 1) * 4
-            if (Theme.mono) { p.strokeWidth = w; p.color = Rc.lit(cols[i]); c.drawLines(lines, i * 4, cnt, p); i = j + 1; continue }
             p.strokeWidth = w * 1.75f; p.color = Rc.al(cols[i], 0x40); c.drawLines(out, i * 4, cnt, p)
             p.strokeWidth = w; p.color = cols[i]; c.drawLines(lines, i * 4, cnt, p)
             p.color = Rc.mix(cols[i], Color.WHITE, 0.28f); c.drawLines(mid, i * 4, cnt, p)
@@ -143,16 +146,12 @@ class Glow {
         val p = Paint(); p.shader = RadialGradient(32f, 32f, 32f, intArrayOf(-1, 0xA0FFFFFF.toInt(), 0x28FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP); Canvas(it).drawRect(0f, 0f, 64f, 64f, p) }
     private val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = ADD }
     private val f = HashMap<Int, ColorFilter>(); private val rc = RectF()
-    /** In Schwarz-Weiß leuchtet nichts, außer mit [always] (AC-Lampe). */
-    fun draw(c: Canvas, x: Float, y: Float, r: Float, col: Int, a: Float, always: Boolean = false) {
-        if (Theme.mono && !always) return
+    fun draw(c: Canvas, x: Float, y: Float, r: Float, col: Int, a: Float) {
         p.colorFilter = f.getOrPut(col) { PorterDuffColorFilter(Rc.mix(col, Color.WHITE, 0.25f), PorterDuff.Mode.SRC_IN) }; p.alpha = (255 * a).toInt(); rc.set(x - r, y - r, x + r, y + r); c.drawBitmap(b, null, rc, p) }
 }
 
 /** Skala eines Zifferblatts. */
-class Scale(val min: Float, val max: Float, val step: Float, val sub: Int, val div: Float = 1f, val red: Float = Float.MAX_VALUE, val low: Float = -Float.MAX_VALUE, val labels: List<String>? = null, val marks: Marks? = null,
-    /** Farbbereiche, nur in Schwarz-Weiß als schwache Unterlegung zu sehen. */
-    val zones: List<Zone> = emptyList()) {
+class Scale(val min: Float, val max: Float, val step: Float, val sub: Int, val div: Float = 1f, val red: Float = Float.MAX_VALUE, val low: Float = -Float.MAX_VALUE, val labels: List<String>? = null, val marks: Marks? = null) {
     fun f(v: Float) = marks?.f(v) ?: ((v - min) / (max - min)).coerceIn(0f, 1f)
 }
 
@@ -166,25 +165,14 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val hard = Paint().apply { style = Paint.Style.STROKE }; private val soft = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-    /** Schwarz-Weiß: kleines Instrument mit Chromring, das große bekommt ihn vom Zahnrad-Bild. */
-    private fun mono(c: Canvas) {
-        p.style = Paint.Style.FILL; p.color = Color.BLACK
-        if (r < 120f) { p.shader = Theme.chrome(x, y); c.drawCircle(x, y, r, p); p.shader = null; c.drawCircle(x, y, r * 0.94f, p) }
-        val f = r * (if (r < 120f) 0.925f else 0.98f)
-        p.shader = RadialGradient(x, y, f, 0xFF161616.toInt(), 0xFF050505.toInt(), Shader.TileMode.CLAMP); c.drawCircle(x, y, f, p); p.shader = null
-        val o = RectF(x - r * 0.84f, y - r * 0.84f, x + r * 0.84f, y + r * 0.84f); p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.16f
-        if (s.zones.size <= 1) { p.color = Theme.wash(Theme.W_BLUE); c.drawArc(o, 135f, 270f, false, p) }
-        for (z in s.zones) { val a = ang(s.f(z.from)); p.color = Theme.wash(Theme.zone(z.color)); c.drawArc(o, a, ang(s.f(z.to)) - a, false, p) }
-        p.style = Paint.Style.FILL; p.color = Color.BLACK
-    }
     fun face(c: Canvas) {
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.maskFilter = BlurMaskFilter(r * 0.07f, BlurMaskFilter.Blur.NORMAL); p.alpha = 0xB0; c.drawCircle(x, y + r * 0.02f, r, p); p.maskFilter = null; p.alpha = 255
-        if (Theme.mono) mono(c) else { p.shader = alu(y - r, y + r); c.drawCircle(x, y, r, p)
-        p.shader = RadialGradient(x, y - r * 0.22f, r * 1.03f, intArrayOf(0xFF181D28.toInt(), 0xFF181D28.toInt(), 0xFF04050A.toInt()), floatArrayOf(0f, 0.11f, 1f), Shader.TileMode.CLAMP); c.drawCircle(x, y, r - max(3f, r * 0.038f), p); p.shader = null }
+        p.shader = alu(y - r, y + r); c.drawCircle(x, y, r, p)
+        p.shader = RadialGradient(x, y - r * 0.22f, r * 1.03f, intArrayOf(Rc.grey(0xFF181D28.toInt()), Rc.grey(0xFF181D28.toInt()), Rc.grey(0xFF04050A.toInt())), floatArrayOf(0f, 0.11f, 1f), Shader.TileMode.CLAMP); c.drawCircle(x, y, r - max(3f, r * 0.038f), p); p.shader = null
         val k = s.marks?.ticks(s.sub) ?: ((s.max - s.min) / s.step * s.sub).roundToInt(); p.style = Paint.Style.STROKE
         for (i in 0..k) {
             val v = s.marks?.at(i / k.toFloat()) ?: (s.min + i * s.step / s.sub); val a = ang(i / k.toFloat()); val major = i % s.sub == 0; val half = !major && s.sub % 2 == 0 && i % (s.sub / 2) == 0; val hot = v >= s.red - 0.0001f || v <= s.low + 0.0001f
-            p.color = if (hot && !Theme.mono) 0xFFFF3344.toInt() else 0xFFE8EDF5.toInt(); p.strokeWidth = max(1.1f, r * (if (major) 0.027f else if (half) 0.014f else 0.008f))
+            p.color = if (hot) 0xFFFF3344.toInt() else 0xFFE8EDF5.toInt(); p.strokeWidth = max(1.1f, r * (if (major) 0.027f else if (half) 0.014f else 0.008f))
             val ra = r * 0.915f; val rb = r * (if (major) 0.79f else 0.85f)
             c.drawLine(x + ra * cosD(a), y + ra * sinD(a), x + rb * cosD(a), y + rb * sinD(a), p)
             if (major) { val l = s.labels?.getOrNull(i / s.sub) ?: dp.num(v / s.div, if (v != 0f && s.step / s.div < 1f) 1 else 0); if (l.isNotEmpty()) led.num(c, l, x + lr * r * cosD(a), y + lr * r * sinD(a) + fs * 0.36f, fs, p.color) }
@@ -198,7 +186,7 @@ class Blatt(private val dp: DialPainter, private val led: LedPainter, val x: Flo
     fun live(c: Canvas, v: Float, col: Int) {
         if (v.isNaN()) return
         val f = s.f(v); val k = (f * (n - 1)).toInt() + 1
-        if (!Theme.mono) { hard.strokeWidth = w * 1.06f; hard.color = Rc.al(col, 0x50); c.drawLines(hof, 0, k * 4, hard); soft.strokeWidth = w * 1.25f; soft.color = Rc.mix(col, Color.WHITE, 0.45f); c.drawLines(line, 0, k * 4, soft) }
+        run { hard.strokeWidth = w * 1.06f; hard.color = Rc.al(col, 0x50); c.drawLines(hof, 0, k * 4, hard); soft.strokeWidth = w * 1.25f; soft.color = Rc.mix(col, Color.WHITE, 0.45f); c.drawLines(line, 0, k * 4, soft) }
         c.save(); c.translate(x, y); c.rotate(ang(f)); c.drawBitmap(hand, -tail * r - 6f, -hand.height / 2f, p); c.restore()
         if (cap > 0f) { p.color = Rc.grey(0xFF9AA3B3.toInt()); c.drawCircle(x, y, cap * r, p); p.color = Rc.grey(0xFF2B313D.toInt()); c.drawCircle(x, y, cap * r * 0.72f, p); p.color = Color.WHITE }
     }
@@ -228,10 +216,10 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     private val blatt by lazy { Blatt(dp, led, 640f, cy, 184f, scale, dialFs, dialLr, 0.87f, 0f, 0f) }
 
     // ---------- feste Ebene ----------
-    protected fun ground(c: Canvas, k: Int = 0x8C) {
-        if (Theme.mono) { c.drawColor(Color.BLACK); return }
-        val t = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888); val g = Canvas(t); val q = Paint(); g.drawColor(0xFF0B0D11.toInt())
-        for (o in floatArrayOf(0f, 4f)) { q.shader = LinearGradient(o, o, o + 4, o + 4, 0xFF2A2F39.toInt(), 0xFF12151B.toInt(), Shader.TileMode.CLAMP); g.drawRect(o, o, o + 4, o + 4, q) }
+    protected fun ground(c: Canvas, hell: Int = 0x8C) {
+        val k = if (Theme.mono) hell * 2 / 5 else hell   // Schwarz-Weiß: dunkler Grund, damit die Anzeigen abstechen
+        val t = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888); val g = Canvas(t); val q = Paint(); g.drawColor(Rc.grey(0xFF0B0D11.toInt()))
+        for (o in floatArrayOf(0f, 4f)) { q.shader = LinearGradient(o, o, o + 4, o + 4, Rc.grey(0xFF2A2F39.toInt()), Rc.grey(0xFF12151B.toInt()), Shader.TileMode.CLAMP); g.drawRect(o, o, o + 4, o + 4, q) }
         tile = t
         p.style = Paint.Style.FILL; p.color = Color.BLACK; p.shader = BitmapShader(t, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); c.drawRect(0f, 0f, 1280f, 720f, p)
         p.shader = RadialGradient(640f, cy, 780f, intArrayOf(Rc.al(Rc.M, k), Rc.al(Rc.M, k), Rc.al(Rc.M, (k * 0.28f).toInt()), 0xD1000000.toInt()), floatArrayOf(0f, 0.077f, 0.54f, 1f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, 1280f, 720f, p); p.shader = null
@@ -244,20 +232,13 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         p.color = Rc.mix(k, Color.WHITE, 0.3f); p.strokeWidth = w; c.drawPath(q, p); p.style = Paint.Style.FILL
     }
     /** Tafel links ([d] = −1) oder rechts (+1), deren Innenkante dem Kreis um die Mitte folgt. */
-    protected fun tafel(c: Canvas, d: Int, y0: Float, y1: Float, k: Int, title: String) {
+    protected fun tafel(c: Canvas, d: Int, y0: Float, y1: Float, rahmen: Int, title: String) {
+        val k = Rc.rand(rahmen)
         val x = 640f + d * 616f
         val q = Path().apply { moveTo(x - d * 12, y0); for (i in 0..24) { val y = y0 + (y1 - y0) * i / 24; lineTo(640f + d * max(150f, sqrt(max(0f, rad * rad - (y - cy) * (y - cy)))), y) }; lineTo(x - d * 12, y1); lineTo(x, y1 - 12); lineTo(x, y0 + 12); close() }
-        if (Theme.mono) {
-            p.style = Paint.Style.FILL; p.color = 0xFF0B0B0B.toInt(); c.drawPath(q, p)
-            val u = when (k) { Rc.GRU -> Theme.W_GREEN; Rc.GEL -> Theme.W_YELLOW; Rc.GREY -> 0; else -> Theme.W_BLUE }
-            if (u != 0) { p.shader = LinearGradient(0f, y0, 0f, y1, Rc.al(u, 0), Rc.al(u, 0x1C), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null }
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = 0xFF4E4E4E.toInt(); c.drawPath(q, p); p.style = Paint.Style.FILL
-            if (title.isNotEmpty()) dp.text(c, "$title ›", x - d * 20, y0 + 33, 20f, Rc.SUB, if (d < 0) left else right)
-            return
-        }
         p.style = Paint.Style.FILL; p.color = Color.BLACK
         tile?.let { p.shader = BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); c.drawPath(q, p) }
-        p.shader = LinearGradient(0f, y0, 0f, y1, intArrayOf(0xB8141B2A.toInt(), 0xDB05080E.toInt(), 0xEB030408.toInt()), null, Shader.TileMode.CLAMP); c.drawPath(q, p)
+        p.shader = LinearGradient(0f, y0, 0f, y1, intArrayOf(Rc.grey(0xB8141B2A.toInt()), Rc.grey(0xDB05080E.toInt()), Rc.grey(0xEB030408.toInt())), null, Shader.TileMode.CLAMP); c.drawPath(q, p)
         p.shader = LinearGradient(x, 0f, 640f, 0f, intArrayOf(Rc.al(k, 0x36), Rc.al(k, 0), Rc.al(k, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP); c.drawPath(q, p); p.shader = null
         neon(c, q, k)
         p.color = k; c.drawPath(poly(x, y0 + 18, x, y0 + 46, x - d * 5, y0 + 42, x - d * 5, y0 + 22), p)
@@ -270,14 +251,13 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); art = null }
     private fun img(w: Int, f: (Canvas) -> Unit) = Bitmap.createBitmap(w, w, Bitmap.Config.ARGB_8888).also { val c = Canvas(it); c.translate(w / 2f, w / 2f); f(c) }
     private fun gear() = img(504) { c ->
-        if (Theme.mono) { p.style = Paint.Style.STROKE; p.strokeWidth = 30f; p.color = Color.BLACK; p.shader = Theme.chrome(0f, 0f); c.drawCircle(0f, 0f, 203f, p); p.shader = null; p.style = Paint.Style.FILL; return@img }
         val n = 72; val r = 236f; val m = r * 2 / n; val d = 2 * Math.PI / n
         val q = Path().apply { fillType = Path.FillType.EVEN_ODD
             for (i in 0 until n) for ((j, t) in listOf(-0.27 to -1.15f, -0.15 to 1f, 0.15 to 1f, 0.27 to -1.15f).withIndex()) { val a = i * d + t.first * d; val e = r + t.second * m; val x = (e * cos(a)).toFloat(); val y = (e * sin(a)).toFloat(); if (i + j == 0) moveTo(x, y) else lineTo(x, y) }
             close()
             for (i in 0 until 8) { val a = i * 45f + 7.5f; arcTo(RectF(-189f, -189f, 189f, 189f), a, 30f, true); arcTo(RectF(-184f, -184f, 184f, 184f), a + 24f, -18f); close() } }
         p.style = Paint.Style.FILL; p.color = 0xB0000000.toInt(); p.maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL); c.save(); c.translate(2f, 3f); c.drawPath(q, p); c.restore(); p.maskFilter = null
-        val g = { f: Float -> Color.rgb(min(255f, 92 * f).toInt(), min(255f, 101 * f).toInt(), min(255f, 120 * f).toInt()) }
+        val g = { f: Float -> if (Theme.mono) min(255f, 118 * f).toInt().let { Color.rgb(it, it, it) } else Color.rgb(min(255f, 92 * f).toInt(), min(255f, 101 * f).toInt(), min(255f, 120 * f).toInt()) }
         p.color = Color.WHITE; p.shader = SweepGradient(0f, 0f, intArrayOf(g(1.25f), g(0.6f), g(1.5f), g(0.55f), g(1.2f), g(0.6f), g(1.45f), g(1.25f)), floatArrayOf(0f, 0.12f, 0.28f, 0.45f, 0.62f, 0.78f, 0.9f, 1f)); c.drawPath(q, p); p.shader = null
         p.style = Paint.Style.STROKE; p.color = 0x90000000.toInt(); p.strokeWidth = 1.4f; c.drawPath(q, p); p.color = 0x38FFFFFF; p.strokeWidth = 1.2f; c.drawCircle(0f, 0f, 212f, p); p.color = 0x50000000; c.drawCircle(0f, 0f, 222f, p); p.style = Paint.Style.FILL
         for (i in 0 until 12) { val x = 212f * cosD(i * 30f); val y = 212f * sinD(i * 30f); p.color = Color.WHITE; p.shader = RadialGradient(x - 1.6f, y - 1.6f, 6.6f, 0xFFF0F3F8.toInt(), 0xFF4A5261.toInt(), Shader.TileMode.CLAMP); c.drawCircle(x, y, 5.5f, p); p.shader = null; p.color = 0xFF1A1F29.toInt(); c.drawCircle(x, y, 2.8f, p) }
@@ -290,7 +270,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
         p.maskFilter = null; p.style = Paint.Style.FILL }
     private fun front() = img(404) { c -> c.translate(-640f, -cy); blatt.face(c); drawFace(c) }
     private fun hub() = img((hubR * 2 + 20).toInt()) { c -> p.style = Paint.Style.FILL; p.color = 0xC0000000.toInt(); p.maskFilter = BlurMaskFilter(5f, BlurMaskFilter.Blur.NORMAL); c.drawCircle(0f, 2f, hubR, p); p.maskFilter = null; p.color = Color.WHITE
-        p.shader = if (Theme.mono) Theme.chrome(0f, 0f) else alu(-hubR, hubR); c.drawCircle(0f, 0f, hubR, p); p.shader = null; p.color = if (Theme.mono) 0xFF050505.toInt() else 0xFF06080D.toInt(); c.drawCircle(0f, 0f, hubR - (if (Theme.mono) 3 else 5), p); c.translate(-640f, -cy); drawHub(c) }
+        p.shader = alu(-hubR, hubR); c.drawCircle(0f, 0f, hubR, p); p.shader = null; p.color = Rc.grey(0xFF06080D.toInt()); c.drawCircle(0f, 0f, hubR - 5, p); c.translate(-640f, -cy); drawHub(c) }
     /** Feste Beschriftung auf dem Zifferblatt und in der Nabe. */
     protected open fun drawFace(c: Canvas) {}
     protected open fun drawHub(c: Canvas) {}
@@ -303,9 +283,9 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     protected fun mitte(c: Canvas, v: Float, speed: Float, power: Float, ring: Int = Rc.M) {
         val a = art(); val t = now; val dt = if (at == 0L) 0L else min(100L, t - at); at = t
         // höchstens ein drittel Zahn je Bild, sonst scheint das Rad rückwärts zu laufen
-        if (!speed.isNaN() && !Theme.mono) spin = (spin + min(1.6f, speed.coerceIn(0f, 1f) * 52f * dt / 1000f)) % 360f
+        if (!speed.isNaN()) spin = (spin + min(1.6f, speed.coerceIn(0f, 1f) * 52f * dt / 1000f)) % 360f
         hp.alpha = (255 * (0.45f + 0.55f * (if (power.isNaN()) 0f else power.coerceIn(0f, 1f)))).toInt()
-        rc.set(360f, cy - 280f, 920f, cy + 280f); if (!Theme.mono) c.drawBitmap(a.halo, null, rc, hp)
+        rc.set(360f, cy - 280f, 920f, cy + 280f); c.drawBitmap(a.halo, null, rc, hp)
         c.save(); c.translate(640f, cy); c.rotate(spin); c.drawBitmap(a.gear, -252f, -252f, bp); c.restore()
         c.drawBitmap(a.front, 640f - 202f, cy - 202f, null)
         blatt.live(c, v, ring)
@@ -331,7 +311,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     protected fun klima(c: Canvas) {
         val on = Obd.get("acOn"); val q = Obd.get("ac"); val run = on > 0f
         led.num(c, "AC", 506f, 679f, 25f, if (run) Dc.WHITE else Rc.grey(0xFF9AA3B2.toInt()), left)
-        if (run) glow.draw(c, 572f, 670f, 24f, BLUE, 1f, true)
+        if (run) glow.draw(c, 572f, 670f, 24f, BLUE, 1f)
         p.style = Paint.Style.FILL; p.color = if (run) BLUE else Rc.grey(0xFF12161D.toInt()); c.drawCircle(572f, 670f, 8f, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = if (run) 0xFFCFE6FF.toInt() else Rc.grey(0xFF5A6372.toInt()); c.drawCircle(572f, 670f, 8f, p); p.style = Paint.Style.FILL
         if (run && !q.isNaN()) dp.text(c, "ca. ${dp.num(Obd.get("acL"), 1)} l/h", 594f, 677f, 17f, Rc.SUB, left)
@@ -346,7 +326,7 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
     /** Verlauf der letzten 8 Sekunden. */
     protected inner class Kurve(private val x: Float, private val y: Float, private val w: Float, private val h: Float, private val k: Int, private val f: (Float) -> Float) {
         private val n = (w / 4).toInt(); private val v = FloatArray(n + 1); private val l = FloatArray(n * 4); private val u = FloatArray(n * 4)
-        private val fp = Paint().apply { strokeWidth = 4f; shader = LinearGradient(0f, y, 0f, y + h, Rc.al(k, if (Theme.mono) 0x30 else 0x88), Rc.al(k, 0x08), Shader.TileMode.CLAMP) }
+        private val fp = Paint().apply { strokeWidth = 4f; shader = LinearGradient(0f, y, 0f, y + h, Rc.al(k, 0x88), Rc.al(k, 0x08), Shader.TileMode.CLAMP) }
         private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
         fun base(c: Canvas) { p.style = Paint.Style.FILL; p.color = 0x14FFFFFF; for (i in 0..3) c.drawRect(x, y + h * i / 3, x + w, y + h * i / 3 + 1, p) }
         fun live(c: Canvas, r: Recent) {
@@ -356,8 +336,8 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
                 if (i < n) { l[m++] = xx + 2; l[m++] = yy; l[m++] = xx + 2; l[m++] = y + h }
                 if (ok) { u[z++] = xx - 4; u[z++] = ly; u[z++] = xx; u[z++] = yy }; ly = yy; ok = true }
             c.drawLines(l, 0, m, fp)
-            if (!Theme.mono) { lp.strokeCap = Paint.Cap.BUTT; lp.strokeWidth = 9f; lp.color = Rc.al(k, 0x20); c.drawLines(u, 0, z, lp); lp.strokeWidth = 5f; lp.color = Rc.al(k, 0x48); c.drawLines(u, 0, z, lp) }
-            lp.strokeCap = Paint.Cap.ROUND; lp.strokeWidth = 2.2f; lp.color = Rc.mix(k, Color.WHITE, if (Theme.mono) 0.8f else 0.5f); c.drawLines(u, 0, z, lp)
+            run { lp.strokeCap = Paint.Cap.BUTT; lp.strokeWidth = 9f; lp.color = Rc.al(k, 0x20); c.drawLines(u, 0, z, lp); lp.strokeWidth = 5f; lp.color = Rc.al(k, 0x48); c.drawLines(u, 0, z, lp) }
+            lp.strokeCap = Paint.Cap.ROUND; lp.strokeWidth = 2.2f; lp.color = Rc.mix(k, Color.WHITE, 0.5f); c.drawLines(u, 0, z, lp)
             if (ok) glow.draw(c, x + n * 4f, ly, 15f, k, 1f)
         }
     }
@@ -369,12 +349,12 @@ abstract class RingPage(ctx: Context) : DialPage(ctx) {
             if (z.isEmpty()) Rc.CY else when (z.firstOrNull { q -> v >= q.from && v < q.to }?.color) { Dc.GREEN -> Rc.GRU; Dc.YELLOW -> Rc.GEL; Dc.RED -> Rc.HOT; else -> Rc.BLA } }
         private val l = FloatArray(n * 4).also { for (i in 0 until n) { it[i * 4] = x + i * 11 + 4f; it[i * 4 + 1] = y + 8; it[i * 4 + 2] = x + i * 11 + 4f; it[i * 4 + 3] = y + 17 } }
         private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 7f }
-        fun base(c: Canvas) { dp.text(c, "$title ›", x, y, 19f, Rc.SUB, left); for (i in 0 until n) { lp.color = Rc.al(cols[i], 0x2E); c.drawLines(l, i * 4, 4, lp) } }
+        fun base(c: Canvas) { dp.text(c, "$title ›", x, y, 19f, Rc.SUB, left); for (i in 0 until n) { lp.color = Rc.al(cols[i], maxOf(0x2E, Rc.aus(cols[i]))); c.drawLines(l, i * 4, 4, lp) } }
         fun live(c: Canvas, v: Float) {
-            led.num(c, if (v.isNaN()) "–" else "${v.roundToInt()}°", x + w, y + 1, 23f, if (v.isNaN()) Rc.SUB else Rc.mix(cols[(((v - lo) / (hi - lo)).coerceIn(0f, 0.999f) * n).toInt()], Color.WHITE, if (Theme.mono) 0.9f else 0.6f), right)
+            led.num(c, if (v.isNaN()) "–" else "${v.roundToInt()}°", x + w, y + 1, 23f, if (v.isNaN()) Rc.SUB else Rc.mix(cols[(((v - lo) / (hi - lo)).coerceIn(0f, 0.999f) * n).toInt()], Color.WHITE, 0.6f), right)
             if (v.isNaN()) return
             val end = (((v - lo) / (hi - lo)).coerceIn(0f, 1f) * n).roundToInt(); var i = 0
-            while (i < end) { var j = i; while (j < end - 1 && cols[j + 1] == cols[i]) j++; lp.color = if (Theme.mono) Rc.lit(cols[i]) else Rc.mix(cols[i], Color.WHITE, 0.15f); c.drawLines(l, i * 4, (j - i + 1) * 4, lp); i = j + 1 }
+            while (i < end) { var j = i; while (j < end - 1 && cols[j + 1] == cols[i]) j++; lp.color = Rc.mix(cols[i], Color.WHITE, 0.15f); c.drawLines(l, i * 4, (j - i + 1) * 4, lp); i = j + 1 }
             if (end > 0) glow.draw(c, x + (end - 1) * 11 + 5, y + 12.5f, 14f, cols[end - 1], 0.8f)
         }
     }

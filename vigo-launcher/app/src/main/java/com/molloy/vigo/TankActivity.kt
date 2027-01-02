@@ -60,7 +60,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
     /** Nur echte Werte vom Auto, hier gibt es keine Beispiele. */
     fun refresh() { cons = if (Obd.live) Obd.get("cons") else Float.NaN; lph = if (Obd.live) Obd.get("lph") else Float.NaN; invalidate() }
     private fun mx(i: Int) = 30f + 1220f / 6 * (i + 0.5f)
-    private fun off(k: Int) = if (Theme.mono) Rc.mix(0xFF121212.toInt(), k, 0.14f) else Rc.mix(0xFF15181B.toInt(), k, 0.2f)
+    private fun off(k: Int) = Rc.mix(Rc.grey(0xFF15181B.toInt()), k, if (Theme.mono && Rc.warns(k)) 0.45f else if (Theme.mono) 0.14f else 0.2f)
     private fun fill(c: Canvas, x: Float, y: Float, w: Float, h: Float, k: Int, r: Float = 0f) { dp.p.style = Paint.Style.FILL; dp.p.color = k; c.drawRoundRect(x, y, x + w, y + h, r, r, dp.p) }
 
     // Leuchtbalken mit der Verbrauchsskala vom Tacho: 0, 5, 10, 30, 50
@@ -76,7 +76,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
         for (i in 0 until segs) seg(c, i, off(col(i)))
         listOf("0", "5", "10", "30", "50").forEachIndexed { i, s -> dp.text(c, s, 49f + i * 73.2f, 288f, 17f, Dc.SUB) }
         dp.text(c, "Durchschnitt ›", 46f, 388f, 20f, Dc.SUB, left); dp.text(c, "l/100 km", 346f, 388f, 16f, Dc.DIM, right)
-        for (i in 0..2) fill(c, 46f, 433f + i * 58f, 225f, 16f, if (Theme.mono) 0xFF1C1C1C.toInt() else 0xFF2A2C30.toInt(), 4f)
+        for (i in 0..2) fill(c, 46f, 433f + i * 58f, 225f, 16f, 0xFF2A2C30.toInt(), 4f)
         fill(c, 934f, 212f, 300f, 1f, 0x38FFFFFF)
         listOf("Verbraucht", "Strecke", "Je Kilometer").forEachIndexed { i, s -> dp.text(c, s, 934f, 246f + i * 34f, 19f, Dc.SUB, left) }
         dp.text(c, "Letzte Füllung ›", 934f, 388f, 20f, Dc.SUB, left)
@@ -92,7 +92,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
         // Momentanverbrauch; im Stand gibt es keine Strecke, dann Liter je Stunde
         when {
             !cons.isNaN() -> { led.numSide(c, dp.num(cons.coerceAtMost(99.9f), 1), "l/100 km", 46f, 186f, 62f, unit = 26f, glow = true)
-                val e = if (cons <= 0f) -1 else (Gauges.CONS.f(cons).coerceIn(0f, 1f) * (segs - 1)).roundToInt(); for (i in 0..e) seg(c, i, Rc.lit(col(i))) }
+                val e = if (cons <= 0f) -1 else (Gauges.CONS.f(cons).coerceIn(0f, 1f) * (segs - 1)).roundToInt(); for (i in 0..e) seg(c, i, col(i)) }
             !lph.isNaN() -> led.numSide(c, dp.num(lph, 1), "l/h", 46f, 186f, 62f, unit = 26f, glow = true)
             else -> led.num(c, "–", 46f, 186f, 62f, Dc.WHITE, left)
         }
@@ -100,7 +100,7 @@ class TankPage(ctx: Context) : DialPage(ctx) {
         // Durchschnitt: gleiche Skala für alle drei, damit die Längen vergleichbar sind
         listOf((if (now || !has) "Diese Fahrt" else "Letzte Fahrt") to t.average, "Seit Tanken" to Sprit.tank.average, "Letzte Füllung" to (d.segs.lastOrNull()?.cons ?: Float.NaN)).forEachIndexed { i, (s, a) ->
             val y = 414f + i * 58f; dp.text(c, s, 46f, y + 11f, 17f, Dc.SUB, left); led.num(c, if (a.isNaN()) "–" else dp.num(a, 1), 346f, y + 35f, 27f, Dc.WHITE, right)
-            if (!a.isNaN()) fill(c, 46f, y + 19f, 225f * (a / 15f).coerceIn(0.02f, 1f), 16f, Rc.lit(if (a < 9f) Rc.GRU else if (a < 13f) Rc.GEL else Rc.HOT), 4f)
+            if (!a.isNaN()) fill(c, 46f, y + 19f, 225f * (a / 15f).coerceIn(0.02f, 1f), 16f, if (a < 9f) Rc.GRU else if (a < 13f) Rc.GEL else Rc.HOT, 4f)
         }
         // Kosten der Fahrt mit dem Literpreis der letzten Tankung
         val cost = if (has && l != null) t.liters.toFloat() * l.price else null
@@ -193,7 +193,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         v.forEachIndexed { i, (s, a) ->
             val m = x + cw * (i + 0.5f); val t = b - a * k
             if (a > 0f) {
-                p.style = Paint.Style.FILL; p.color = if (Theme.mono) (if (i == v.size - 1) 0xFF858585.toInt() else 0xFF484848.toInt()) else if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
+                p.style = Paint.Style.FILL; p.color = if (i == v.size - 1) ACC else LedPainter.mix(0xFF101214.toInt(), ACC, 0.62f)
                 rr.set(m - bw / 2, t, m + bw / 2, b + 8f); c.save(); c.clipRect(m - bw, 0f, m + bw, b); c.drawRoundRect(rr, 7f, 7f, p); c.restore()
                 led.num(c, if (dec == 0) th(a) else dp.num(a, dec), m, if (mark == null) t - 10f else maxOf(t, b - mark * k) + 32f, 21f, maxW = bw - 6f)
             }

@@ -140,15 +140,15 @@ class TachoActivity : Activity() {
 /** Der gezeichnete Tacho: Tempo in der Mitte, Drehzahl und Verbrauch als Bogen und Uhr, Tankuhr, Navigation, Fahrtwerte. */
 class TachoPage(ctx: Context) : RingPage(ctx) {
     override val frameMs = 40L
-    override val scale = Scale(0f, 180f, 20f, 4, zones = Theme.SPEED)
+    override val scale = Scale(0f, 180f, 20f, 4)
     override val hubR = 99f
     override val dialFs = 18f
     override val dialLr = 0.66f
     private val arcRpm = Bogen(cy, 128f, 232f, 44) { Rc.rpm(it) }
     private val arcCons = Bogen(cy, 52f, -52f, 44, 16) { Rc.cons(it) }
-    private val rpmU = uhr(238f, 186f, 90f, Scale(0f, 5000f, 1000f, 4, 1000f, 4300f, zones = LedPainter.RPM))
-    private val tankU = uhr(224f, 391f, 70f, Scale(0f, 4f, 1f, 2, low = 0.5f, labels = listOf("E", "", "½", "", "F"), zones = Gauges.of("tank").zones), 14f)
-    private val consU = uhr(1056f, 391f, 70f, Scale(0f, 50f, 5f, 5, red = 40f, marks = Gauges.CONS, zones = Gauges.of("cons").zones))
+    private val rpmU = uhr(238f, 186f, 90f, Scale(0f, 5000f, 1000f, 4, 1000f, 4300f))
+    private val tankU = uhr(224f, 391f, 70f, Scale(0f, 4f, 1f, 2, low = 0.5f, labels = listOf("E", "", "½", "", "F")), 14f)
+    private val consU = uhr(1056f, 391f, 70f, Scale(0f, 50f, 5f, 5, red = 40f, marks = Gauges.CONS))
     private val tempo = ChromeDigits(ctx, 84f, Rc.M)
     private val num = ChromeDigits(ctx, 36f, Rc.GRU); private val num2 = ChromeDigits(ctx, 36f, Rc.GEL)
     private val art = SlopeArt()
