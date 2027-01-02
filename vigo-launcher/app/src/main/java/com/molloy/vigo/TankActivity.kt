@@ -78,8 +78,8 @@ class TankPage(ctx: Context) : DialPage(ctx) {
             led.fade(c, 546f, 734f, 304f)
             dp.text(c, "Danach gefahren", 640f, 338f, 17f, Dc.DIM)
             led.num(c, d.since?.let { "${th(it.toFloat())} km" } ?: "–", 638f, 378f, 32f, maxW = 190f)
-            val r = d.left
-            dp.text(c, if (r != null) "Rest ca. ${r.roundToInt()} l" else "Rest erst nach der", 640f, if (r != null) 432f else 420f, if (r != null) 20f else 16f, if (r != null) Dc.WHITE else Dc.DIM)
+            val r = d.toE
+            dp.text(c, if (r != null) if (r > 0f) "Bis E ca. ${r.roundToInt()} l" else "Reserve" else "Rest erst nach der", 640f, if (r != null) 432f else 420f, if (r != null) 20f else 16f, if (r != null) Dc.WHITE else Dc.DIM)
             if (r == null) dp.text(c, "2. Volltankung", 640f, 442f, 16f, Dc.DIM)
         }
         dp.text(c, "${MONL[m.month]} ›", mx(1), 646f, 17f, Dc.SUB)
@@ -133,8 +133,8 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         led.background(c, emptyList())
         fun b(x: Float, y: Float, w: Float, h: Float, s: String) { dp.box(c, x, y, w, h); head(c, s, x, y) }
         when (tab) {
-            0 -> { b(26f, 78f, 600f, 336f, "IM TANK (GESCHÄTZT)"); b(640f, 78f, 614f, 336f, "SO WEIT KOMMST DU BIS E"); b(26f, 428f, 600f, 270f, "WENN DU JETZT VOLLTANKST"); b(640f, 428f, 614f, 270f, "TANKGRÖSSE")
-                dp.para(c, "76 l laut Toyota-Handbuch. Ändern nur, wenn deine Tankungen etwas anderes zeigen.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
+            0 -> { b(26f, 78f, 600f, 336f, "NUTZBAR BIS E (GESCHÄTZT)"); b(640f, 78f, 614f, 336f, "SO WEIT KOMMST DU BIS E"); b(26f, 428f, 600f, 270f, "WENN DU JETZT VOLLTANKST"); b(640f, 428f, 614f, 270f, "NUTZBAR VON F BIS E")
+                dp.para(c, "63 l hast du bei Anzeige „leer“ getankt. Ändern nur, wenn deine Tankungen etwas anderes zeigen.", 660f, 588f, 18f, Dc.SUB, 570f, 2)
                 dp.para(c, "Der Rest wird aus den Kilometern und deinem Durchschnitt gerechnet.", 660f, 654f, 18f, Dc.SUB, 570f, 2) }
             1 -> { b(26f, 78f, 800f, 336f, "VERBRAUCH JE FÜLLUNG (l/100 km)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "KILOMETER JE FÜLLUNG"); b(840f, 428f, 414f, 270f, "AUFFÄLLIG?") }
             2 -> { b(26f, 78f, 800f, 336f, "AUSGABEN JE MONAT (THB)"); b(840f, 78f, 414f, 336f, "ZAHLEN"); b(26f, 428f, 800f, 270f, "DIESELPREIS JE TANKUNG (THB/l)"); b(840f, 428f, 414f, 270f, "PREIS") }
@@ -173,26 +173,23 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
     override fun drawLive(c: Canvas) = when (tab) { 0 -> range(c); 1 -> cons(c); 2 -> cost(c); else -> book(c) }
 
     private fun range(c: Canvas) {
-        val l = d.left; val a = d.avg; val p = dp.p
-        led.num(c, l?.let { "${it.roundToInt()}" } ?: "–", 60f, 208f, 92f, if (l != null && l < RESERVE) Dc.RED_HI else Dc.WHITE, left, glow = true)
-        dp.text(c, if (l != null) "von ${d.size} l" else "Nach der 2. Volltankung", if (l != null) 236f else 150f, 206f, 24f, Dc.SUB, left)
-        // Tankbalken mit rotem Reservebereich
+        val l = d.left; val u = d.toE; val a = d.avg; val p = dp.p; val low = l != null && l < RESERVE + 8f
+        led.num(c, u?.let { "${it.roundToInt()}" } ?: "–", 60f, 208f, 92f, if (low) Dc.RED_HI else Dc.WHITE, left, glow = true)
+        dp.text(c, if (l != null) "von ${d.usable} l" else "Nach der 2. Volltankung", if (l != null) 236f else 150f, 206f, 24f, Dc.SUB, left)
+        // Tankbalken von E bis F wie im Auto, ohne die Reserve
         val x = 50f; val y = 260f; val w = 552f; val h = 54f
         p.style = Paint.Style.FILL; p.color = 0xFF22252A.toInt(); rr.set(x, y, x + w, y + h); c.drawRoundRect(rr, 10f, 10f, p)
-        if (l != null && l > 0f) { c.save(); c.clipRect(x, y, x + w * l / d.size, y + h); p.color = if (l < RESERVE) Dc.RED_HI else ACC; c.drawRoundRect(rr, 10f, 10f, p); c.restore() }
-        p.color = Dc.RED_HI; c.drawRect(x, y + h + 6f, x + w * RESERVE / d.size, y + h + 11f, p)
-        // E steht nicht bei 0: Darunter liegt die Reserve
-        val e = w * RESERVE / d.size
-        p.color = 0x66FFFFFF; for (i in 0..3) { val m = x + e + (w - e) * i / 4; c.drawRect(m - 1f, y, m + 1f, y + h, p) }
-        listOf("E", "¼", "½", "¾", "F").forEachIndexed { i, s -> dp.text(c, s, x + e + (w - e - 8f) * i / 4, y + h + 38f, 20f, if (i == 0) Dc.RED_HI else Dc.WHITE) }
-        dp.text(c, "Rot: Reserve unter E, etwa ${RESERVE.toInt()} l", x, y + h + 78f, 17f, Dc.DIM, left)
+        if (u != null && u > 0f) { c.save(); c.clipRect(x, y, x + w * u / d.usable, y + h); p.color = if (low) Dc.RED_HI else ACC; c.drawRoundRect(rr, 10f, 10f, p); c.restore() }
+        p.color = 0x66FFFFFF; for (i in 1..3) { val m = x + w * i / 4; c.drawRect(m - 1f, y, m + 1f, y + h, p) }
+        listOf("E", "¼", "½", "¾", "F").forEachIndexed { i, s -> dp.text(c, s, x + 6f + (w - 12f) * i / 4, y + h + 38f, 20f, if (i == 0) Dc.RED_HI else Dc.WHITE) }
+        dp.text(c, if (l != null && l < RESERVE) "Auf Reserve, bald tanken" else "Die Reserve unter E ist nicht mitgerechnet", x, y + h + 78f, 17f, Dc.DIM, left)
         // Reichweiten
         val rx = 660f; val rw = 574f
         fun km(v: Int?) = v?.let { th(it.toFloat()) }
         kv(c, rx, rw, 156f, if (a == null && l != null) "Angenommen ${dp.num(d.rate!!, 1)} l/100 km" else "Wie im Durchschnitt${a?.let { " (${dp.num(it, 1)} l)" } ?: ""}", km(d.range), "km"); line(c, rx, rw, 174f)
         kv(c, rx, rw, 208f, "Sparsam wie bei der besten Füllung", km(d.rangeAt(d.best?.cons, RESERVE)), "km"); line(c, rx, rw, 226f)
         kv(c, rx, rw, 260f, "Durstig wie bei der schlechtesten", km(d.rangeAt(d.worst?.cons, RESERVE)), "km"); line(c, rx, rw, 278f)
-        kv(c, rx, rw, 312f, "Reserve danach, nicht einplanen", a?.let { th(minOf(RESERVE, l ?: 0f) / it * 100f) }.takeIf { l != null }, "km"); line(c, rx, rw, 330f)
+        kv(c, rx, rw, 312f, "Reserve unter E, etwa", if (l != null) "${minOf(RESERVE, l).roundToInt()}" else null, "l"); line(c, rx, rw, 330f)
         val days = d.kmPerDay?.let { k -> d.range?.let { (it / k).roundToInt() } }
         kv(c, rx, rw, 364f, "Reicht bei deinem Alltag noch etwa", days?.toString(), if (days == 1) "Tag" else "Tage")
         // Volltanken
@@ -201,7 +198,7 @@ class TankStatsPage(ctx: Context, private val tab: Int) : DialPage(ctx) {
         kv(c, 46f, 560f, 558f, "Kostet etwa${pr?.let { " (à ${dp.num(it, 2)})" } ?: ""}", need?.let { n -> pr?.let { th(n * it) } }, "THB"); line(c, 46f, 560f, 576f)
         kv(c, 46f, 560f, 610f, "Seit dem letzten Tanken", d.since?.let { th(it.toFloat()) }, "km"); line(c, 46f, 560f, 628f)
         kv(c, 46f, 560f, 662f, if (d.odo == null) "Kilometerstand eintragen ›" else "Kilometerstand ›", d.odo?.let { th(it.toInt().toFloat()) }, "km")
-        led.num(c, "${d.size} l", 824f, 519f, 34f, maxW = 160f)
+        led.num(c, "${d.usable} l", 824f, 519f, 34f, maxW = 160f)
     }
 
     private fun cons(c: Canvas) {

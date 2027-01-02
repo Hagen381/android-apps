@@ -16,7 +16,7 @@ class TankbuchTest {
     @Test fun verbrauchVonVollZuVoll() {
         val d = TankData(listOf(f(t(12, 20), 50f, 30f, 10_500), f(t(12, 10), 60f, 30f, 10_000)), 10_600.0, 76, t(12, 29))
         assertEquals(1, d.segs.size); assertEquals(10f, d.avg!!, 0.01f); assertEquals(3f, d.perKm!!, 0.01f)
-        assertEquals(66f, d.left!!, 0.01f); assertEquals("bis E, nicht bis trocken", 540, d.range); assertEquals(54f / 64f, d.gauge!!, 0.001f); assertEquals(660, d.rangeAt(d.avg)); assertEquals(100.0, d.since!!, 0.01)
+        assertEquals(66f, d.left!!, 0.01f); assertEquals("bis E, nicht bis trocken", 530, d.range); assertEquals(53f / 63f, d.gauge!!, 0.001f); assertEquals(660, d.rangeAt(d.avg)); assertEquals(100.0, d.since!!, 0.01)
         assertEquals(560, d.rangeAt(d.avg, 10f))
     }
     @Test fun teiltankungZaehltMit() {
@@ -28,7 +28,9 @@ class TankbuchTest {
     }
     @Test fun abgelesenerFuellstand() {
         val v = Level(t(12, 10), 44f, 10_000)
-        val a = TankData(emptyList(), 10_100.0, 76, t(12, 12), v); assertEquals(35f, a.left!!, 0.01f); assertNull(a.avg); assertEquals(255, a.range)
+        val a = TankData(emptyList(), 10_100.0, 76, t(12, 12), v); assertEquals(35f, a.left!!, 0.01f); assertNull(a.avg); assertEquals(244, a.range); assertEquals(22f, a.toE!!, 0.01f); assertEquals(63, a.usable)
+        // auf Reserve: nutzbar ist nichts mehr
+        TankData(emptyList(), 10_000.0, 76, t(12, 12), Level(t(12, 10), 9f, 10_000)).let { assertEquals(0f, it.toE!!, 0f); assertEquals(0, it.range); assertEquals(0f, it.gauge!!, 0f) }
         // Teiltankung danach zählt dazu, eine spätere Volltankung ersetzt den abgelesenen Stand
         assertEquals(44f - 9f + 20f - 9f, TankData(listOf(f(t(12, 11), 20f, 30f, 10_100, false)), 10_200.0, 76, t(12, 12), v).left!!, 0.01f)
         assertEquals(76f - 9f, TankData(listOf(f(t(12, 11), 40f, 30f, 10_100)), 10_200.0, 76, t(12, 12), v).left!!, 0.01f)

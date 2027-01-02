@@ -62,6 +62,10 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long,
         (lv - ((odo - at).coerceAtLeast(0.0) * a / 100).toFloat()).coerceAtLeast(0f)
     }
     fun rangeAt(cons: Float?, rest: Float = 0f): Int? { val l = left; return if (l == null || cons == null || cons <= 0f) null else ((l - rest).coerceAtLeast(0f) / cons * 100f).toInt() }
+    /** Nutzbare Liter bis E; darunter 0. */
+    val toE: Float? get() = left?.let { (it - Tankbuch.RESERVE).coerceAtLeast(0f) }
+    /** Nutzbare Liter von F bis E, so viel passt bei Anzeige „leer“ hinein. */
+    val usable get() = size - Tankbuch.RESERVE.toInt()
     /** Bis zur Marke E, wie die Restreichweite im Auto. */
     val range get() = rangeAt(rate, Tankbuch.RESERVE)
     /** Stellung der Tankanzeige von 0 (E) bis 1 (F). */
@@ -91,8 +95,8 @@ class TankData(list: List<Fill>, val odo: Double?, val size: Int, val now: Long,
 object Tankbuch {
     /** Laut Toyota-Handbuch Hilux 08/2008 (OM0K034E); Testbericht zum Prerunner 3.0 Automatik nennt denselben Wert. */
     const val SIZE = 76
-    /** So viel ist bei E noch im Tank: Hagen hat bei 23 km Restreichweite rund 62 l getankt, blieben 14 l, davon etwa 2 l bis E. */
-    const val RESERVE = 12f
+    /** Unter E, rechnerisch: 76 l laut Handbuch minus 63 l, die Hagen am 23.12.2026 bei Anzeige „leer“ getankt hat. Angezeigt wird immer nur, was bis E nutzbar ist. */
+    const val RESERVE = 13f
     /** Annahme in l/100 km bis zur zweiten Volltankung; gemessen auf der Fahrt am 01.01.2027, rund 9,0. */
     const val GUESS = 9f
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("tankbuch", Context.MODE_PRIVATE)
