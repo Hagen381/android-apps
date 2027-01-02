@@ -781,9 +781,10 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         } catch (e: Exception) { log("Maps-Link ($art): ${e.javaClass.simpleName}") }
     }
     /** Kartenlink, der nach der letzten Berührung am Radio geöffnet wurde. */
-    private fun newMapsLink(sinceTouchMs: Long): String? {
-        val c = java.util.Calendar.getInstance()
-        return MapsLink.find(sh2("dumpsys activity starter 2>/dev/null"), c.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + c.get(java.util.Calendar.MINUTE) * 60 + c.get(java.util.Calendar.SECOND), (sinceTouchMs / 1000).toInt() + 1)
+    private fun newMapsLink(sinceTouchMs: Long, why: Boolean = false): String? {
+        val c = java.util.Calendar.getInstance(); val dump = sh2("dumpsys activity starter 2>/dev/null")
+        val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + c.get(java.util.Calendar.MINUTE) * 60 + c.get(java.util.Calendar.SECOND); val max = (sinceTouchMs / 1000).toInt() + 1
+        return if (why) MapsLink.why(dump, now, max) else MapsLink.find(dump, now, max)
     }
 
     /**
@@ -793,7 +794,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
      */
     private fun linkWatch() = thread(name = "linkwache") {
         var mapsSeen = 0L   // Berührung, deren Kartenlink schon geöffnet ist
-        var touch = 0L
+        var touch = 0L; var first = 0L   // letzte Berührung und Beginn der Berührungsfolge
         if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
         var prev = topTasks()[0]
         val skip = listOf("com.sec.android.app.launcher", "com.android.systemui", "com.molloy.")
@@ -801,10 +802,12 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             Thread.sleep(700)
             val vd = vdId
             // Kartenlinks zuerst; der Umweg über den Browser darf etwas dauern
-            if (lastTouch > 0) touch = lastTouch
-            val ago = android.os.SystemClock.elapsedRealtime() - touch
+            // Weitere Tipps nach dem Link dürfen ihn nicht veralten lassen: gezählt wird ab Beginn der Folge, höchstens 15 s
+            val lt = lastTouch
+            if (lt > touch) { if (lt - touch > 5000 || touch == mapsSeen) first = lt; touch = lt }
+            val clock = android.os.SystemClock.elapsedRealtime(); val ago = clock - touch; val since = (clock - first).coerceAtMost(15_000L)
             if (touch > 0 && touch != mapsSeen && ago < 10_000) {
-                val u = newMapsLink(ago)
+                val u = newMapsLink(since)
                 if (u != null) { mapsSeen = touch; lastTouch = 0; openMapsLink(vd, u); prev = topTasks()[0]; continue }
             }
             if (android.os.SystemClock.elapsedRealtime() - lastTouch > 6000) { prev = null; continue }
@@ -817,6 +820,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             if (now.first != prev.first && skip.none { now.second.startsWith(it) } && vd >= 0) {
                 val r = sh2("am display move-stack ${now.first} $vd 2>&1").trim()
                 log("Link geöffnet: ${now.second} → Radio-Anzeige" + if (r.isNotEmpty()) " ($r)" else "")
+                if (now.second.startsWith(MapsLink.PKG)) log("Maps ohne Kartenlink: " + newMapsLink(since, true))
                 lastTouch = 0
             }
             prev = now

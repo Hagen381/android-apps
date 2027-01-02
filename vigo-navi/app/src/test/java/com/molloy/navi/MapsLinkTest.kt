@@ -29,6 +29,13 @@ mLastStarter:
         assertNull("andere App", MapsLink.find(dump("02.01.2027, 13:22:55", "com.whatsapp", "https://example.com/", "com.android.chrome/.Main"), now, 6))
         assertNull(MapsLink.find("", now, 6))
     }
+    /** Der Grund fürs Protokoll verrät nie den Link. */
+    @Test fun grund() {
+        val w = MapsLink.why(dump("02.01.2027, 13:22:40", "com.whatsapp", "geo:51.5,-0.12?q=Ort"), now, 6)
+        assertEquals("letzter Start vor 17 s (erlaubt 6), von com.whatsapp, Ziel com.google.android.apps.maps, Aktion VIEW, Art geo", w)
+        assertFalse(MapsLink.why(dump("02.01.2027, 13:22:55", "com.whatsapp", l, "com.android.chrome/.Main"), now, 6).contains("goo.gl"))
+        assertTrue(MapsLink.why("", now, 6).startsWith("kein letzter Start"))
+    }
     @Test fun saubereLinks() {
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12&dir_action=navigate", MapsLink.clean("google.navigation:q=51.5,-0.12&mode=d"))
         for (u in listOf("https://www.google.com/maps/place/X", "https://maps.google.co.th/?q=1,2", "https://goo.gl/maps/x")) assertEquals(u, MapsLink.clean(u))

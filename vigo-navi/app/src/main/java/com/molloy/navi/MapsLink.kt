@@ -25,6 +25,21 @@ object MapsLink {
         return INTENT.find(a.lineSequence().firstOrNull { it.trim().startsWith("Intent {") } ?: return null)?.groupValues?.get(1)?.let { clean(it) }
     }
 
+    /** Warum [find] nichts geliefert hat, fürs Protokoll. Nennt nur App-Namen, Alter und Art, nie den Link selbst. */
+    fun why(dump: String, nowSec: Int, maxAge: Int): String {
+        val d = dump.substringAfter("mLastStarter:", "")
+        if (d.isEmpty()) return "kein letzter Start in der Ausgabe (${dump.length} Zeichen)"
+        val t = TIME.find(d)?.groupValues ?: return "Uhrzeit nicht erkannt"
+        val age = Math.floorMod(nowSec - (t[1].toInt() * 3600 + t[2].toInt() * 60 + t[3].toInt()), 43_200)
+        val a = d.substringAfter("mStartActivity:", "")
+        val from = FROM.find(a)?.groupValues?.get(1) ?: "unbekannt"
+        val line = a.lineSequence().firstOrNull { it.trim().startsWith("Intent {") } ?: return "kein Aufruf gefunden, von $from"
+        val act = Regex("""\bact=(\S+)""").find(line)?.groupValues?.get(1)?.substringAfterLast('.') ?: "ohne"
+        val cmp = Regex("""\bcmp=([^/\s]+)/""").find(line)?.groupValues?.get(1) ?: "offen"
+        val art = Regex("""\bdat=([A-Za-z][A-Za-z0-9+.-]*):""").find(line)?.groupValues?.get(1)?.lowercase() ?: "ohne"
+        return "letzter Start vor $age s (erlaubt $maxAge), von $from, Ziel $cmp, Aktion $act, Art $art"
+    }
+
     /** Nur Karten-Links durchlassen. Den Navigations-Link ignoriert Maps auf der Radio-Anzeige, darum als Routen-Link. */
     fun clean(u: String): String? {
         if (u.length > 4000 || u.any { it.isISOControl() || it.isWhitespace() }) return null
