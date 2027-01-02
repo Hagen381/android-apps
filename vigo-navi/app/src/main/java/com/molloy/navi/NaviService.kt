@@ -770,6 +770,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Kartenlink [uri] auf der Radio-Anzeige [vd] neu öffnen, siehe [MapsLink]. */
     private fun openMapsLink(vd: Int, uri: String) {
+        ownStart = android.os.SystemClock.elapsedRealtime()
         // Einzelne Argumente statt Shell-Zeile: der Link kann keine Befehle auslösen. Sein Inhalt kommt nicht ins Protokoll.
         val art = when { uri.startsWith("geo:", true) -> "Position"; "goo.gl" in uri -> "Kurzlink"; "destination=" in uri -> "Route"; else -> "Weblink" }
         try {
@@ -792,7 +793,25 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
      * (Browser, Maps …), wird sie auf die Radio-Anzeige verschoben. Nur kurz nach einem Tipp am Radio,
      * damit normale Bedienung am Handy unberührt bleibt.
      */
+    @Volatile private var ownStart = 0L          // die Brücke öffnet selbst gerade einen Link
+    @Volatile private var watching = false
+    /** App-Start auf dem Handy: Kartenlink kurz nach einem Tipp am Radio abfangen und gleich auf der Radio-Anzeige öffnen. */
+    private fun onStart(i: android.content.Intent, pkg: String): Boolean {
+        val t = android.os.SystemClock.elapsedRealtime(); val vd = vdId
+        if (vd < 0 || t - ownStart < 2000 || t - lastTouch > 10_000) return true
+        if (i.action != android.content.Intent.ACTION_VIEW) return true
+        val u = MapsLink.direct(i.dataString ?: return true, pkg) ?: return true
+        ownStart = t; lastTouch = 0
+        thread { log("Maps-Link abgefangen (${u.length} Zeichen)"); openMapsLink(vd, u) }
+        return false
+    }
+
     private fun linkWatch() = thread(name = "linkwache") {
+        val w = try { StartWatch(::onStart).also { it.on(); watching = true; log("Startwache für Kartenlinks an") } } catch (e: Throwable) { log("Startwache geht nicht: ${(e.cause ?: e).javaClass.simpleName}"); null }
+        try { linkLoop() } catch (e: Exception) { log("Linkwache: ${e.javaClass.simpleName}") } finally { watching = false; if (w != null) try { w.off() } catch (_: Throwable) { } }
+    }
+
+    private fun linkLoop() {
         var mapsSeen = 0L   // Berührung, deren Kartenlink schon geöffnet ist
         var touch = 0L; var first = 0L   // letzte Berührung und Beginn der Berührungsfolge
         if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
@@ -806,7 +825,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
             val lt = lastTouch
             if (lt > touch) { if (lt - touch > 5000 || touch == mapsSeen) first = lt; touch = lt }
             val clock = android.os.SystemClock.elapsedRealtime(); val ago = clock - touch; val since = (clock - first).coerceAtMost(15_000L)
-            if (touch > 0 && touch != mapsSeen && ago < 10_000) {
+            if (!watching && touch > 0 && touch != mapsSeen && ago < 10_000) {
                 val u = newMapsLink(since)
                 if (u != null) { mapsSeen = touch; lastTouch = 0; openMapsLink(vd, u); prev = topTasks()[0]; continue }
             }
