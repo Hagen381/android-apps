@@ -103,7 +103,9 @@ object Blocks {
     private fun w(b: IntArray, i: Int) = (b[i] * 256 + b[i + 1]).toFloat()
     val all = listOf(
         // Einspritzmenge und Korrektur je Düse in mm³ je Hub
-        Block(0xAD, 23) { b -> (1..4).map { "zyl$it" to b[16 + it] * 0.15625f - 10f } + ("inj" to w(b, 21) * 0.0195312f) },
+        Block(0xAD, 23) { b -> (1..4).map { "zyl$it" to b[16 + it] * 0.15625f - 10f } +
+            // Beim Abstellen meldet das Steuergerät genau 120 mm³; Vollgas waren 81
+            listOf("inj" to w(b, 21) * 0.0195312f).filter { it.second < 110f } },
         // Druck im Ansaugrohr: ein Schritt sind 64/51 kPa, bei stehendem Motor gleich dem Luftdruck
         Block(0x0B, 1) { b -> listOf("map" to b[0] * 64f / 51f) },
         Block(0xDD, 4) { b -> listOf("vnt" to b[3].toByte().toFloat(), "fuelT" to b[0] - 40f) },

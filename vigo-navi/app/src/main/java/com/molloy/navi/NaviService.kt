@@ -585,7 +585,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Schickt dem Radio die Mirror-Apps, die auf dem Handy installiert sind: je Zeile „Name<TAB>Paket“. */
     private fun fahrtLoop() {
-        try { fahrten.clean() } catch (_: Exception) { }
+        thread(name = "fahrtstart") { try { fahrten.begin() } catch (_: Exception) { } }
         while (running) {
             val s = try { fahrtSrv?.accept() ?: break } catch (_: Exception) { break }
             thread(name = "fahrt") { try { fahrten.handle(s) } catch (e: Exception) { log("Fahrdaten: ${e.message}") } }

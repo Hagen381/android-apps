@@ -35,6 +35,7 @@ function table() {
   let all = fs.readdirSync(d).filter(n => TRIP.test(n)).sort().map(n => ({ n, ...JSON.parse(fs.readFileSync(path.join(d, n), "utf8")) }));
   // Hat das Handy eine Fahrt nachträglich verlängert, ist die alte Zusammenfassung in der neuen enthalten
   all = all.filter(x => { const s = TRIP.exec(x.n)[1]; const o = all.some(y => y !== x && TRIP.exec(y.n)[1] < s && key(y.bis) >= s); if (o) fs.unlinkSync(path.join(d, x.n)); return !o; });
+  all = all.filter(x => x.motor_min > 0); // nur Zündung an zählt nicht als Fahrt
   if (!all.length) return; const k = Object.keys(all[all.length - 1]).filter(x => x !== "n");
   const v = x => x == null ? "" : typeof x === "number" ? String(x).replace(".", ",") : x.replace("T", " ");
   fs.writeFileSync(path.join(dir, "Fahrten.csv"), "\ufeff" + [k.join(";"), ...all.map(x => k.map(q => v(x[q])).join(";"))].join("\r\n") + "\r\n");

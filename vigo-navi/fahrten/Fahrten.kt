@@ -30,6 +30,8 @@ class Fahrten(private val dir: File, private val log: (String) -> Unit = {}, pri
         const val KEEP_DAYS = 90L
         /** So lange Pause trennt zwei Fahrten. */
         const val GAP_MIN = 30L
+        /** Bei jeder Änderung an [Auswertung] erhöhen, dann rechnet das Handy die vorhandenen Fahrten neu. */
+        private const val STAND = "2"
         /** Beginn, Ende und Prüfsumme der gepackten Bytes stehen im Namen: Doppelt geschickte Stücke fallen nicht ins Gewicht. */
         val PIECE = Regex("""(\d{8}-\d{6})_(\d{8}-\d{6})_([0-9a-f]{8})\.gz""")
         private val TRIP = Regex("""fahrt_(\d{8}-\d{6})\.json""")
@@ -86,8 +88,15 @@ class Fahrten(private val dir: File, private val log: (String) -> Unit = {}, pri
         }
         return r
     }
-    private fun sum(name: String) {
-        val g = trips().first { t -> t.any { it.f.name == name } }; val a = g.first().m[1]; val end = g.maxOf { it.to }
+    private fun sum(name: String) = sum(trips().first { t -> t.any { it.f.name == name } })
+    /** Beim Start der Brücke: aufräumen und nach einer neuen Auswertung alles neu rechnen. */
+    @Synchronized fun begin() {
+        clean(); val f = File(dir, "stand"); if (!dir.exists() || f.exists() && f.readText() == STAND) return
+        for (g in trips()) try { sum(g) } catch (e: Exception) { log("Zusammenfassung: ${e.message}") }
+        f.writeText(STAND); log("Fahrdaten neu ausgewertet")
+    }
+    private fun sum(g: List<Piece>) {
+        val a = g.first().m[1]; val end = g.maxOf { it.to }
         val x = Auswertung(); for (p in g) GZIPInputStream(p.f.inputStream()).bufferedReader().useLines { l -> l.take(200_000).forEach(x::line) }
         val t = File(dir, "fahrt.neu"); t.writeText(x.json(time(a), end)); t.renameTo(File(dir, "fahrt_$a.json"))
         // Kam ein früheres Stück nach, beginnt die Fahrt jetzt früher: alte Zusammenfassung weg
@@ -106,7 +115,7 @@ class Auswertung {
     private val now = HashMap<String, Pair<Long, Double>>(); private val max = HashMap<String, Double>(); private val mean = HashMap<String, Mean>()
     private var t = 0L; private var tRpm = 0L; private var tKmh = 0L
     private var km = 0.0; private var liters = 0.0; private var motor = 0L; private var idle = 0L; private var batMin: Double? = null
-    private var coolStart: Double? = null; private var warmAt: Long? = null; private var first = 0L; private var onLast: Boolean? = null
+    private var coolStart: Double? = null; private var warmAt: Long? = null; private var first = 0L; private var onLast: Boolean? = null; private var acAt = 0L
 
     private fun m(k: String) = mean.getOrPut(k) { Mean() }
     private fun fresh(k: String, ms: Long) = now[k]?.takeIf { t - it.first in 0..ms }?.second
@@ -132,12 +141,12 @@ class Auswertung {
             "42" -> if (n >= 2) volt(w(0) / 1000)
             "AD" -> if (n >= 23) { put("inj", w(21) / 51.2)
                 if (fresh("kmh", 5000) == 0.0 && (fresh("rpm", 5000) ?: 0.0) in 600.0..1000.0 && (fresh("cool", 60_000) ?: 0.0) >= 70) for (i in 1..4) m("zyl$i").add(b[16 + i] * 0.15625 - 10) }
-            "DD" -> if (n >= 15) { put("fuelT", b[0] - 40.0); put("mapSoll", w(13) / 51.2); if ((fresh("rpm", 5000) ?: 0.0) > 1200) m("vnt").add(b[3].toByte().toDouble()) }
+            "DD" -> if (n >= 15) { put("fuelT", b[0] - 40.0); put("mapSoll", w(13) / 51.2); val p = fresh("map", 1500); if (p != null && w(13) / 51.2 > 130) m("ladedruck").add(p - w(13) / 51.2); if ((fresh("rpm", 5000) ?: 0.0) > 1200) m("vnt").add(b[3].toByte().toDouble()) }
             "DF" -> if (n >= 4) { val s = w(2) / 10; val r = fresh("rail", 800); if (r != null && s > 250 && (fresh("rpm", 5000) ?: 0.0) > 600) { m("rail").add(r - s); m("railAbs").add(abs(r - s) / s * 100) } }
             "DE" -> if (n >= 5 && running()) m("alt").add(b[4].toDouble())
             "B5" -> if (n >= 4) put("atf", w(2) / 256 - 40)
-            // vermutlich Klimakompressor; die letzte Gegenprobe steht noch aus
-            "E6" -> if (n >= 1 && running()) { val on = b[0] and 0x20 != 0; onLast = on; m("klima").add(if (on) 100.0 else 0.0) }
+            // Klimakompressor (am Auto geprüft 02.01.2027). Er taktet: Die Anlage gilt als an, wenn er in der letzten Minute lief
+            "E6" -> if (n >= 1 && running()) { val on = b[0] and 0x20 != 0; if (on) acAt = t; onLast = t - acAt < 60_000; m("kompressor").add(if (on) 100.0 else 0.0); m("klima").add(if (onLast == true) 100.0 else 0.0) }
         }
     }
     private fun running() = (fresh("rpm", 10_000) ?: 0.0) > 300
@@ -165,7 +174,7 @@ class Auswertung {
         "zyl1" to mean["zyl1"]?.get(5), "zyl2" to mean["zyl2"]?.get(5), "zyl3" to mean["zyl3"]?.get(5), "zyl4" to mean["zyl4"]?.get(5),
         "rail_abweichung_bar" to mean["rail"]?.get(5), "rail_streuung_prozent" to mean["railAbs"]?.get(5), "ladedruck_abweichung_kpa" to mean["ladedruck"]?.get(3), "turbostellung_mittel" to mean["vnt"]?.get(5),
         "volt_vor_start" to mean["volt0"]?.get(), "volt_motor_mittel" to mean["volt"]?.get(), "volt_motor_min" to batMin, "lichtmaschine_prozent" to mean["alt"]?.get(),
-        "klima_prozent_vermutet" to mean["klima"]?.get(), "leerlauf_l_h_klima_an" to mean["lphMit"]?.get(5), "leerlauf_l_h_klima_aus" to mean["lphOhne"]?.get(5))
+        "klima_prozent" to mean["klima"]?.get(), "kompressor_prozent" to mean["kompressor"]?.get(), "leerlauf_l_h_klima_an" to mean["lphMit"]?.get(5), "leerlauf_l_h_klima_aus" to mean["lphOhne"]?.get(5))
     fun json(a: LocalDateTime, e: LocalDateTime) = "{\"von\":\"$a\",\"bis\":\"$e\"" + values().entries.joinToString("") { (k, v) -> ",\"$k\":" + (v?.let { "%.2f".format(Locale.US, it) } ?: "null") } + "}\n"
-    private companion object { val LIMIT = mapOf("kmh" to 220.0, "rpm" to 6000.0, "map" to 350.0, "inj" to 150.0, "maf" to 300.0, "rail" to 2200.0, "cool" to 160.0, "atf" to 200.0, "iat" to 150.0, "fuelT" to 150.0) }
+    private companion object { val LIMIT = mapOf("kmh" to 220.0, "rpm" to 6000.0, "map" to 350.0, "inj" to 110.0, "maf" to 300.0, "rail" to 2200.0, "cool" to 160.0, "atf" to 200.0, "iat" to 150.0, "fuelT" to 150.0) }
 }

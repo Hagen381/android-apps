@@ -45,7 +45,7 @@ class FahrdatenTest {
         val k = csv[0].removePrefix("\ufeff").split(";"); val z = csv[1].split(";"); fun w(s: String) = z[k.indexOf(s)].replace(',', '.').toDouble()
         assertEquals("2027-01-02 10:00", z[0].take(16)); assertEquals(60.0, w("max_kmh"), 0.01); assertEquals(1.0, w("km"), 0.03); assertEquals(2.0, w("motor_min"), 0.05); assertEquals(1.0, w("leerlauf_min"), 0.05)
         // 8 mm³ bei 800 U/min = 0,768 l/h, 30 mm³ bei 2000 = 7,2 l/h, je eine Minute
-        assertEquals(0.133, w("liter"), 0.01); assertEquals(7.2, w("max_l_h"), 0.03); assertEquals(0.77, w("leerlauf_l_h_klima_an"), 0.02); assertEquals(100.0, w("klima_prozent_vermutet"), 0.01)
+        assertEquals(0.133, w("liter"), 0.01); assertEquals(7.2, w("max_l_h"), 0.03); assertEquals(0.77, w("leerlauf_l_h_klima_an"), 0.02); assertEquals(100.0, w("klima_prozent"), 0.01)
         assertEquals(0.94, w("zyl2"), 0.01); assertEquals(0.0, w("zyl1"), 0.01); assertEquals(-50.0, w("rail_abweichung_bar"), 0.01); assertEquals(5.0, w("rail_streuung_prozent"), 0.01); assertEquals(14.0, w("volt_motor_mittel"), 0.01)
 
         // Nachzügler gehört zur Abendfahrt und beginnt früher: Die alte Zusammenfassung verschwindet überall
@@ -54,6 +54,8 @@ class FahrdatenTest {
         // fremdes Gerät bekommt nichts
         val fremd = File(root, "fremd"); fremd.mkdirs(); File(fremd, "holen.json").writeText(File(pc, "holen.json").readText().replace(Regex("[0-9a-f]{32}"), "0".repeat(32)))
         val x = ProcessBuilder("node", File("../../vigo-navi/rechner/holen.js").path, fremd.path).redirectErrorStream(true).start(); assertTrue(x.inputStream.bufferedReader().readText().contains("Schluessel")); assertEquals(1, x.waitFor()); assertFalse(File(fremd, "Rohdaten").exists())
+        // neue Auswertung: vorhandene Fahrten werden neu gerechnet
+        val j = File(handy, "fahrt_20270102-100000.json"); val alt = j.readText(); j.writeText("{}\n"); fahrten.begin(); assertEquals(alt, j.readText()); j.writeText("{}\n"); fahrten.begin(); assertEquals("nur einmal", "{}\n", j.readText()); j.writeText(alt)
         // nach 90 Tagen gehen die Rohdaten am Handy, die Zusammenfassung bleibt, am Rechner bleibt alles
         day += 95 * 86_400_000L; fahrten.clean(); assertEquals(0, handy.listFiles()!!.count { it.name.endsWith(".gz") }); assertEquals(2, handy.listFiles()!!.count { it.name.endsWith(".json") }); holen(); assertEquals(4, File(pc, "Rohdaten/2027-01").list()!!.size)
     }
@@ -72,7 +74,7 @@ class FahrdatenTest {
         assertEquals(10, p.waiting().size); assertTrue("das Älteste fällt weg", p.waiting()[0].name.startsWith("20270113"))
     }
     @Test fun leseFehlerZaehlenNicht() {
-        val x = Auswertung(); for (l in listOf("", "Unsinn", "2027-01-02 10:00:00.000", "2027-01-02 10:00:00.000 210C1 610CFFFF", "2027-01-02 10:00:01.000 21AD 61AD00", "2027-01-02 10:00:02.000 210D1 610DZZ", "2027-01-02 10:00:03.000 21DD -")) x.line(l)
-        assertNull(x.values()["max_rpm"]); assertEquals(0.0, x.values()["km"]!!, 0.0)
+        val x = Auswertung(); for (l in listOf("", "Unsinn", "2027-01-02 10:00:00.000", "2027-01-02 10:00:00.000 210C1 610CFFFF", "2027-01-02 10:00:01.000 21AD 61AD00", "2027-01-02 10:00:02.000 210D1 610DZZ", "2027-01-02 10:00:02.100 21AD 61AD0000000000000000FF33FF6A035C0000803C433D411800", "2027-01-02 10:00:03.000 21DD -")) x.line(l)
+        assertNull(x.values()["max_rpm"]); assertNull("120 mm³ beim Abstellen", x.values()["max_einspritz_mm3"]); assertEquals(0.0, x.values()["km"]!!, 0.0)
     }
 }
