@@ -742,7 +742,7 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
                 open += c
                 log("Steuerung verbunden")
                 thread { pipe(lc.inputStream, c.getOutputStream()) }
-                linkWatch()
+                linkWatch(c)
                 ctrlOut = lc.outputStream
                 pipeCtrl(c.getInputStream(), lc.outputStream)
                 ctrlOut = null
@@ -822,20 +822,23 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
         return false
     }
 
-    private fun linkWatch() = thread(name = "linkwache") {
-        val w = try { StartWatch(::onStart).also { it.on(); watching = true; log("Startwache für Kartenlinks an") } } catch (e: Throwable) { log("Startwache geht nicht: ${(e.cause ?: e).javaClass.simpleName}"); null }
-        try { linkLoop() } catch (e: Exception) { log("Linkwache: ${e.javaClass.simpleName}") } finally { watching = false; if (w != null) try { w.off() } catch (_: Throwable) { } }
+    /** Gilt für eine Sitzung, bis [c] (Steuerverbindung des Radios) zu ist. Nur der zuletzt gestartete Wächter darf sich abmelden, sonst nähme eine alte Sitzung der neuen den Wächter weg. */
+    private val wachSperre = Any(); private var wachAktuell: StartWatch? = null
+    private fun linkWatch(c: Socket) = thread(name = "linkwache") {
+        val w = try { StartWatch(::onStart).also { synchronized(wachSperre) { it.on(); wachAktuell = it; watching = true }; log("Startwache für Kartenlinks an") } } catch (e: Throwable) { log("Startwache geht nicht: ${(e.cause ?: e).javaClass.simpleName}"); null }
+        try { linkLoop(c) } catch (e: Exception) { log("Linkwache: ${e.javaClass.simpleName}") } finally { synchronized(wachSperre) { if (w != null && wachAktuell === w) { watching = false; wachAktuell = null; try { w.off() } catch (_: Throwable) { } } } }
     }
 
-    private fun linkLoop() {
+    private fun linkLoop(c: Socket) {
         var mapsSeen = 0L   // Berührung, deren Kartenlink schon geöffnet ist
         var touch = 0L; var first = 0L   // letzte Berührung und Beginn der Berührungsfolge
         if (!moveHelpLogged) { moveHelpLogged = true; log("Verschiebe-Befehle: " + sh2("am help 2>&1 | grep -iE -A1 \"move-stack|move-task|move-root\" | head -8").replace("\n", " | ").take(600)) }
         var prev = topTasks()[0]
         val skip = listOf("com.sec.android.app.launcher", "com.android.systemui", "com.molloy.")
-        while (running && vdId >= 0 && open.isNotEmpty()) {
+        while (running && !c.isClosed) {
             Thread.sleep(700)
             val vd = vdId
+            if (vd < 0) continue   // die Radio-Anzeige entsteht oft erst kurz nach der Steuerverbindung
             // Kartenlinks zuerst; der Umweg über den Browser darf etwas dauern
             // Weitere Tipps nach dem Link dürfen ihn nicht veralten lassen: gezählt wird ab Beginn der Folge, höchstens 15 s
             val lt = lastTouch
