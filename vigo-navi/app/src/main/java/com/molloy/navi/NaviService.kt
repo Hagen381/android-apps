@@ -770,13 +770,21 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
 
     /** Kartenlink [uri] auf der Radio-Anzeige [vd] neu öffnen, siehe [MapsLink]. */
     private fun openMapsLink(vd: Int, uri: String) {
-        ownStart = android.os.SystemClock.elapsedRealtime()
         // Einzelne Argumente statt Shell-Zeile: der Link kann keine Befehle auslösen. Sein Inhalt kommt nicht ins Protokoll.
-        val art = when { uri.startsWith("geo:", true) -> "Position"; "goo.gl" in uri -> "Kurzlink"; "destination=" in uri -> "Route"; else -> "Weblink" }
+        var art = when { uri.startsWith("geo:", true) -> "Position"; MapsLink.isShort(uri) -> "Kurzlink"; "destination=" in uri -> "Route"; else -> "Weblink" }
+        fun start(u: String, vararg to: String): String? {
+            ownStart = android.os.SystemClock.elapsedRealtime()
+            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", u, *to).redirectErrorStream(true).start()
+            val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            return out.lineSequence().firstOrNull { "Error" in it }?.replace(Regex("""\S*(:/|geo:)\S*"""), "…")?.take(120)
+        }
         try {
-            val pr = ProcessBuilder("am", "start", "--display", "$vd", "-f", "0x10008000", "-a", "android.intent.action.VIEW", "-d", uri, "-p", MapsLink.PKG).redirectErrorStream(true).start()
-            val bad = pr.inputStream.bufferedReader().readText().contains("Error"); pr.waitFor()
-            log("Maps-Link ($art) " + if (bad) "ließ sich nicht öffnen" else "auf der Radio-Anzeige geöffnet")
+            var u = uri
+            if (art == "Kurzlink") { val x = MapsLink.expand(uri); if (x != null) { u = x; art = "Kurzlink, aufgelöst" } else log("Kurzlink ließ sich nicht auflösen") }
+            var bad = start(u, "-p", MapsLink.PKG)
+            // Nimmt Maps ihn so nicht, entscheidet Android, welche App ihn öffnet – besser als gar nichts
+            if (bad != null) { log("Maps-Link ($art): $bad"); bad = start(u); art += ", ohne feste App" }
+            log("Maps-Link ($art) " + if (bad != null) "ließ sich nicht öffnen: $bad" else "auf der Radio-Anzeige geöffnet")
             Thread.sleep(1500)
             topTasks()[0]?.takeIf { it.second.startsWith(MapsLink.PKG) }?.let { sh2("am display move-stack ${it.first} $vd 2>&1"); log("Maps auf die Radio-Anzeige geholt") }
         } catch (e: Exception) { log("Maps-Link ($art): ${e.javaClass.simpleName}") }
@@ -798,11 +806,15 @@ class NaviService(private val ctx: android.content.Context?) : INaviService.Stub
     /** App-Start auf dem Handy: Kartenlink kurz nach einem Tipp am Radio abfangen und gleich auf der Radio-Anzeige öffnen. */
     private fun onStart(i: android.content.Intent, pkg: String): Boolean {
         val t = android.os.SystemClock.elapsedRealtime(); val vd = vdId
-        if (vd < 0 || t - ownStart < 2000 || t - lastTouch > 10_000) return true
-        if (i.action != android.content.Intent.ACTION_VIEW) return true
-        val u = MapsLink.direct(i.dataString ?: return true, pkg) ?: return true
+        if (vd < 0 || t - ownStart < 4000 || t - lastTouch > 10_000) return true
+        val d = i.dataString; val maps = pkg == MapsLink.PKG
+        val u = if (d != null && (maps || i.action == android.content.Intent.ACTION_VIEW)) MapsLink.direct(d, pkg) else null
+        if (u == null) {
+            if (maps || i.action == android.content.Intent.ACTION_VIEW || i.action == android.content.Intent.ACTION_CHOOSER) { val a = i.action?.substringAfterLast('.') ?: "ohne"; thread { log("App-Start ohne Kartenlink: $pkg, Aktion $a, ${MapsLink.shape(d)}") } }
+            return true
+        }
         ownStart = t; lastTouch = 0
-        thread { log("Maps-Link abgefangen (${u.length} Zeichen)"); openMapsLink(vd, u) }
+        thread { log("Maps-Link abgefangen: ${MapsLink.shape(d)}"); openMapsLink(vd, u) }
         return false
     }
 

@@ -46,6 +46,24 @@ mLastStarter:
         assertEquals(s, MapsLink.direct(s, b)); assertEquals(l, MapsLink.direct(l, b)); assertEquals("geo:1,2", MapsLink.direct("geo:1,2", "android")); assertEquals("https://www.google.com/x", MapsLink.direct("https://www.google.com/x", MapsLink.PKG))
         for (u in listOf("https://www.google.com/search?q=maps", "https://example.com/maps/", "https://www.google.com/mapsx")) assertNull(u, MapsLink.direct(u, b))
     }
+    @Test fun leerzeichen() {
+        assertEquals("geo:51.5,-0.12?q=51.5,-0.12(Mein%20Ort%20am%20Platz)", MapsLink.direct("geo:51.5,-0.12?q=51.5,-0.12(Mein Ort am\nPlatz)", MapsLink.PKG))
+        assertEquals("https://maps.google.com/maps?q=loc:51.5,-0.12%20(Ort)", MapsLink.direct("https://maps.google.com/maps?q=loc:51.5,-0.12 (Ort)", "android"))
+    }
+    /** Die Form fürs Protokoll verrät weder Ort noch Namen. */
+    @Test fun form() {
+        assertEquals("geo mit q, 31 Zeichen, Leerzeichen", MapsLink.shape("geo:51.5,-0.12?q=51.5(Mein Ort)"))
+        assertEquals("https maps.google.com mit q,z, 46 Zeichen", MapsLink.shape("https://maps.google.com/maps?q=51.5,-0.12&z=17")); assertEquals("ohne Link", MapsLink.shape(null))
+        val w = MapsLink.shape("https://geheim.example/a?ort=Haus"); assertEquals("https andere Seite mit ort, 33 Zeichen", w)
+    }
+    @Test fun kurzlink() {
+        val voll = "https://www.google.com/maps/place/Ort/@51.5,-0.12,17z"; val kurz = "https://maps.app.goo.gl/AbC?g_st=ac"
+        assertTrue(MapsLink.isShort(kurz)); assertTrue(MapsLink.isShort("https://goo.gl/maps/x")); assertFalse(MapsLink.isShort(voll)); assertFalse(MapsLink.isShort("https://goo.gl.boese.example/x"))
+        assertEquals(voll, MapsLink.expand(kurz) { voll })
+        assertEquals("über zwei Kurzlinks", voll, MapsLink.expand("http://goo.gl/maps/x") { if (it == "https://goo.gl/maps/x") kurz else voll })
+        assertNull("keine Antwort", MapsLink.expand(kurz) { null }); assertNull("fremde Seite", MapsLink.expand(kurz) { "https://example.com/maps/" }); assertNull("im Kreis", MapsLink.expand(kurz) { kurz })
+        assertNull("Zustimmungsseite", MapsLink.expand(kurz) { "https://consent.google.com/ml?continue=x" })
+    }
     @Test fun saubereLinks() {
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12&dir_action=navigate", MapsLink.clean("google.navigation:q=51.5,-0.12&mode=d"))
         for (u in listOf("https://www.google.com/maps/place/X", "https://maps.google.co.th/?q=1,2", "https://goo.gl/maps/x")) assertEquals(u, MapsLink.clean(u))

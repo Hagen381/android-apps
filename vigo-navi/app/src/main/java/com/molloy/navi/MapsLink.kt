@@ -50,8 +50,42 @@ object MapsLink {
         return u.takeIf { host.startsWith("maps.") || path == "/maps" || path.startsWith("/maps/") }
     }
 
+    fun isShort(u: String) = Regex("""^https?://([a-z0-9-]+\.)*goo\.gl(/.*)?$""", RegexOption.IGNORE_CASE).matches(u)
+    /**
+     * Google-Kurzlink (so teilt WhatsApp Orte aus Maps) in den vollen Kartenlink auflösen; Maps nimmt den Kurzlink auf der Radio-Anzeige nicht an.
+     * Gefragt wird nur Google selbst, und nur ein Kartenlink von Google wird angenommen. [ask] liefert die Weiterleitung zu einer Adresse.
+     */
+    fun expand(u: String, ask: (String) -> String? = ::redirect): String? {
+        var x = u
+        repeat(4) {
+            val n = ask(x.replaceFirst(Regex("^http:", RegexOption.IGNORE_CASE), "https:")) ?: return null
+            val d = direct(n, "") ?: return null
+            if (!isShort(d)) return d
+            x = d
+        }
+        return null
+    }
+    private fun redirect(u: String): String? {
+        val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        return try {
+            c.instanceFollowRedirects = false; c.connectTimeout = 4000; c.readTimeout = 4000; c.setRequestProperty("User-Agent", "Mozilla/5.0")
+            if (c.responseCode in 300..399) c.getHeaderField("Location") else null
+        } catch (_: java.io.IOException) { null } finally { c.disconnect() }
+    }
+
+    /** Form eines Aufrufs fürs Protokoll: nur Art, Google-Adresse und Namen der Angaben, nie deren Inhalt. */
+    fun shape(uri: String?): String {
+        if (uri == null) return "ohne Link"
+        val art = Regex("^([A-Za-z][A-Za-z0-9+.-]{0,30}):").find(uri)?.groupValues?.get(1)?.lowercase() ?: return "unbekannt"
+        val host = Regex("""^https?://([^/?#]+)""", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.lowercase()?.let { if (Regex("""([a-z0-9-]+\.)*(google(\.[a-z]{2,3}){1,2}|goo\.gl)""").matches(it)) " $it" else " andere Seite" } ?: ""
+        val q = Regex("""[?&]([A-Za-z_]{1,20})=""").findAll(uri).map { it.groupValues[1] }.distinct().take(8).joinToString(",")
+        return art + host + (if (q.isEmpty()) "" else " mit $q") + ", ${uri.length} Zeichen" + if (uri.any { it.isWhitespace() }) ", Leerzeichen" else ""
+    }
+
     /** Nur Karten-Links durchlassen. Den Navigations-Link ignoriert Maps auf der Radio-Anzeige, darum als Routen-Link. */
-    fun clean(u: String): String? {
+    fun clean(raw: String): String? {
+        // Ortsnamen kommen manchmal mit Leerzeichen, etwa „geo:…?q=…(Mein Ort)“
+        val u = raw.trim().replace(Regex("\\s+"), "%20")
         if (u.length > 4000 || u.any { it.isISOControl() || it.isWhitespace() }) return null
         if (u.endsWith("/...") || u.endsWith("/…")) return null   // vom System gekürzt, der Ort fehlt
         if (u.startsWith("geo:", true)) return u
